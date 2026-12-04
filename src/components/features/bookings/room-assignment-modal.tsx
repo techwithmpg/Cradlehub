@@ -28,12 +28,15 @@ import {
 
 type RoomAssignmentModalProps = {
   open: boolean;
-  booking: Pick<WorkspaceBookingRow, "id" | "resource_id"> | null;
+  booking:
+    | (Pick<WorkspaceBookingRow, "id" | "resource_id"> &
+        Partial<Pick<WorkspaceBookingRow, "booking_date" | "start_time" | "end_time">>)
+    | null;
   onOpenChange: (open: boolean) => void;
   onAssigned: () => void;
 };
 
-type RoomOptionsKey = readonly [string, string];
+type RoomOptionsKey = readonly [string, string, string, string, string];
 
 async function fetchOptions(
   scopedKey: WorkspaceScopedSWRKey<RoomOptionsKey>
@@ -62,9 +65,16 @@ export function RoomAssignmentModal({
   const submittingRef = useRef(false);
 
   const bookingId = booking?.id ?? "";
-  const roomOptionsKey = useWorkspaceSWRKey(["room-assignment-options", bookingId] as const);
+  const slotKey = `${booking?.booking_date ?? ""}:${booking?.start_time ?? ""}:${booking?.end_time ?? ""}`;
+  const roomOptionsKey = useWorkspaceSWRKey([
+    "room-assignment-options",
+    bookingId,
+    booking?.booking_date ?? "",
+    booking?.start_time ?? "",
+    booking?.end_time ?? "",
+  ] as const);
   const { data, isLoading, mutate } = useSWR(
-    open && bookingId ? roomOptionsKey : null,
+    open && bookingId && slotKey !== undefined ? roomOptionsKey : null,
     fetchOptions,
     { revalidateOnFocus: false }
   );
@@ -118,7 +128,10 @@ export function RoomAssignmentModal({
   return (
     <AdminDialog
       open={open}
-      onOpenChange={onOpenChange}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen && isPending) return;
+        onOpenChange(nextOpen);
+      }}
       size="md"
       placement="center"
       ariaLabel={title}

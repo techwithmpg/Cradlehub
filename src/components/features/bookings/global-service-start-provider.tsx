@@ -21,7 +21,11 @@ export function useGlobalServiceStartActions(): GlobalServiceStartContextValue |
 }
 
 function isAnotherCriticalDialogOpen(): boolean {
-  return Boolean(document.querySelector('[role="dialog"][data-state="open"]'));
+  return Boolean(
+    document.querySelector(
+      '[role="dialog"][data-open], [role="dialog"][data-state="open"], [role="alertdialog"][data-open], [role="alertdialog"][data-state="open"]'
+    )
+  );
 }
 
 function isEditing(): boolean {

@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
+import { toast } from "sonner";
 import {
   AdminDialog,
   AdminOverlayBody,
@@ -27,26 +28,40 @@ export function CustomerArrivedModal({
 }: CustomerArrivedModalProps) {
   const [feedback, setFeedback] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
+  const submittingRef = useRef(false);
 
   if (!booking) return null;
   const currentBooking = booking;
 
   function handleConfirm() {
+    if (submittingRef.current) return;
+    submittingRef.current = true;
     setFeedback(null);
     startTransition(async () => {
-      const result = await markBookingArrivedAction({ bookingId: currentBooking.id });
-      if (!result.success) {
-        setFeedback(result.error ?? "Could not mark customer arrived.");
-        return;
+      try {
+        const result = await markBookingArrivedAction({ bookingId: currentBooking.id });
+        if (!result.success) {
+          setFeedback(result.error ?? "Could not mark customer arrived.");
+          return;
+        }
+        toast.success("Customer marked as arrived.");
+        onOpenChange(false);
+        onMarkedArrived();
+      } catch (error) {
+        setFeedback(error instanceof Error ? error.message : "Could not mark customer arrived.");
+      } finally {
+        submittingRef.current = false;
       }
-      onMarkedArrived();
     });
   }
 
   return (
     <AdminDialog
       open={open}
-      onOpenChange={onOpenChange}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen && isPending) return;
+        onOpenChange(nextOpen);
+      }}
       size="sm"
       placement="center"
       ariaLabel="Customer arrived"

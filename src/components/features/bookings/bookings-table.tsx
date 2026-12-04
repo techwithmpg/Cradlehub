@@ -1014,7 +1014,15 @@ function BookingDetailsPanel({
         toast.error(result.error ?? "Could not complete service.");
         return;
       }
-      toast.success("Service completed.");
+      if (result.turnoverSyncStatus === "failed" || result.turnoverWarning) {
+        toast.warning("Service completed, but room turnover sync needs attention.", {
+          description:
+            result.turnoverWarning ??
+            "Please verify the room turnover status manually in the Room Status console.",
+        });
+      } else {
+        toast.success("Service completed.");
+      }
       afterServiceMutation();
     });
   }

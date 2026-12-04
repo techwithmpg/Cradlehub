@@ -314,9 +314,16 @@ export function HorizontalBookingRow({
         if (isInService) {
           const res = await crmCompleteServiceAction({ bookingId: targetLine.id });
           if (res.success) {
-            toast.success("Service completed", {
-              description: `Completed service for ${targetGuestName}.`,
-            });
+            if (res.turnoverSyncStatus === "failed" || res.turnoverWarning) {
+              toast.warning(
+                res.turnoverWarning ??
+                  `Completed service for ${targetGuestName}, but room turnover task sync failed. Please alert utility staff.`
+              );
+            } else {
+              toast.success("Service completed", {
+                description: `Completed service for ${targetGuestName}.`,
+              });
+            }
             onBookingsChanged?.();
           } else {
             toast.error("Could not complete service", { description: res.error });

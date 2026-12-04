@@ -1,5 +1,6 @@
 import type { BookingActionFn, WorkspaceBookingRow } from "./booking-workspace-types";
 import type { CrmBookingGroup } from "@/lib/bookings/crm-booking-groups";
+import { isHomeServiceBooking } from "@/lib/bookings/bookings-workspace-filters";
 import { BookingDetailsModal } from "./booking-details-modal";
 import { CustomerArrivedModal } from "./customer-arrived-modal";
 import { RescheduleBookingModal } from "./reschedule-booking-modal";
@@ -36,6 +37,7 @@ export function BookingsModalStack({
         onChanged={onChanged}
         onReschedule={(booking) => onStateChange({ type: "reschedule", booking })}
         onArrive={(booking) => onStateChange({ type: "arrival", booking })}
+        onAssignRoom={(booking) => onStateChange({ type: "room", booking })}
         paymentAction={paymentAction}
       />
       <CustomerArrivedModal
@@ -43,7 +45,16 @@ export function BookingsModalStack({
         open={state?.type === "arrival"}
         booking={state?.type === "arrival" ? state.booking : null}
         onOpenChange={(open) => { if (!open) onStateChange(null); }}
-        onMarkedArrived={onArrived}
+        onMarkedArrived={() => {
+          const arrived = state?.type === "arrival" ? state.booking : null;
+          onArrived();
+          if (arrived && !isHomeServiceBooking(arrived) && !arrived.resource_id) {
+            onStateChange({
+              type: "room",
+              booking: { ...arrived, booking_progress_status: "checked_in" },
+            });
+          }
+        }}
       />
       <RoomAssignmentModal
         key={state?.type === "room" ? state.booking.id : "room-closed"}

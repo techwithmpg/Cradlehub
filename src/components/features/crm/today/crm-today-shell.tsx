@@ -84,14 +84,26 @@ export function CrmTodayShell({
     if (delta.kind === "booking.status_patched" || delta.kind === "booking.upserted") {
       const b = delta.booking;
       patchData((current) => {
-        const exists = current.queueData.some((row) => row.id === b.id);
-        if (!exists) return current;
+        const existing = current.queueData.find((row) => row.id === b.id);
+        if (!existing) return current;
+        const staffChangedMissingName =
+          b.staffId !== undefined && b.staffId !== existing.staff_id && b.staffName === undefined;
+        const roomChangedMissingName =
+          b.resourceId !== undefined &&
+          b.resourceId !== existing.resource_id &&
+          b.resourceName === undefined;
+        if (staffChangedMissingName || roomChangedMissingName) {
+          return current;
+        }
         return {
           ...current,
           queueData: current.queueData.map((row) =>
             row.id === b.id
               ? {
                   ...row,
+                  ...(b.bookingDate !== undefined ? { booking_date: b.bookingDate } : {}),
+                  ...(b.startTime !== undefined ? { start_time: b.startTime } : {}),
+                  ...(b.endTime !== undefined ? { end_time: b.endTime } : {}),
                   ...(b.status !== undefined ? { status: b.status } : {}),
                   ...(b.bookingProgressStatus !== undefined
                     ? { booking_progress_status: b.bookingProgressStatus ?? undefined }
@@ -113,20 +125,52 @@ export function CrmTodayShell({
       });
     } else if (delta.kind === "financial.payment_recorded") {
       const p = delta.payment;
-      patchData((current) => ({
-        ...current,
-        queueData: current.queueData.map((row) =>
-          (p.bookingId && row.id === p.bookingId) || (p.orderId && row.order_id === p.orderId)
-            ? {
+      patchData((current) => {
+        const hasMatch = current.queueData.some(
+          (row) =>
+            (p.bookingId && row.id === p.bookingId) || (p.orderId && row.order_id === p.orderId)
+        );
+        if (!hasMatch) return current;
+        const anyIncomplete = current.queueData.some((row) => {
+          const matches =
+            (p.bookingId && row.id === p.bookingId) || (p.orderId && row.order_id === p.orderId);
+          if (!matches) return false;
+          if (row.order_id) {
+            return row.order_total_amount == null || row.order_amount_paid == null;
+          }
+          return row.price_paid == null;
+        });
+        if (anyIncomplete) return current;
+        return {
+          ...current,
+          queueData: current.queueData.map((row) => {
+            const matches =
+              (p.bookingId && row.id === p.bookingId) || (p.orderId && row.order_id === p.orderId);
+            if (!matches) return row;
+            if (row.order_id) {
+              const nextOrderPaid = Number(row.order_amount_paid ?? 0) + p.amount;
+              const nextOrderTotal = Number(row.order_total_amount ?? 0);
+              const nextOrderStatus = nextOrderPaid >= nextOrderTotal ? "paid" : "partial";
+              return {
                 ...row,
-                payment_status: "paid",
-                order_payment_status: "paid",
+                order_amount_paid: nextOrderPaid,
+                order_payment_status: nextOrderStatus,
                 payment_method: p.paymentMethod || row.payment_method,
                 amount_paid: (row.amount_paid ?? 0) + p.amount,
-              }
-            : row
-        ),
-      }));
+                payment_status: nextOrderStatus === "paid" ? "paid" : row.payment_status,
+              };
+            }
+            const nextPaid = (row.amount_paid ?? 0) + p.amount;
+            const totalPrice = Number(row.price_paid ?? 0);
+            return {
+              ...row,
+              payment_status: nextPaid >= totalPrice ? "paid" : "pending",
+              payment_method: p.paymentMethod || row.payment_method,
+              amount_paid: nextPaid,
+            };
+          }),
+        };
+      });
     }
   });
 

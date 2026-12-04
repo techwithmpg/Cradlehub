@@ -414,6 +414,7 @@ function CradleFlowDialogs(props: DialogProps) {
   return (
     <>
       <CradleFlowBookingDialog
+        key={props.selected?.id ?? "booking-closed"}
         booking={props.selected}
         businessDate={props.businessDate}
         open={props.dialog === "details"}
@@ -427,7 +428,13 @@ function CradleFlowDialogs(props: DialogProps) {
         <RoomAssignmentModal
           key={props.selected.id}
           open
-          booking={{ id: props.selected.id, resource_id: props.selected.resource_id ?? null }}
+          booking={{
+            id: props.selected.id,
+            resource_id: props.selected.resource_id ?? null,
+            booking_date: props.selected.booking_date,
+            start_time: props.selected.start_time,
+            end_time: props.selected.end_time ?? null,
+          }}
           onOpenChange={(open) => {
             if (!open) props.setAssignment(null);
           }}

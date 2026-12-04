@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { CheckCircle2, AlertCircle, Clock, Users, ShieldCheck } from "lucide-react";
 import type { ScoredStaff } from "@/lib/assignments/recommendation-engine";
 
@@ -22,7 +22,7 @@ const overrideReasons = [
 
 type Props = {
   candidate: ScoredStaff;
-  onAssign?: (staffId: string, overrideReason?: string) => void;
+  onAssign?: (staffId: string, overrideReason?: string) => void | Promise<void>;
   assignLabel?: string;
   isAssigned?: boolean;
   topSuggestedId?: string;
@@ -37,6 +37,8 @@ export function AssignmentRecommendationCard({
 }: Props) {
   const [selectedReason, setSelectedReason] = useState("");
   const [showReason, setShowReason] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
   const style = statusStyles[candidate.status] ?? statusStyles.available;
   if (!style) return null;
   const Icon = style.icon;
@@ -45,16 +47,23 @@ export function AssignmentRecommendationCard({
     topSuggestedId !== undefined &&
     candidate.staffId !== topSuggestedId &&
     candidate.status !== "unavailable";
-  const canAssign = candidate.status !== "unavailable" && !isAssigned;
+  const canAssign = candidate.status !== "unavailable" && !isAssigned && !submitting;
 
-  const handleAssign = () => {
-    if (!canAssign) return;
+  const handleAssign = async () => {
+    if (!canAssign || submittingRef.current) return;
     if (requiresOverrideReason && !selectedReason) {
       setShowReason(true);
       return;
     }
-    onAssign?.(candidate.staffId, selectedReason || undefined);
-    setShowReason(false);
+    submittingRef.current = true;
+    setSubmitting(true);
+    try {
+      await Promise.resolve(onAssign?.(candidate.staffId, selectedReason || undefined));
+      setShowReason(false);
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
+    }
   };
 
   const attendanceLabel =

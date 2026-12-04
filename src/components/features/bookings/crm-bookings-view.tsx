@@ -68,6 +68,94 @@ function tabFromStatus(status: string | undefined): BookingWorkspaceTab | undefi
   }
 }
 
+export function patchCrmBookingsDataFromDelta(
+  current: CrmBookingsOperationalData,
+  b: {
+    id: string;
+    bookingDate?: string;
+    startTime?: string;
+    endTime?: string;
+    status?: string;
+    bookingProgressStatus?: string | null;
+    paymentStatus?: string | null;
+    amountPaid?: number | null;
+    staffId?: string | null;
+    staffName?: string | null;
+    resourceId?: string | null;
+    resourceName?: string | null;
+  }
+): CrmBookingsOperationalData {
+  const existing = current.bookings.find((row) => row.id === b.id);
+  if (!existing) return current;
+  const staffChangedMissingName =
+    b.staffId !== undefined &&
+    b.staffId !== null &&
+    b.staffId !== existing.staff_id &&
+    !b.staffName;
+  const roomChangedMissingName =
+    b.resourceId !== undefined &&
+    b.resourceId !== null &&
+    b.resourceId !== existing.resource_id &&
+    !b.resourceName;
+  if (staffChangedMissingName || roomChangedMissingName) {
+    return current;
+  }
+  return {
+    ...current,
+    bookings: current.bookings.map((row) => {
+      if (row.id !== b.id) return row;
+      const existingStaff = Array.isArray(row.staff) ? row.staff[0] : row.staff;
+      const existingRes = Array.isArray(row.branch_resources)
+        ? row.branch_resources[0]
+        : row.branch_resources;
+      const nextStaffPatch =
+        b.staffId === undefined
+          ? {}
+          : b.staffId === null
+            ? { staff_id: null, staff: null }
+            : {
+                staff_id: b.staffId,
+                staff: b.staffName
+                  ? existingStaff?.id === b.staffId
+                    ? { ...existingStaff, id: b.staffId, full_name: b.staffName }
+                    : { id: b.staffId, full_name: b.staffName }
+                  : row.staff,
+              };
+      const nextResourcePatch =
+        b.resourceId === undefined
+          ? {}
+          : b.resourceId === null
+            ? { resource_id: null, branch_resources: null }
+            : {
+                resource_id: b.resourceId,
+                branch_resources: b.resourceName
+                  ? existingRes?.id === b.resourceId
+                    ? { ...existingRes, id: b.resourceId, name: b.resourceName }
+                    : { id: b.resourceId, name: b.resourceName }
+                  : row.branch_resources,
+              };
+      return {
+        ...row,
+        ...(b.bookingDate !== undefined ? { booking_date: b.bookingDate } : {}),
+        ...(b.startTime !== undefined ? { start_time: b.startTime } : {}),
+        ...(b.endTime !== undefined ? { end_time: b.endTime } : {}),
+        ...(b.status !== undefined ? { status: b.status } : {}),
+        ...(b.bookingProgressStatus !== undefined
+          ? { booking_progress_status: b.bookingProgressStatus ?? undefined }
+          : {}),
+        ...(b.paymentStatus !== undefined && b.paymentStatus !== null
+          ? { payment_status: b.paymentStatus }
+          : {}),
+        ...(b.amountPaid !== undefined && b.amountPaid !== null
+          ? { amount_paid: b.amountPaid }
+          : {}),
+        ...nextStaffPatch,
+        ...nextResourcePatch,
+      };
+    }),
+  };
+}
+
 export function CrmBookingsView({
   initialData,
   initialOptimizationSummary = null,
@@ -159,44 +247,11 @@ export function CrmBookingsView({
 
   useWorkspaceEntityDelta(initialData.branchId, (delta) => {
     if (delta.kind === "booking.status_patched" || delta.kind === "booking.upserted") {
-      const b = delta.booking;
-      patchData((current) => {
-        const exists = current.bookings.some((row) => row.id === b.id);
-        if (!exists) return current;
-        return {
-          ...current,
-          bookings: current.bookings.map((row) =>
-            row.id === b.id
-              ? {
-                  ...row,
-                  ...(b.status !== undefined ? { status: b.status } : {}),
-                  ...(b.bookingProgressStatus !== undefined ? { booking_progress_status: b.bookingProgressStatus ?? undefined } : {}),
-                  ...(b.paymentStatus !== undefined && b.paymentStatus !== null ? { payment_status: b.paymentStatus } : {}),
-                  ...(b.amountPaid !== undefined && b.amountPaid !== null ? { amount_paid: b.amountPaid } : {}),
-                  ...(b.staffId !== undefined ? { staff_id: b.staffId } : {}),
-                  ...(b.staffName !== undefined ? { staff_name: b.staffName } : {}),
-                  ...(b.resourceId !== undefined ? { resource_id: b.resourceId } : {}),
-                  ...(b.resourceName !== undefined ? { resource_name: b.resourceName } : {}),
-                }
-              : row
-          ),
-        };
-      });
+      patchData((current) => patchCrmBookingsDataFromDelta(current, delta.booking));
     } else if (delta.kind === "financial.payment_recorded") {
-      const p = delta.payment;
-      patchData((current) => ({
-        ...current,
-        bookings: current.bookings.map((row) =>
-          (p.bookingId && row.id === p.bookingId) || (p.orderId && row.order_id === p.orderId)
-            ? {
-                ...row,
-                payment_status: "paid",
-                payment_method: p.paymentMethod || row.payment_method,
-                amount_paid: (row.amount_paid ?? 0) + p.amount,
-              }
-            : row
-        ),
-      }));
+      // CrmBookingsOperationalData rows use parent order_payment_status/order_total_amount,
+      // so leave financial payment deltas dirty so retained tabs reconcile canonical order payables.
+      return;
     }
   });
 

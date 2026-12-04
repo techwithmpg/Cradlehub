@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useMemo, useRef, useState, useTransition } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { Banknote, CheckCircle2, ExternalLink } from "lucide-react";
 import { toast } from "sonner";
@@ -13,6 +14,11 @@ import {
 import { formatCradleFlowMoney, type CradleFlowBooking } from "@/lib/crm/cradle-flow";
 import { notifyBookingsChanged } from "@/lib/bookings/bookings-client-events";
 
+const CradleFlowFinancialEntry = dynamic(
+  () => import("./cradle-flow-financial-entry").then((mod) => mod.CradleFlowFinancialEntry),
+  { ssr: false }
+);
+
 type MutationAction = (input: unknown) => Promise<{ success: boolean; error?: string }>;
 const METHODS = [
   ["cash", "Cash"],
@@ -22,44 +28,81 @@ const METHODS = [
   ["other", "Other"],
 ] as const;
 
-export function CradleFlowCheckoutDialog({
-  booking,
-  open,
-  onOpenChange,
-  paymentAction,
-  onPaid,
-}: {
+export function CradleFlowCheckoutDialog(props: {
   booking: CradleFlowBooking | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   paymentAction?: MutationAction;
   onPaid: (booking: CradleFlowBooking, amountPaid: number, method: string) => void;
 }) {
-  // Support both order-backed and single-line bookings seamlessly in 1 click!
-  const isOrderBacked = Boolean(booking?.order_id && Number(booking?.order_total_amount ?? 0) > 0);
-  const total = isOrderBacked
-    ? Number(booking?.order_total_amount ?? booking?.price_paid ?? 0)
-    : Number(booking?.price_paid ?? 0);
-  const previouslyPaid = isOrderBacked
-    ? Number(booking?.order_amount_paid ?? booking?.amount_paid ?? 0)
-    : Number(booking?.amount_paid ?? 0);
+  const { booking, open, onOpenChange, onPaid } = props;
+  if (!booking) return null;
+
+  if (booking.order_id) {
+    if (!open) return null;
+    return (
+      <CradleFlowFinancialEntry
+        request={{
+          mode: "customer_payment",
+          orderId: booking.order_id,
+          allowLegacyCheckout: false,
+        }}
+        onClose={() => onOpenChange(false)}
+        onLegacyCheckout={() => onOpenChange(false)}
+        onSuccess={() => {
+          notifyBookingsChanged();
+          onPaid(
+            booking,
+            Number(booking.order_total_amount ?? booking.price_paid ?? 0),
+            "order_payment"
+          );
+          onOpenChange(false);
+        }}
+      />
+    );
+  }
+
+  const total = Number(booking.price_paid ?? 0);
+  const previouslyPaid = Number(booking.amount_paid ?? 0);
   const balance = Math.max(0, total - previouslyPaid);
 
+  return (
+    <CradleFlowLegacyCheckoutContent
+      key={`${booking.id}:${open ? "open" : "closed"}:${balance.toFixed(2)}`}
+      {...props}
+      booking={booking}
+      total={total}
+      previouslyPaid={previouslyPaid}
+      balance={balance}
+    />
+  );
+}
+
+function CradleFlowLegacyCheckoutContent({
+  booking,
+  open,
+  onOpenChange,
+  paymentAction,
+  onPaid,
+  total,
+  previouslyPaid,
+  balance,
+}: {
+  booking: CradleFlowBooking;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  paymentAction?: MutationAction;
+  onPaid: (booking: CradleFlowBooking, amountPaid: number, method: string) => void;
+  total: number;
+  previouslyPaid: number;
+  balance: number;
+}) {
   const [method, setMethod] = useState("cash");
   const [amount, setAmount] = useState(() => balance.toFixed(2));
   const [reference, setReference] = useState("");
   const [reason, setReason] = useState("");
   const [isPending, startTransition] = useTransition();
   const submittingRef = useRef(false);
-
-  // Sync default amount whenever a different booking is opened
-  useEffect(() => {
-    if (open && booking) {
-      setAmount(balance.toFixed(2));
-      setReference("");
-      setReason("");
-    }
-  }, [open, booking, balance]);
 
   const received = Number(amount || 0);
   const paymentApplied = Math.min(balance, Math.max(0, received));
@@ -76,7 +119,7 @@ export function CradleFlowCheckoutDialog({
   }, [balance, finalSettlement, paymentAction, reason, received]);
 
   function submit() {
-    if (!booking || !paymentAction || error || submittingRef.current) return;
+    if (!booking || booking.order_id || !paymentAction || error || submittingRef.current) return;
     submittingRef.current = true;
     const cumulativeAmount = Number(booking.amount_paid ?? 0) + paymentApplied;
     startTransition(async () => {
@@ -106,12 +149,13 @@ export function CradleFlowCheckoutDialog({
     });
   }
 
-  if (!booking) return null;
-
   return (
     <AdminDialog
       open={open}
-      onOpenChange={onOpenChange}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen && isPending) return;
+        onOpenChange(nextOpen);
+      }}
       placement="center"
       size="md"
       ariaLabel="Checkout"
@@ -123,7 +167,7 @@ export function CradleFlowCheckoutDialog({
       <AdminOverlayBody className="grid gap-4">
         <div className="grid grid-cols-3 gap-2">
           {[
-            [isOrderBacked ? "Order total" : "Service total", formatCradleFlowMoney(total)],
+            ["Service total", formatCradleFlowMoney(total)],
             ["Paid earlier", formatCradleFlowMoney(previouslyPaid)],
             ["Balance due", formatCradleFlowMoney(balance)],
           ].map(([label, value]) => (

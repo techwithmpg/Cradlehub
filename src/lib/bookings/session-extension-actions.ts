@@ -644,8 +644,22 @@ export async function commitSessionExtensionAction(input: {
     return { ok: false, message: "Could not save session extension." };
   }
 
-  // 3. Synchronize parent booking_orders total_amount & payment_status so Cash Flow & Checkout match 100%!
+  // 3. Synchronize parent booking_orders total_amount, payment_status & materialized order_payable_items so Cash Flow & Checkout match 100%!
   if (booking.order_id && preview.additionalPrice > 0) {
+    const rollbackBooking = async () => {
+      await admin
+        .from("bookings")
+        .update({
+          end_time: booking.end_time,
+          session_due_at: booking.session_due_at,
+          payment_status: booking.payment_status,
+          metadata: booking.metadata,
+        })
+        .eq("id", booking.id)
+        .eq("branch_id", booking.branch_id);
+      await rollbackSwap();
+    };
+
     const { data: orderRow } = await admin
       .from("booking_orders")
       .select("id, metadata")
@@ -675,18 +689,61 @@ export async function commitSessionExtensionAction(input: {
         .eq("id", orderRow.id)
         .eq("branch_id", booking.branch_id);
       if (orderErr) {
-        await admin
-          .from("bookings")
-          .update({
-            end_time: booking.end_time,
-            session_due_at: booking.session_due_at,
-            payment_status: booking.payment_status,
-            metadata: booking.metadata,
-          })
-          .eq("id", booking.id)
-          .eq("branch_id", booking.branch_id);
-        await rollbackSwap();
+        await rollbackBooking();
         return { ok: false, message: "Could not synchronize order total for session extension." };
+      }
+
+      const { data: existingPayables, error: payablesErr } = await admin
+        .from("order_payable_items")
+        .select("id, sequence")
+        .eq("order_id", orderRow.id)
+        .order("sequence", { ascending: false });
+
+      if (payablesErr) {
+        await admin
+          .from("booking_orders")
+          .update({ metadata: orderRow.metadata })
+          .eq("id", orderRow.id)
+          .eq("branch_id", booking.branch_id);
+        await rollbackBooking();
+        return {
+          ok: false,
+          message: "Could not synchronize order payable items for session extension.",
+        };
+      }
+
+      if (existingPayables && existingPayables.length > 0) {
+        const nextSequence =
+          Math.max(0, ...existingPayables.map((row) => Number(row.sequence ?? 0))) + 1;
+        const actorId =
+          operator.id === "00000000-0000-0000-0000-000000000000" ? null : operator.id;
+        const { error: payableInsertErr } = await admin
+          .from("order_payable_items")
+          .insert({
+            order_id: orderRow.id,
+            booking_id: booking.id,
+            charge_type: "surcharge",
+            description: `Session extension (+${preview.extraMinutes} min)`,
+            amount: roundPhpPrice(preview.additionalPrice),
+            currency: "PHP",
+            sequence: nextSequence,
+            source_type: "service_continuation",
+            source_id: booking.id,
+            created_by: actorId,
+          });
+
+        if (payableInsertErr) {
+          await admin
+            .from("booking_orders")
+            .update({ metadata: orderRow.metadata })
+            .eq("id", orderRow.id)
+            .eq("branch_id", booking.branch_id);
+          await rollbackBooking();
+          return {
+            ok: false,
+            message: "Could not append session extension charge to order payables.",
+          };
+        }
       }
     }
   }

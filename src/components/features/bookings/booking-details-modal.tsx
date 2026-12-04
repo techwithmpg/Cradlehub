@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { toast } from "sonner";
 import { firstBookingRelation, readBookingPrice } from "@/lib/bookings/booking-display";
@@ -8,17 +9,27 @@ import { resolveBookingPartyIdentity } from "@/lib/bookings/booking-party-identi
 import { getBookingPaymentDisplayState, groupCrmBookings, type CrmBookingGroup } from "@/lib/bookings/crm-booking-groups";
 import { bookingGuestCount } from "@/lib/bookings/bookings-presentation";
 import { resolveBookingLifecycleState } from "@/lib/bookings/operational-booking-eligibility";
+import { isHomeServiceBooking } from "@/lib/bookings/bookings-workspace-filters";
+import { notifyBookingsChanged } from "@/lib/bookings/bookings-client-events";
 import { formatTime12h } from "@/lib/utils/time-format";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { PaymentActionMenu } from "@/components/features/dashboard/payment-action-menu";
 import { crmCompleteServiceAction, crmStartServiceAction } from "@/app/(dashboard)/crm/bookings/actions";
+
+const CradleFlowFinancialEntry = dynamic(
+  () =>
+    import("@/components/features/crm/today/cradle-flow-financial-entry").then(
+      (mod) => mod.CradleFlowFinancialEntry
+    ),
+  { ssr: false }
+);
 import { serviceTransitionEventId } from "@/lib/bookings/service-transition-event";
 import type { BookingActionFn, WorkspaceBookingRow } from "./booking-workspace-types";
 import { BookingSessionWorkspace } from "./booking-session-workspace";
 import { HorizontalBookingQuickEdit } from "./horizontal-booking-quick-edit";
 
 export function BookingDetailsModal({
-  open, group, initialSelectedLineId, onOpenChange, onChanged, onReschedule, onArrive, paymentAction,
+  open, group, initialSelectedLineId, onOpenChange, onChanged, onReschedule, onArrive, onAssignRoom, paymentAction,
 }: {
   open: boolean;
   group: CrmBookingGroup | null;
@@ -27,12 +38,14 @@ export function BookingDetailsModal({
   onChanged?: () => void;
   onReschedule: (booking: WorkspaceBookingRow) => void;
   onArrive: (booking: WorkspaceBookingRow) => void;
+  onAssignRoom?: (booking: WorkspaceBookingRow) => void;
   paymentAction?: BookingActionFn;
 }) {
   const [resetKey, setResetKey] = useState(0);
   const [editResetKey, setEditResetKey] = useState(0);
   const [selectedLineId, setSelectedLineId] = useState<string | null>(initialSelectedLineId ?? null);
   const [actionBusy, setActionBusy] = useState(false);
+  const [orderPaymentOpen, setOrderPaymentOpen] = useState(false);
   const line = group?.lines.find((item) => item.id === selectedLineId) ?? group?.lines[0];
   const attendee = line ? firstBookingRelation(line.booking_attendees) : null;
   const customer = line ? firstBookingRelation(line.customers) : null;
@@ -61,10 +74,20 @@ export function BookingDetailsModal({
       if (result.success) {
         const transition = progress === "in_service" ? "completed" : "started";
         const timestamp = transition === "completed" ? result.completedAt : result.startedAt;
-        if (!(transition === "completed" ? result.alreadyCompleted : result.alreadyStarted)) toast.success(transition === "completed" ? "Service Completed" : "Service Started", {
-          ...(timestamp ? { id: serviceTransitionEventId(transition, line.id, timestamp) } : {}),
-          description: `Service session ${progress === "in_service" ? "completed" : "started"} for ${recipient}.`,
-        });
+        if (
+          transition === "completed" &&
+          (result.turnoverSyncStatus === "failed" || result.turnoverWarning)
+        ) {
+          toast.warning(
+            result.turnoverWarning ??
+              "Service completed, but room turnover task sync failed. Please alert utility staff."
+          );
+        } else if (!(transition === "completed" ? result.alreadyCompleted : result.alreadyStarted)) {
+          toast.success(transition === "completed" ? "Service Completed" : "Service Started", {
+            ...(timestamp ? { id: serviceTransitionEventId(transition, line.id, timestamp) } : {}),
+            description: `Service session ${progress === "in_service" ? "completed" : "started"} for ${recipient}.`,
+          });
+        }
         onChanged?.();
       } else {
         toast.error(result.error || "Service could not be updated.");
@@ -77,7 +100,14 @@ export function BookingDetailsModal({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <>
+      <Dialog
+        open={open}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen && actionBusy) return;
+          onOpenChange(nextOpen);
+        }}
+      >
       <DialogContent
         data-testid="booking-details-modal"
         className="flex max-h-[92dvh] w-[min(96vw,1100px)] max-w-none flex-col gap-0 overflow-hidden rounded-2xl p-0 sm:max-w-[1100px]"
@@ -96,7 +126,20 @@ export function BookingDetailsModal({
               <div><span className="block text-xs text-neutral-600">Booking reference</span><strong>{group.orderNumber || group.orderId || "Unavailable"}</strong></div>
               <div><span className="block text-xs text-neutral-600">Guests / sessions</span><strong>{bookingGuestCount(group)} / {group.lines.length}</strong></div>
               <div><span className="block text-xs text-neutral-600">Parent payment</span><strong>{payment?.label || "Payment Review"}</strong></div>
-              {paymentAction && <div className="ml-auto"><PaymentActionMenu
+              {group.orderId ? (
+                !payment?.isPaid ? (
+                  <div className="ml-auto">
+                    <button
+                      type="button"
+                      disabled={actionBusy}
+                      onClick={() => setOrderPaymentOpen(true)}
+                      className="min-h-9 rounded-lg border border-emerald-800 bg-white px-3 text-xs font-semibold text-emerald-900 hover:bg-emerald-50 disabled:opacity-50"
+                    >
+                      {payment?.isPaymentReview ? "Open Cash Flow / Settlement" : "Collect Order Payment"}
+                    </button>
+                  </div>
+                ) : null
+              ) : paymentAction ? <div className="ml-auto"><PaymentActionMenu
                 bookingId={group.lines[0]!.id}
                 paymentStatus={group.lines[0]!.payment_status}
                 paymentMethod={group.lines[0]!.payment_method}
@@ -106,7 +149,7 @@ export function BookingDetailsModal({
                 triggerLabel={payment?.isPaymentReview ? "Review payment" : "Payment"}
                 triggerVariant="panelSecondary"
                 reviewRequired={payment?.isPaymentReview}
-              /></div>}
+              /></div> : null}
             </section> : null}
             {group.lines.length > 1 ? <section aria-label="Booking sessions" className="border-b border-[var(--cs-border-soft)] px-5 py-4">
               <h3 className="mb-2 text-sm font-bold">{isGroup ? "Guest sessions" : "Service sessions"}</h3>
@@ -167,13 +210,29 @@ export function BookingDetailsModal({
             <section aria-label="Selected service actions" className="flex flex-wrap items-center gap-2 border-b border-[var(--cs-border-soft)] px-5 py-3">
               <strong className="mr-auto text-sm">{recipient}</strong>
               {customerProfileId && <Link href={`/crm/${customerProfileId}`} className="min-h-9 rounded-lg border border-[var(--cs-border)] bg-white px-3 py-2 text-xs font-semibold text-[var(--cs-text)] hover:bg-[#FAF8F5]">Customer Profile</Link>}
-              {progress === "upcoming" && <button type="button" onClick={() => onArrive(line)} className="min-h-9 rounded-lg border border-[#1F4E33] px-3 text-xs font-semibold text-[#1F4E33] hover:bg-[#EEF7F1]">Mark Arrived</button>}
+              {onAssignRoom && !isHomeServiceBooking(line) && progress !== "completed" && progress !== "cancelled" && progress !== "no_show" && (
+                <button type="button" disabled={actionBusy} onClick={() => onAssignRoom(line)} className="min-h-9 rounded-lg border border-[var(--cs-border)] bg-white px-3 text-xs font-semibold text-[var(--cs-text)] hover:bg-[#FAF8F5] disabled:opacity-50">
+                  {line.resource_id ? "Change Room" : "Assign Room"}
+                </button>
+              )}
+              {progress === "upcoming" && <button type="button" disabled={actionBusy} onClick={() => onArrive(line)} className="min-h-9 rounded-lg border border-[#1F4E33] px-3 text-xs font-semibold text-[#1F4E33] hover:bg-[#EEF7F1] disabled:opacity-50">Mark Arrived</button>}
               {(progress === "upcoming" || progress === "checked_in" || progress === "in_service") &&
                 <button type="button" disabled={actionBusy} onClick={() => void runLifecycleAction()}
                   className="min-h-9 rounded-lg bg-[#1F4E33] px-3 text-xs font-semibold text-white transition hover:bg-[#163B26] disabled:opacity-50">
                   {actionBusy ? "Working…" : progress === "in_service" ? "Complete Service" : "Start Service"}
                 </button>}
-              {!isGroup && paymentAction && <PaymentActionMenu
+              {!isGroup && group.orderId ? (
+                !payment?.isPaid ? (
+                  <button
+                    type="button"
+                    disabled={actionBusy}
+                    onClick={() => setOrderPaymentOpen(true)}
+                    className="min-h-9 rounded-lg border border-emerald-800 bg-white px-3 text-xs font-semibold text-emerald-900 hover:bg-emerald-50 disabled:opacity-50"
+                  >
+                    {payment?.isPaymentReview ? "Open Cash Flow / Settlement" : "Collect Order Payment"}
+                  </button>
+                ) : null
+              ) : !isGroup && paymentAction ? <PaymentActionMenu
                 bookingId={group.lines[0]!.id}
                 paymentStatus={group.lines[0]!.payment_status}
                 paymentMethod={group.lines[0]!.payment_method}
@@ -183,7 +242,7 @@ export function BookingDetailsModal({
                 triggerLabel={payment?.isPaymentReview ? "Review payment" : "Payment"}
                 triggerVariant="panelSecondary"
                 reviewRequired={payment?.isPaymentReview}
-              />}
+              /> : null}
             </section>
             <BookingSessionWorkspace
               key={`session:${line.id}:${resetKey}`}
@@ -209,6 +268,23 @@ export function BookingDetailsModal({
           </p>
         )}
       </DialogContent>
-    </Dialog>
+      </Dialog>
+      {orderPaymentOpen && group?.orderId ? (
+        <CradleFlowFinancialEntry
+          request={{
+            mode: "customer_payment",
+            orderId: group.orderId,
+            allowLegacyCheckout: false,
+          }}
+          onClose={() => setOrderPaymentOpen(false)}
+          onLegacyCheckout={() => setOrderPaymentOpen(false)}
+          onSuccess={() => {
+            setOrderPaymentOpen(false);
+            notifyBookingsChanged();
+            onChanged?.();
+          }}
+        />
+      ) : null}
+    </>
   );
 }

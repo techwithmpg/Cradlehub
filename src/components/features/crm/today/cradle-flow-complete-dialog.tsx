@@ -51,10 +51,17 @@ export function CradleFlowCompleteDialog({
         const completedAt = result.completedAt ?? new Date().toISOString();
         onCompleted(currentBooking, completedAt);
         onOpenChange(false);
-        if (!result.alreadyCompleted) toast.success("Service Completed", {
-          ...(result.completedAt ? { id: serviceTransitionEventId("completed", currentBooking.id, result.completedAt) } : {}),
-          description: "The booking is now ready for payment.",
-        });
+        if (result.turnoverSyncStatus === "failed" || result.turnoverWarning) {
+          toast.warning(
+            result.turnoverWarning ??
+              "Service completed, but room turnover task sync failed. Please alert utility staff."
+          );
+        } else if (!result.alreadyCompleted) {
+          toast.success("Service Completed", {
+            ...(result.completedAt ? { id: serviceTransitionEventId("completed", currentBooking.id, result.completedAt) } : {}),
+            description: "The booking is now ready for payment.",
+          });
+        }
       } catch (error) {
         toast.error(error instanceof Error ? error.message : "Could not complete service.");
       } finally {

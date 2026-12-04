@@ -570,7 +570,7 @@ export async function updateBookingPaymentAction(rawInput: unknown) {
   const _paymentBeforeQ = supabase
     .from("bookings")
     .select(
-      "branch_id, status, booking_progress_status, session_completed_at, payment_method, payment_status, amount_paid, payment_reference"
+      "order_id, branch_id, status, booking_progress_status, session_completed_at, payment_method, payment_status, amount_paid, payment_reference"
     )
     .eq("id", bookingId);
   const { data: before } = await (
@@ -579,6 +579,13 @@ export async function updateBookingPaymentAction(rawInput: unknown) {
 
   if (!before) {
     return { success: false, error: "Booking not found" };
+  }
+
+  if ((before as { order_id?: string | null }).order_id) {
+    return {
+      success: false,
+      error: "Order-backed bookings must be settled through Cash Flow / Order Payment.",
+    };
   }
 
   const paymentGate = getBookingPaymentGate({
