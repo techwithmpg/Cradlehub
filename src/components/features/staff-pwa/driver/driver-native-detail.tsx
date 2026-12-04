@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, CheckCircle2, Clock3, MapPin, Navigation } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Navigation } from "lucide-react";
 import {
   StaffButton,
   StaffCard,
@@ -76,66 +76,77 @@ export function DriverNativeDetail({ job }: { job: RealDispatchItem }) {
     <StaffScreen>
       <Link
         href="/staff/driver/trips"
-        className="mb-4 inline-flex min-h-12 items-center gap-2 text-sm font-semibold text-[#19563c]"
+        className="mb-4 inline-flex min-h-11 items-center gap-2 text-xs font-bold text-[#163A2B]"
       >
-        <ArrowLeft size={18} aria-hidden="true" /> Back to trips
+        <ArrowLeft size={17} aria-hidden="true" /> Back to trips
       </Link>
+      <div className="sp-eyebrow mb-1">
+        {job.bookingDate} · {formatTime12h(job.startTime)}
+      </div>
       <StaffScreenHeader
-        title="Trip details"
-        subtitle={`${job.bookingDate} · ${formatTime12h(job.startTime)}`}
+        title={job.customerName}
+        subtitle={job.serviceName}
         trailing={
           <StaffStatusChip tone={progress === "not_started" ? "gold" : "green"}>
             {getDriverProgressLabel(current)}
           </StaffStatusChip>
         }
       />
-      <StaffCard className="p-4">
-        <p className="text-xs font-semibold uppercase tracking-wide text-[#76501a]">Customer</p>
-        <h2 className="mt-1 text-lg font-semibold text-[#163a2b]">{job.customerName}</h2>
-        <p className="mt-1 text-sm text-[#65746b]">{job.serviceName}</p>
-        <div className="mt-4 space-y-2 text-sm text-[#526358]">
-          <p className="flex items-start gap-2">
-            <Clock3 size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
-            {formatTime12h(job.startTime)} – {formatTime12h(job.endTime)}
-          </p>
-          <p className="flex items-start gap-2">
-            <MapPin size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
-            {destination ?? "Destination pending"}
-          </p>
+
+      <div className="sp-info-panel soft">
+        <div className="flex items-start gap-3">
+          <div className="grid size-10 shrink-0 place-items-center rounded-full bg-[#FFFDF8] text-[#163A2B]">
+            <Navigation size={18} aria-hidden="true" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <h2 className="text-[13px] font-bold text-[#1B2821]">Destination</h2>
+            <p className="mt-1 text-xs leading-relaxed text-[#6C746D]">
+              {destination ?? "Destination pending"}
+            </p>
+            <p className="mt-1 font-mono text-[11px] font-semibold text-[#163A2B]">
+              {formatTime12h(job.startTime)} – {formatTime12h(job.endTime)}
+            </p>
+          </div>
         </div>
         <Link
           href={inAppRoute}
-          className="mt-4 inline-flex min-h-12 items-center gap-2 rounded-xl border border-[#c8a96b] px-4 text-sm font-semibold text-[#163a2b]"
+          className="sp-secondary-btn mt-4 w-full"
         >
-          <Navigation size={17} aria-hidden="true" /> View route in CradleHub
+          <Navigation size={16} aria-hidden="true" /> View route in CradleHub
         </Link>
-      </StaffCard>
+      </div>
 
-      <StaffCard className="mt-5 p-4">
-        <h2 className="text-sm font-semibold text-[#163a2b]">Trip progress</h2>
-        <p className="mt-2 text-sm text-[#526358]">
-          Current state: {getDriverProgressLabel(current)}
-        </p>
-        {travelStartedAt ? (
-          <p className="mt-2 text-xs text-[#65746b]">Travel started {timeLabel(travelStartedAt)}</p>
-        ) : null}
-        {arrivedAt ? (
-          <p className="mt-1 text-xs text-[#65746b]">Arrived {timeLabel(arrivedAt)}</p>
-        ) : null}
-        {job.sessionStartedAt ? (
-          <p className="mt-1 text-xs text-[#65746b]">
-            Service started {timeLabel(job.sessionStartedAt)}
-          </p>
-        ) : null}
-        {job.completedAt ? (
-          <p className="mt-1 text-xs text-[#65746b]">Completed {timeLabel(job.completedAt)}</p>
-        ) : null}
-        {progress === "arrived" ? (
-          <p className="mt-3 text-xs text-[#65746b]">
-            The assigned provider controls service start and completion.
-          </p>
-        ) : null}
-      </StaffCard>
+      <section className="mt-6">
+        <h2 className="mb-3 text-[14px] font-bold text-[#0E2B20]">Journey timeline</h2>
+        <div className="sp-timeline">
+          <div className={`sp-timeline-item ${travelStartedAt ? "done" : ""}`}>
+            <strong className="text-[13px] text-[#1B2821]">Travel started</strong>
+            <p className="mt-0.5 text-xs text-[#6C746D]">
+              {travelStartedAt ? timeLabel(travelStartedAt) : "Waiting for travel start"}
+            </p>
+          </div>
+          <div className={`sp-timeline-item ${arrivedAt ? "done" : ""}`}>
+            <strong className="text-[13px] text-[#1B2821]">Arrival confirmed</strong>
+            <p className="mt-0.5 text-xs text-[#6C746D]">
+              {arrivedAt ? timeLabel(arrivedAt) : "Pending GPS arrival"}
+            </p>
+          </div>
+          <div className={`sp-timeline-item ${job.sessionStartedAt ? "done" : ""}`}>
+            <strong className="text-[13px] text-[#1B2821]">Provider service</strong>
+            <p className="mt-0.5 text-xs text-[#6C746D]">
+              {job.sessionStartedAt
+                ? `Started ${timeLabel(job.sessionStartedAt)}`
+                : "The assigned provider controls service start and completion."}
+            </p>
+          </div>
+          <div className={`sp-timeline-item ${job.completedAt ? "done" : ""}`}>
+            <strong className="text-[13px] text-[#1B2821]">Completed</strong>
+            <p className="mt-0.5 text-xs text-[#6C746D]">
+              {job.completedAt ? timeLabel(job.completedAt) : `Current state: ${getDriverProgressLabel(current)}`}
+            </p>
+          </div>
+        </div>
+      </section>
 
       {error ? (
         <StaffFeedback error className="mt-4">

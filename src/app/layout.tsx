@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import {
   Cormorant_Garamond,
   DM_Sans,
+  IBM_Plex_Mono,
   Manrope,
   Playfair_Display,
 } from "next/font/google";
@@ -39,6 +40,12 @@ const cormorant = Cormorant_Garamond({
 const manrope = Manrope({
   subsets: ["latin"],
   variable: "--font-manrope",
+});
+
+const ibmPlexMono = IBM_Plex_Mono({
+  subsets: ["latin"],
+  weight: ["500", "600"],
+  variable: "--font-ibm-plex-mono",
 });
 
 import {
@@ -141,7 +148,7 @@ export default function RootLayout({
         <OrganizationJsonLd />
         <WebSiteJsonLd />
       </head>
-      <body className={`${dmSans.variable} ${playfair.variable} ${cormorant.variable} ${manrope.variable} font-sans antialiased`}>
+      <body className={`${dmSans.variable} ${playfair.variable} ${cormorant.variable} ${manrope.variable} ${ibmPlexMono.variable} font-sans antialiased`}>
         {children}
         <PublicRouteLoadingLine />
         <Toaster position="top-right" richColors />

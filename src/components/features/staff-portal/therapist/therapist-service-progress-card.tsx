@@ -62,10 +62,10 @@ export function TherapistServiceProgressCard({
     new Date(value).toLocaleTimeString("en-PH", { hour: "numeric", minute: "2-digit" });
 
   return (
-    <StaffCard as="article" className="overflow-hidden">
+    <StaffCard as="article" className="overflow-hidden border-[#DEDFD5] bg-[#FFFDF8]">
       {!showControls && booking.booking_progress_status === "completed" ? (
-        <div className="flex items-center gap-2 bg-[#163a2b] px-4 py-2.5 text-xs font-semibold text-white">
-          <CheckCircle2 size={17} className="text-[#d9ba73]" />
+        <div className="flex items-center gap-2 bg-[#163A2B] px-4 py-2.5 text-xs font-semibold text-[#F7F3EB]">
+          <CheckCircle2 size={16} className="text-[#C8A96B]" />
           Service completed
         </div>
       ) : null}
@@ -74,21 +74,24 @@ export function TherapistServiceProgressCard({
           <div
             className={
               isHome
-                ? "grid size-11 shrink-0 place-items-center rounded-full bg-[#F8EDD9] text-[#8E6122]"
-                : "grid size-11 shrink-0 place-items-center rounded-full bg-[#ECF6EF] text-[#0D6548]"
+                ? "grid size-[42px] shrink-0 place-items-center rounded-full bg-[#EEE3CA] text-[#80622F]"
+                : "grid size-[42px] shrink-0 place-items-center rounded-full bg-[#E9EDE4] text-[#163A2B]"
             }
           >
-            {isHome ? <Home size={20} /> : <Stethoscope size={20} />}
+            {isHome ? <Home size={19} /> : <Stethoscope size={19} />}
           </div>
 
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
-                <div className="text-[17px] font-bold leading-tight tracking-[-0.02em] text-[#1A3042]">
+                <div
+                  className="text-[18px] font-medium leading-tight tracking-[-0.02em] text-[#0E2B20]"
+                  style={{ fontFamily: "var(--font-playfair), 'Playfair Display', Georgia, serif" }}
+                >
                   {service?.name ?? "Service"}
                 </div>
                 {service?.duration_minutes ? (
-                  <div className="mt-0.5 text-[11px] text-[#7A8796]">
+                  <div className="mt-0.5 text-[11px] text-[#6C746D]">
                     {service.duration_minutes} min
                   </div>
                 ) : null}
@@ -97,17 +100,17 @@ export function TherapistServiceProgressCard({
               <StaffStatusChip>{label}</StaffStatusChip>
             </div>
 
-            <div className="mt-3 space-y-1.5 text-[12px] text-[#536477]">
+            <div className="mt-3 space-y-1.5 text-[12px] text-[#6C746D]">
               {customer ? (
-                <div className="flex items-center gap-2">
-                  <UserRound size={14} />
+                <div className="flex items-center gap-2 font-semibold text-[#1B2821]">
+                  <UserRound size={14} className="text-[#6C746D]" />
                   {customer.full_name}
                 </div>
               ) : null}
 
               <div className="flex items-center gap-2">
                 <Clock3 size={14} />
-                <span className="tabular-nums">
+                <span className="font-mono tabular-nums">
                   {formatTime(booking.start_time)} – {formatTime(booking.end_time)}
                 </span>
               </div>
@@ -138,21 +141,21 @@ export function TherapistServiceProgressCard({
       {!showControls &&
       booking.booking_progress_status === "completed" &&
       (booking.checked_in_at || completedAt) ? (
-        <div className="mx-4 mb-4 grid grid-cols-3 gap-2 rounded-[15px] bg-[#f3eee3] p-3 text-center text-[10px] text-[#65746b]">
+        <div className="mx-4 mb-4 grid grid-cols-3 gap-2 rounded-[15px] bg-[#EDF0E7] p-3 text-center text-[10px] text-[#6C746D]">
           <div>
-            <div className="font-bold text-[#163a2b]">
+            <div className="font-mono font-bold text-[#163A2B]">
               {booking.checked_in_at ? formatTimestamp(booking.checked_in_at) : "—"}
             </div>
             Check-in
           </div>
           <div>
-            <div className="font-bold text-[#163a2b]">
+            <div className="font-mono font-bold text-[#163A2B]">
               {completedAt ? formatTimestamp(completedAt) : "—"}
             </div>
             Completed
           </div>
           <div>
-            <div className="font-bold text-[#163a2b]">
+            <div className="font-mono font-bold text-[#163A2B]">
               {durationMinutes !== null && Number.isFinite(durationMinutes)
                 ? `${durationMinutes} min`
                 : "—"}
@@ -163,7 +166,7 @@ export function TherapistServiceProgressCard({
       ) : null}
 
       {showControls ? (
-        <div className="border-t border-[#EEE9E2] bg-[#FCFBF8] px-4 py-3">
+        <div className="border-t border-[#DEDFD5] bg-[#FAF8F2] px-4 py-3">
           <BookingProgressActions booking={booking} />
         </div>
       ) : null}

@@ -126,14 +126,14 @@ function Viewfinder({
   const isError = state === "invalid" || state === "rejected";
 
   const borderColor = isError
-    ? "border-red-400 shadow-[0_20px_50px_rgba(239,68,68,0.25)]"
+    ? "border-[#A44B3F] shadow-[0_20px_50px_rgba(164,75,63,0.28)]"
     : isLocked
-      ? "border-emerald-400 shadow-[0_20px_50px_rgba(16,185,129,0.35)]"
-      : "border-[#C8A96B]/80 shadow-[0_20px_50px_rgba(10,35,22,0.3)]";
+      ? "border-emerald-400 shadow-[0_20px_50px_rgba(16,185,129,0.32)]"
+      : "border-[#C8A96B]/80 shadow-[0_20px_50px_rgba(7,18,14,0.45)]";
 
   return (
     <div
-      className={`relative mx-auto flex h-[min(54dvh,420px)] w-full max-w-[360px] items-center justify-center overflow-hidden rounded-[28px] border-2 bg-[radial-gradient(circle_at_center,#254432,#0c1f17_78%)] ${borderColor} transition-all duration-300`}
+      className={`relative mx-auto flex h-[min(54dvh,420px)] w-full max-w-[360px] items-center justify-center overflow-hidden rounded-[32px] border-2 bg-[radial-gradient(circle_at_center,#183629,#07120E_78%)] ${borderColor} transition-all duration-300`}
       role="img"
       aria-label="QR code viewfinder"
     >
@@ -267,41 +267,49 @@ function Viewfinder({
 function StatusMessage({ state }: { state: ScannerState }) {
   if (state === "permission_request") {
     return (
-      <p className="text-center text-sm font-medium text-[#475569]">
+      <p className="text-center text-sm font-medium text-[#6C746D]">
         Starting camera… If prompted by your phone, tap <strong>Allow</strong>.
       </p>
     );
   }
   if (state === "scanning") {
     return (
-      <p className="flex items-center justify-center gap-1.5 text-center text-sm font-semibold text-[#163A2B]">
-        <Sparkles size={15} className="text-[#C8A96B]" />
-        Align the branch or room QR code inside the frame
-      </p>
+      <div className="text-center">
+        <h2
+          className="text-[22px] font-medium text-[#0E2B20]"
+          style={{ fontFamily: "var(--font-playfair), 'Playfair Display', Georgia, serif" }}
+        >
+          Scan your branch QR
+        </h2>
+        <p className="mt-1 flex items-center justify-center gap-1.5 text-xs font-medium text-[#6C746D]">
+          <Sparkles size={14} className="text-[#C8A96B]" />
+          Hold the attendance or room QR inside the frame
+        </p>
+      </div>
     );
   }
   if (state === "code_detected" || state === "processing") {
     return (
-      <p className="text-center text-sm font-semibold text-emerald-800">
-        QR recognized — updating your shift now…
+      <p className="text-center text-sm font-semibold text-[#163A2B]">
+        QR detected — waiting for authoritative server confirmation…
       </p>
     );
   }
   if (state === "paused") {
     return (
-      <p className="text-center text-sm text-[#475569]">
+      <p className="text-center text-sm text-[#6C746D]">
         Camera paused. Tap <strong>Resume Camera</strong> below to scan.
       </p>
     );
   }
   if (state === "permission_denied") {
     return (
-      <div className="rounded-2xl border border-[#EAE4DC] bg-white p-4 shadow-xs" role="alert">
+      <div className="rounded-[17px] bg-[#F1E8D6] p-4" role="alert">
         <div className="flex items-start gap-2.5">
-          <ShieldAlert size={18} className="mt-0.5 shrink-0 text-[#C8A96B]" aria-hidden="true" />
+          <ShieldAlert size={18} className="mt-0.5 shrink-0 text-[#785925]" aria-hidden="true" />
           <div>
-            <p className="text-sm font-bold text-[#1E293B]">Camera permission needed</p>
-            <p className="mt-1 text-xs leading-relaxed text-[#475569]">
+            <p className="text-sm font-bold text-[#1B2821]">Camera permission needed</p>
+            <p className="mt-1 text-xs leading-relaxed text-[#6C746D]">
               Tap the lock or camera icon in your browser address bar, set Camera to{" "}
               <strong>Allow</strong>, then tap <strong>Open Camera</strong> below.
             </p>
@@ -312,40 +320,38 @@ function StatusMessage({ state }: { state: ScannerState }) {
   }
   if (state === "camera_unavailable") {
     return (
-      <div className="rounded-2xl border border-[#EAE4DC] bg-white p-4 shadow-xs" role="alert">
-        <p className="text-sm font-bold text-[#1E293B]">Camera didn't start in time</p>
-        <p className="mt-1 text-xs leading-relaxed text-[#475569]">
+      <div className="rounded-[17px] bg-[#F1E8D6] p-4" role="alert">
+        <p className="text-sm font-bold text-[#1B2821]">Camera didn&apos;t start in time</p>
+        <p className="mt-1 text-xs leading-relaxed text-[#6C746D]">
           Make sure no other app is using your camera, then tap <strong>Open Camera</strong> below.
-          (Tip: You can also scan the wall QR directly with your phone's built-in Camera app!)
         </p>
       </div>
     );
   }
   if (state === "invalid" || state === "rejected") {
     return (
-      <div className="rounded-2xl border border-red-100 bg-white p-4 shadow-xs" role="alert">
-        <p className="text-sm font-bold text-red-700">
-          {state === "invalid" ? "Unrecognized QR code" : "Code not recognized"}
+      <div className="rounded-[17px] bg-[#F6E7E1] p-4 text-[#783E35]" role="alert">
+        <p className="text-sm font-bold">
+          {state === "invalid" ? "Unrecognized QR code" : "Code not accepted"}
         </p>
-        <p className="mt-1 text-xs leading-relaxed text-[#475569]">
-          Please scan the official CradleHub Attendance or Room QR poster.
+        <p className="mt-1 text-xs leading-relaxed text-[#783E35]/85">
+          Please scan an official CradleHub Attendance or Room QR poster.
         </p>
       </div>
     );
   }
   if (state === "network_unknown") {
     return (
-      <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4" role="alert">
-        <p className="text-sm font-bold text-amber-900">Connection hiccup</p>
-        <p className="mt-1 text-xs leading-relaxed text-amber-800">
-          Could not reach CradleHub. Check your Wi-Fi or mobile data and tap{" "}
-          <strong>Scan again</strong>.
+      <div className="rounded-[17px] bg-[#F1E8D6] p-4 text-[#785925]" role="alert">
+        <p className="text-sm font-bold">Connection interrupted</p>
+        <p className="mt-1 text-xs leading-relaxed">
+          The network outcome is uncertain. Refresh your attendance record or check Wi-Fi before tapping <strong>Scan again</strong>.
         </p>
       </div>
     );
   }
   return (
-    <p className="text-center text-sm text-[#475569]">Point your camera at a CradleHub QR code</p>
+    <p className="text-center text-sm text-[#6C746D]">Point your camera at a CradleHub QR code</p>
   );
 }
 
@@ -365,15 +371,15 @@ function Actions({
     return (
       <div className="flex flex-col gap-3">
         <div className="flex justify-center">
-          <div className="inline-flex items-center gap-2 rounded-full bg-[#163A2B]/10 px-4 py-2 text-xs font-semibold text-[#163A2B]">
+          <div className="inline-flex items-center gap-2 rounded-full bg-[#E0EADF] px-4 py-2 text-xs font-bold text-[#2F5C43]">
             <Loader2 size={12} className="animate-spin" aria-hidden="true" />
-            {state === "scanning" ? "Ready — waiting for QR code" : "Processing scan…"}
+            {state === "scanning" ? "Ready — waiting for QR code" : "Confirming with server…"}
           </div>
         </div>
         <a
           id="staff-scanner-return"
           href={returnHref}
-          className="flex h-12 w-full items-center justify-center gap-2 rounded-xl border border-[#EAE4DC] bg-white text-sm font-semibold text-[#163A2B] shadow-xs transition hover:bg-[#F7F3EB] active:scale-95"
+          className="flex min-h-[50px] w-full items-center justify-center gap-2 rounded-[15px] border border-[#CBD2C7] bg-[#FFFDF8] text-sm font-bold text-[#163A2B] transition hover:bg-[#F7F3EB] active:scale-[0.98]"
         >
           Return to Workspace
         </a>
@@ -387,7 +393,7 @@ function Actions({
         id="staff-scanner-start"
         type="button"
         onClick={onScanAgain}
-        className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#163A2B] text-sm font-semibold text-white shadow-xs transition hover:bg-[#10261D] active:scale-95"
+        className="flex min-h-[50px] w-full items-center justify-center gap-2 rounded-[15px] bg-[#163A2B] text-sm font-bold text-[#FFFDF8] transition hover:bg-[#0E2B20] active:scale-[0.98]"
       >
         <RefreshCw size={16} aria-hidden="true" />
         {state === "permission_denied" || state === "camera_unavailable" || state === "permission_request"
@@ -400,7 +406,7 @@ function Actions({
       <a
         id="staff-scanner-return"
         href={returnHref}
-        className="flex h-12 w-full items-center justify-center gap-2 rounded-xl border border-[#EAE4DC] bg-white text-sm font-semibold text-[#163A2B] shadow-xs transition hover:bg-[#F7F3EB] active:scale-95"
+        className="flex min-h-[50px] w-full items-center justify-center gap-2 rounded-[15px] border border-[#CBD2C7] bg-[#FFFDF8] text-sm font-bold text-[#163A2B] transition hover:bg-[#F7F3EB] active:scale-[0.98]"
       >
         Return to Workspace
       </a>

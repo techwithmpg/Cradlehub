@@ -14,33 +14,35 @@ export function DriverTripRow({
   const destination = item.formattedAddress ?? item.area;
   return (
     <a
-      href={item.dispatchStatus === "completed" || item.dispatchStatus === "cancelled"
-        ? `/staff/driver/trips/${item.id}`
-        : `/staff/driver/map?bookingId=${encodeURIComponent(item.id)}&launch=native`}
-      className="flex min-h-20 items-center gap-3 border-b border-[#eee8dc] px-4 py-3 text-[#20342c] last:border-0 focus-visible:outline-2 focus-visible:outline-[#c8a96b]"
+      href={
+        item.dispatchStatus === "completed" || item.dispatchStatus === "cancelled"
+          ? `/staff/driver/trips/${item.id}`
+          : `/staff/driver/map?bookingId=${encodeURIComponent(item.id)}&launch=native`
+      }
+      className="sp-list-row focus-visible:outline-2 focus-visible:outline-[#C8A96B]"
     >
-      <div className="grid size-11 shrink-0 place-items-center rounded-2xl bg-[#f3e9d6] text-xs font-bold tabular-nums text-[#76501a]">
+      <div className="w-[54px] shrink-0 font-mono text-xs font-bold leading-tight text-[#163A2B]">
         {formatTime12h(item.startTime)}
       </div>
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="truncate text-sm font-semibold">{item.customerName}</span>
+          <span className="truncate text-[14px] font-bold text-[#1B2821]">{item.customerName}</span>
           <StaffStatusChip tone={item.dispatchStatus === "completed" ? "green" : "gold"}>
             {getDriverProgressLabel(item)}
           </StaffStatusChip>
         </div>
-        <p className="mt-1 truncate text-xs text-[#65746b]">
+        <p className="mt-0.5 truncate text-[11px] text-[#6C746D]">
           {showDate ? `${item.bookingDate} · ` : ""}
           {item.serviceName}
         </p>
         {destination ? (
-          <p className="mt-1 flex items-center gap-1 truncate text-xs text-[#65746b]">
-            <MapPin size={12} className="shrink-0" aria-hidden="true" />
+          <p className="mt-0.5 flex items-center gap-1 truncate text-[11px] text-[#6C746D]">
+            <MapPin size={11} className="shrink-0" aria-hidden="true" />
             <span className="truncate">{destination}</span>
           </p>
         ) : null}
       </div>
-      <ChevronRight size={17} className="shrink-0 text-[#65746b]" aria-hidden="true" />
+      <ChevronRight size={16} className="shrink-0 text-[#8B9189]" aria-hidden="true" />
     </a>
   );
 }

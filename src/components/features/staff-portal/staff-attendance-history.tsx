@@ -102,9 +102,9 @@ export function StaffAttendanceHistory({
           </CardContent>
         </Card>
       ) : (
-        <Card className="border-emerald-200 bg-emerald-50/50">
-          <CardContent className="flex items-center gap-3 p-4 text-sm text-emerald-900">
-            <ShieldCheck className="size-5" /> No open Attendance issues need your action.
+        <Card className="rounded-[17px] border-0 bg-[#EDF0E7] shadow-none">
+          <CardContent className="flex items-center gap-3 p-4 text-xs font-medium text-[#163A2B]">
+            <ShieldCheck className="size-5 shrink-0 text-[#163A2B]" /> No open Attendance issues need your action.
           </CardContent>
         </Card>
       )}
@@ -127,10 +127,10 @@ export function StaffAttendanceHistory({
         </Card>
       ) : null}
 
-      <Card>
+      <Card className="rounded-[20px] border-[#DEDFD5] bg-[#FFFDF8]/90 shadow-none">
         <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-lg">
-            <Clock3 className="size-5 text-primary" /> Today
+          <CardTitle className="flex items-center gap-2 text-[15px] font-bold text-[#0E2B20]">
+            <Clock3 className="size-5 text-[#163A2B]" /> Today
           </CardTitle>
         </CardHeader>
         <CardContent>
@@ -192,10 +192,10 @@ export function StaffAttendanceHistory({
         </CardContent>
       </Card>
 
-      <Card>
+      <Card className="rounded-[20px] border-[#DEDFD5] bg-[#FFFDF8]/90 shadow-none">
         <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-lg">
-            <CalendarDays className="size-5 text-primary" /> Attendance history
+          <CardTitle className="flex items-center gap-2 text-[15px] font-bold text-[#0E2B20]">
+            <CalendarDays className="size-5 text-[#163A2B]" /> Attendance history
           </CardTitle>
         </CardHeader>
         <CardContent>

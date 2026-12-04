@@ -3,13 +3,12 @@
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, CheckCircle2, Clock3, DoorOpen } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Clock3 } from "lucide-react";
 import {
   StaffButton,
   StaffCard,
   StaffFeedback,
   StaffScreen,
-  StaffScreenHeader,
   StaffStatusChip,
 } from "@/components/features/staff-pwa/native-foundation";
 import { invalidateStaffSafeMemory } from "@/components/features/staff-pwa/safe-memory";
@@ -84,14 +83,19 @@ export function UtilityRoomDetail({
     <StaffScreen>
       <Link
         href="/staff/utility/work"
-        className="mb-4 inline-flex min-h-12 items-center gap-2 text-sm font-semibold text-[#19563c]"
+        className="mb-4 inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-[#163A2B]"
       >
-        <ArrowLeft size={18} aria-hidden="true" /> Back to tasks
+        <ArrowLeft size={17} aria-hidden="true" /> Back to tasks
       </Link>
-      <StaffScreenHeader
-        title={item.roomName}
-        subtitle={item.resourceType ?? "Room turnover"}
-        trailing={
+      <section className="sp-hero-service mb-4">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="sp-kicker text-[#C8A96B]">{item.resourceType ?? "Room turnover"}</p>
+            <h1 className="font-display mt-1.5 text-[28px] font-normal leading-tight text-[#FFFDF8]">
+              {item.roomName}
+            </h1>
+            <p className="mt-1 text-sm text-white/80">Turnover after {item.serviceName}</p>
+          </div>
           <StaffStatusChip tone={status === "open" ? "gold" : "green"}>
             {status === "completed"
               ? "Ready"
@@ -99,29 +103,38 @@ export function UtilityRoomDetail({
                 ? "In progress"
                 : "Waiting"}
           </StaffStatusChip>
-        }
-      />
-      <StaffCard className="overflow-hidden">
-        <div className="flex items-center gap-3 border-b border-[#eee8dd] p-4">
-          <span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-[#f3e9d6] text-[#76501a]">
-            <DoorOpen size={23} />
-          </span>
-          <div className="min-w-0">
-            <div className="text-xs text-[#65746b]">Turnover after</div>
-            <div className="truncate text-base font-semibold">{item.serviceName}</div>
-          </div>
         </div>
-        <div className="space-y-2 p-4 text-sm text-[#526358]">
-          <div className="flex items-center gap-2">
-            <Clock3 size={16} aria-hidden="true" /> Opened{" "}
-            {displayTime(item.createdAt) ?? "recently"}
+      </section>
+      <StaffCard className="overflow-hidden p-4">
+        <div className="sp-timeline">
+          <div className="sp-timeline-item">
+            <span className="sp-timeline-dot is-done" />
+            <div className="text-sm font-semibold text-[#163A2B]">Turnover task opened</div>
+            <div className="mt-0.5 text-xs text-[#6B766E]">
+              <Clock3 size={13} className="mr-1 inline" aria-hidden="true" />
+              {displayTime(item.createdAt) ?? "recently"}
+            </div>
           </div>
-          {item.startedAt ? (
-            <div>Cleaning started {displayTime(item.startedAt) ?? "earlier"}</div>
-          ) : null}
-          {status === "completed" && item.completedAt ? (
-            <div>Ready since {displayTime(item.completedAt) ?? "recently"}</div>
-          ) : null}
+          <div className="sp-timeline-item">
+            <span className={`sp-timeline-dot ${item.startedAt || status !== "open" ? "is-done" : "is-current"}`} />
+            <div className="text-sm font-semibold text-[#163A2B]">Cleaning in progress</div>
+            <div className="mt-0.5 text-xs text-[#6B766E]">
+              {item.startedAt
+                ? `Cleaning started ${displayTime(item.startedAt) ?? "earlier"}`
+                : status === "in_progress"
+                  ? "Cleaning active"
+                  : "Waiting to start"}
+            </div>
+          </div>
+          <div className="sp-timeline-item">
+            <span className={`sp-timeline-dot ${status === "completed" ? "is-done" : ""}`} />
+            <div className="text-sm font-semibold text-[#163A2B]">Room ready for check-in</div>
+            <div className="mt-0.5 text-xs text-[#6B766E]">
+              {status === "completed"
+                ? `Ready since ${displayTime(item.completedAt) ?? "recently"}`
+                : "Mark ready after final inspection"}
+            </div>
+          </div>
         </div>
       </StaffCard>
 
@@ -134,12 +147,12 @@ export function UtilityRoomDetail({
 
       {status === "completed" ? (
         <StaffCard className="mt-5 p-5 text-center">
-          <CheckCircle2 size={40} className="mx-auto text-[#19563c]" aria-hidden="true" />
-          <h2 className="mt-3 text-lg font-semibold">Room ready</h2>
-          <p className="mt-1 text-sm text-[#65746b]">This turnover task is complete.</p>
+          <CheckCircle2 size={38} className="mx-auto text-[#163A2B]" aria-hidden="true" />
+          <h2 className="font-display mt-3 text-[22px] font-normal text-[#163A2B]">Room ready</h2>
+          <p className="mt-1 text-sm text-[#6B766E]">This turnover task is complete.</p>
           <Link
             href="/staff/utility/work"
-            className="mt-4 inline-flex min-h-12 items-center text-sm font-semibold text-[#19563c]"
+            className="mt-4 inline-flex min-h-11 items-center text-sm font-semibold text-[#163A2B] underline"
           >
             View more tasks
           </Link>

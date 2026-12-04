@@ -57,40 +57,42 @@ export function CrmMobileHome({
           }}
         />
       ) : null}
-      <header className="relative overflow-hidden rounded-[24px] bg-[linear-gradient(145deg,#174332,#092c20)] px-5 pb-5 pt-4 text-white shadow-[0_12px_25px_rgba(13,53,35,0.2)]">
-        <div
-          className="absolute -right-10 -top-14 size-36 rounded-full border border-white/10"
-          aria-hidden="true"
-        />
-        <div className="relative flex min-w-0 items-center justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-3">
-            <UserAvatar
-              name={name}
-              imageUrl={staff.avatar_url}
-              size="sm"
-              className="size-11 border-2 border-[#d6bf85]"
-            />
-            <div className="min-w-0">
-              <p className="truncate text-xs text-white/80">Front Desk workspace</p>
-              <p className="truncate text-base font-semibold">{name}</p>
+      <header className="sp-topbar -mx-[18px] mb-5 rounded-none border-b border-[#DEDFD5]">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className="sp-brand-mark" aria-hidden="true">C</span>
+          <div className="min-w-0">
+            <div className="font-display text-[17px] leading-none text-[#163A2B]">CradleHub</div>
+            <div className="mt-0.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-[#8F733D]">
+              Staff · Front Desk
             </div>
           </div>
+        </div>
+        <div className="flex items-center gap-2">
           <StaffNoticesBellLink
             staffId={staff.id}
             branchId={staff.branch_id ?? undefined}
             workspace={noticeWorkspace}
             href="/staff/notices"
-            iconSize={20}
+            iconSize={18}
             badgeClassName="bg-[#9B1C20] text-white"
-            className="grid min-h-12 min-w-12 place-items-center rounded-full bg-white/10 focus-visible:outline-2 focus-visible:outline-[#c8a96b]"
+            className="grid size-10 place-items-center rounded-full border border-[#DEDFD5] bg-[#FFFDF8] text-[#163A2B] focus-visible:outline-2 focus-visible:outline-[#c8a96b]"
+          />
+          <UserAvatar
+            name={name}
+            imageUrl={staff.avatar_url}
+            size="sm"
+            className="size-9 border border-[#DEDFD5]"
           />
         </div>
-        <p className="relative mt-6 text-xs text-[#dfca92]">{dateLabel}</p>
-        <h1 className="relative mt-1 text-[26px] font-semibold leading-tight tracking-[-0.04em]">
-          Good day, {firstName}
-        </h1>
-        <p className="relative mt-1 text-xs text-white/80">Your branch at a glance</p>
       </header>
+
+      <section className="mb-5">
+        <p className="sp-kicker">{dateLabel}</p>
+        <h1 className="font-display mt-1.5 text-[32px] font-normal leading-[1.08] tracking-[-0.02em] text-[#163A2B]">
+          Good day, {firstName}.
+        </h1>
+        <p className="mt-1.5 text-[13px] text-[#6B766E]">Your branch at a glance</p>
+      </section>
 
       {runtime?.canViewBookings ? (
         <div className="mt-4 grid grid-cols-2 gap-2">
@@ -121,23 +123,25 @@ export function CrmMobileHome({
 
       <Link
         href="/staff/work"
-        className="mt-4 flex min-h-12 items-center justify-center gap-2 rounded-2xl bg-[#163a2b] px-4 text-sm font-semibold text-white shadow-[0_6px_14px_rgba(22,58,43,0.2)] focus-visible:outline-2 focus-visible:outline-[#c8a96b]"
+        className="mt-4 flex min-h-13 items-center justify-center gap-2 rounded-full bg-[#163A2B] px-5 text-sm font-semibold text-[#FFFDF8] focus-visible:outline-2 focus-visible:outline-[#c8a96b]"
       >
         <ClipboardList size={18} aria-hidden="true" />
         Review work
         {work.items.length ? (
-          <span className="rounded-full bg-white/15 px-2 py-0.5 text-xs">{work.items.length}</span>
+          <span className="rounded-full bg-[#C8A96B]/25 px-2.5 py-0.5 font-mono text-xs text-[#EEE3CA]">
+            {work.items.length}
+          </span>
         ) : null}
         <ChevronRight size={18} aria-hidden="true" />
       </Link>
 
       {runtime?.canViewBookings && !runtime.bookingError ? (
         <>
-          <div className="mt-6 flex items-center justify-between gap-3">
-            <h2 className="text-base font-semibold text-[#163a2b]">Today’s bookings</h2>
+          <div className="mt-6 mb-2.5 flex items-center justify-between gap-3">
+            <h2 className="font-display text-[20px] font-normal text-[#163A2B]">Today’s bookings</h2>
             <Link
               href="/staff/work"
-              className="inline-flex min-h-12 items-center gap-1 text-xs font-semibold text-[#19563c]"
+              className="inline-flex min-h-11 items-center gap-1 text-xs font-semibold text-[#8F733D]"
             >
               View work <ChevronRight size={15} />
             </Link>
@@ -158,14 +162,16 @@ export function CrmMobileHome({
       ) : null}
 
       <StaffCard className="mt-5 flex items-center gap-3 p-4">
-        <QrCode size={22} className="shrink-0 text-[#19563c]" aria-hidden="true" />
+        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[#DFE8DF] text-[#163A2B]">
+          <QrCode size={19} aria-hidden="true" />
+        </span>
         <div className="min-w-0 flex-1">
-          <div className="text-sm font-semibold">Attendance scan</div>
-          <p className="text-xs text-[#65746b]">
+          <div className="text-sm font-semibold text-[#163A2B]">Attendance scan</div>
+          <p className="text-xs text-[#6B766E]">
             The Staff scanner records attendance, not customer checkout.
           </p>
           {attendance ? (
-            <p className="mt-1 text-xs text-[#65746b]">
+            <p className="mt-1 text-xs font-medium text-[#163A2B]">
               {attendance.currentClockState === "clocked_in"
                 ? "Clocked in"
                 : attendance.currentClockState === "clocked_out"
@@ -176,7 +182,7 @@ export function CrmMobileHome({
         </div>
         <Link
           href="/staff/scan"
-          className="inline-flex min-h-12 items-center rounded-xl px-3 text-xs font-semibold text-[#19563c]"
+          className="inline-flex min-h-11 items-center rounded-full border border-[#DEDFD5] px-3.5 text-xs font-semibold text-[#163A2B]"
         >
           Open
         </Link>

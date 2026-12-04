@@ -230,26 +230,23 @@ export function TherapistMoreMenu({ isCanonical = false, staff = null }: Therapi
   ];
 
   return (
-    <div className="bg-[#F7F3EB]">
+    <div className="staff-pwa-scope bg-[#F7F3EB]">
       <StaffScreen>
         <StaffScreenHeader title="More" subtitle="Your profile and workspace" />
 
-        <section className="relative overflow-hidden rounded-[22px] bg-[linear-gradient(145deg,#163A2B,#092B1F)] px-4 py-4 text-white shadow-[0_10px_28px_rgba(13,77,58,0.18)]">
-          <div className="absolute -right-8 -top-10 size-36 rounded-full bg-white/5" />
-          <div className="absolute -bottom-12 right-8 size-28 rounded-full bg-white/5" />
-
+        <section className="sp-hero-service">
           <div className="relative flex items-center gap-4">
             <UserAvatar
               name={displayName}
               imageUrl={staff?.avatar_url}
               size="sm"
-              className="size-16 border-2 border-white/80 shadow-md"
+              className="size-16 border-2 border-[#C8A96B]/70"
             />
 
             <div className="min-w-0">
-              <div className="truncate text-[20px] font-bold tracking-[-0.02em]">{displayName}</div>
+              <div className="font-display truncate text-[22px] font-normal leading-tight text-[#FFFDF8]">{displayName}</div>
               <div className="mt-0.5 text-[13px] text-white/80">{roleLabel}</div>
-              <span className="mt-2 inline-flex rounded-full bg-[#C8A96B]/20 px-2.5 py-1 text-[10px] font-semibold text-[#F1D99B]">
+              <span className="mt-2 inline-flex rounded-full border border-[#C8A96B]/30 bg-[#C8A96B]/18 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-[#EEE3CA]">
                 Staff Workspace
               </span>
             </div>
@@ -265,16 +262,16 @@ export function TherapistMoreMenu({ isCanonical = false, staff = null }: Therapi
                 className={
                   item.disabled
                     ? "flex min-h-[58px] items-center gap-3 px-4 opacity-55"
-                    : "flex min-h-[58px] items-center gap-3 px-4 transition active:bg-[#F5F0E6]"
+                    : "flex min-h-[58px] items-center gap-3 px-4 transition active:bg-[#F7F3EB]"
                 }
               >
-                <div className="grid size-9 shrink-0 place-items-center rounded-[11px] bg-[#F5F3EF] text-[#1F394A]">
+                <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-[#EDF0E7] text-[#163A2B]">
                   <Icon size={17} />
                 </div>
 
                 <div className="min-w-0 flex-1">
-                  <div className="text-[13.5px] font-semibold text-[#223548]">{item.label}</div>
-                  <div className="mt-0.5 truncate text-[10.5px] text-[#7C8794]">
+                  <div className="text-[13.5px] font-semibold text-[#163A2B]">{item.label}</div>
+                  <div className="mt-0.5 truncate text-[10.5px] text-[#6B766E]">
                     {item.description}
                   </div>
                 </div>
@@ -282,14 +279,14 @@ export function TherapistMoreMenu({ isCanonical = false, staff = null }: Therapi
                 {item.status ? <StaffStatusChip>{item.status}</StaffStatusChip> : null}
 
                 {!item.disabled ? (
-                  <ChevronRight size={17} className="shrink-0 text-[#758190]" />
+                  <ChevronRight size={17} className="shrink-0 text-[#8F733D]" />
                 ) : null}
               </div>
             );
 
             return (
               <div key={item.label}>
-                {index > 0 ? <div className="ml-16 h-px bg-[#EEEAE4]" /> : null}
+                {index > 0 ? <div className="ml-16 h-px bg-[#DEDFD5]/75" /> : null}
 
                 {item.href && !item.disabled ? (
                   <Link href={item.href} className="block">
@@ -307,16 +304,16 @@ export function TherapistMoreMenu({ isCanonical = false, staff = null }: Therapi
           {isCanonical ? <input type="hidden" name="staffPwa" value="1" /> : null}
           <button
             type="submit"
-            className="flex min-h-14 w-full items-center justify-center gap-2 rounded-[18px] border border-[#F3CACA] bg-[#FFF1F1] text-[14px] font-bold text-[#D63737] transition active:scale-[0.99]"
+            className="flex min-h-13 w-full items-center justify-center gap-2 rounded-full border border-[#DFC2BD] bg-[#FAF0EE] text-[14px] font-semibold text-[#A44B3F] transition active:scale-[0.99]"
           >
             <LogOut size={18} />
             Logout
           </button>
         </form>
 
-        <div className="mt-4 rounded-[18px] bg-[#EEF5E9] px-4 py-4 text-center">
-          <div className="text-[13px] font-semibold text-[#315B45]">Care people. Better days.</div>
-          <div className="mt-1 text-[10px] text-[#718075]">Simple tools for a focused workday.</div>
+        <div className="mt-4 rounded-[20px] border border-[#DEDFD5] bg-[#DFE8DF]/70 px-4 py-4 text-center">
+          <div className="font-display text-[15px] text-[#163A2B]">Care people. Better days.</div>
+          <div className="mt-1 text-[11px] text-[#4A554E]">Simple tools for a focused workday.</div>
         </div>
       </StaffScreen>
     </div>

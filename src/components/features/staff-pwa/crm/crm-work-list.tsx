@@ -68,20 +68,20 @@ export function CrmWorkList({
       ))}
       {work.items.length ? (
         <section className="mb-6">
-          <h2 className="mb-3 text-base font-semibold text-[#163a2b]">Needs attention</h2>
+          <h2 className="font-display mb-3 text-[20px] font-normal text-[#163A2B]">Needs attention</h2>
           <div className="space-y-3">
             {work.items.slice(0, 12).map((item) => (
               <StaffCard key={`${item.source}:${item.id}`} className="p-4">
-                <p className="text-sm font-semibold text-[#20342c]">{item.title}</p>
-                <p className="mt-1 text-xs leading-5 text-[#65746b]">{item.detail}</p>
-                <p className="mt-2 text-[11px] text-[#76501a]">
+                <p className="text-sm font-semibold text-[#163A2B]">{item.title}</p>
+                <p className="mt-1 text-xs leading-5 text-[#6B766E]">{item.detail}</p>
+                <p className="mt-2 text-[11px] font-medium text-[#8F733D]">
                   Review and make changes in the authorized CRM workspace.
                 </p>
               </StaffCard>
             ))}
           </div>
           {work.items.length > 12 ? (
-            <p className="mt-2 text-xs text-[#65746b]">
+            <p className="mt-2 text-xs text-[#6B766E]">
               Showing 12 of {work.items.length} attention items.
             </p>
           ) : null}
@@ -96,7 +96,7 @@ export function CrmWorkList({
 
       {runtime?.canViewBookings ? (
         <section className="mt-6">
-          <h2 className="mb-3 text-base font-semibold text-[#163a2b]">Bookings</h2>
+          <h2 className="font-display mb-3 text-[20px] font-normal text-[#163A2B]">Bookings</h2>
           <StaffSegmentedControl
             options={filters}
             value={filter}
@@ -133,7 +133,7 @@ export function CrmWorkList({
               full list.
             </StaffFeedback>
           ) : null}
-          <p className="mt-4 text-xs leading-5 text-[#65746b]">
+          <p className="mt-4 text-xs leading-5 text-[#6B766E]">
             Booking status is read-only here. Payment, check-in, and booking changes stay in the
             authorized CRM workflow.
           </p>

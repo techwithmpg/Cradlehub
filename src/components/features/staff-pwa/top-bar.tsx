@@ -1,8 +1,20 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowLeft, Bell, User as UserIcon } from "lucide-react";
+import { ArrowLeft, Bell } from "lucide-react";
 import type { StaffTopBarProps } from "./types";
+
+function getInitials(name?: string | null): string {
+  const parts = (name ?? "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length === 0) return "ST";
+  return parts
+    .map((part) => part[0]?.toUpperCase() ?? "")
+    .slice(0, 2)
+    .join("");
+}
 
 export function StaffTopBar({
   title,
@@ -13,7 +25,7 @@ export function StaffTopBar({
   backLabel = "Go back",
   unreadNoticeCount = 0,
   onNoticeClick,
-  noticeHref = "/staff-portal/notices",
+  noticeHref = "/staff/notices",
   userAvatarUrl,
   userName,
   roleChipLabel,
@@ -23,33 +35,41 @@ export function StaffTopBar({
 }: StaffTopBarProps) {
   return (
     <header
-      className="sticky top-0 z-30 w-full border-b border-[#EAE4DC] bg-[#F7F3EB]/95 backdrop-blur-md transition-colors"
+      className="sticky top-0 z-30 w-full border-b border-[#163A2B]/8 bg-[#F7F3EB]/92 backdrop-blur-lg transition-colors"
       style={{
         paddingTop: "env(safe-area-inset-top, 0px)",
       }}
     >
-      <div className="mx-auto flex h-14 max-w-md items-center justify-between px-4">
+      <div className="mx-auto flex h-16 max-w-[460px] items-center justify-between px-4">
         {isToday ? (
-          // Today View: Brand wordmark on the left
-          <div className="flex items-center gap-2">
-            <span
-              className="font-serif text-xl font-bold tracking-tight text-[#163A2B]"
-              aria-label={brandTitle}
+          <div className="flex items-center gap-2.5">
+            <div
+              className="grid h-8 w-8 place-items-center rounded-full border border-[#C8A96B] text-[#C8A96B] font-serif text-[17px] font-semibold"
+              style={{ fontFamily: "var(--font-playfair), 'Playfair Display', Georgia, serif" }}
+              aria-hidden="true"
             >
-              {brandTitle}
-            </span>
-            <span className="rounded-full bg-[#163A2B]/10 px-2 py-0.5 text-[10px] font-semibold text-[#163A2B]">
-              Staff
-            </span>
+              C
+            </div>
+            <div className="leading-none">
+              <span
+                className="block text-[18px] font-semibold tracking-[-0.03em] text-[#163A2B]"
+                style={{ fontFamily: "var(--font-playfair), 'Playfair Display', Georgia, serif" }}
+                aria-label={brandTitle}
+              >
+                {brandTitle}
+              </span>
+              <span className="mt-1 block text-[7px] font-bold uppercase tracking-[0.28em] text-[#6C746D]">
+                STAFF
+              </span>
+            </div>
           </div>
         ) : (
-          // Inner View: Back navigation button
-          <div className="flex items-center">
+          <div className="flex min-w-0 items-center gap-1.5">
             {backHref ? (
               <Link
                 href={backHref}
                 aria-label={backLabel}
-                className="flex h-12 w-12 items-center justify-center rounded-lg text-[#1E293B] transition hover:bg-black/5 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#163A2B]"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[#163A2B] transition hover:bg-[#163A2B]/6 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#163A2B]"
               >
                 <ArrowLeft size={20} aria-hidden="true" />
               </Link>
@@ -58,41 +78,35 @@ export function StaffTopBar({
                 type="button"
                 onClick={onBack}
                 aria-label={backLabel}
-                className="flex h-12 w-12 items-center justify-center rounded-lg text-[#1E293B] transition hover:bg-black/5 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#163A2B]"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[#163A2B] transition hover:bg-[#163A2B]/6 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#163A2B]"
               >
                 <ArrowLeft size={20} aria-hidden="true" />
               </button>
             ) : null}
+            {title ? (
+              <h1 className="max-w-[220px] truncate text-[14px] font-bold tracking-[-0.01em] text-[#0E2B20]">
+                {title}
+              </h1>
+            ) : null}
           </div>
         )}
 
-        {/* Center: Inner Page Title */}
-        {!isToday && title ? (
-          <h1 className="max-w-[200px] truncate text-center text-base font-semibold text-[#1E293B]">
-            {title}
-          </h1>
-        ) : null}
-
-        {/* Right Area */}
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1.5">
           {rightAction ? (
             rightAction
           ) : isToday ? (
             <>
-              {/* Notices Bell */}
               {noticeHref ? (
                 <Link
                   href={noticeHref}
                   aria-label={
-                    unreadNoticeCount > 0
-                      ? `${unreadNoticeCount} unread notices`
-                      : "Notices"
+                    unreadNoticeCount > 0 ? `${unreadNoticeCount} unread notices` : "Notices"
                   }
-                  className="relative flex h-12 w-12 items-center justify-center rounded-lg text-[#1E293B] transition hover:bg-black/5 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#163A2B]"
+                  className="relative flex h-11 w-11 items-center justify-center rounded-full text-[#163A2B] transition hover:bg-[#163A2B]/6 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#163A2B]"
                 >
-                  <Bell size={20} aria-hidden="true" />
+                  <Bell size={19} aria-hidden="true" />
                   {unreadNoticeCount > 0 ? (
-                    <span className="absolute right-2 top-2 grid min-h-[18px] min-w-[18px] place-items-center rounded-full bg-[#9B1C20] px-1 text-[10px] font-bold leading-none text-white">
+                    <span className="absolute right-2 top-2 grid min-h-[16px] min-w-[16px] place-items-center rounded-full bg-[#A44B3F] px-1 text-[9px] font-bold leading-none text-[#FFFDF8]">
                       {unreadNoticeCount > 99 ? "99+" : unreadNoticeCount}
                     </span>
                   ) : null}
@@ -102,26 +116,24 @@ export function StaffTopBar({
                   type="button"
                   onClick={onNoticeClick}
                   aria-label={
-                    unreadNoticeCount > 0
-                      ? `${unreadNoticeCount} unread notices`
-                      : "Notices"
+                    unreadNoticeCount > 0 ? `${unreadNoticeCount} unread notices` : "Notices"
                   }
-                  className="relative flex h-12 w-12 items-center justify-center rounded-lg text-[#1E293B] transition hover:bg-black/5 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#163A2B]"
+                  className="relative flex h-11 w-11 items-center justify-center rounded-full text-[#163A2B] transition hover:bg-[#163A2B]/6 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#163A2B]"
                 >
-                  <Bell size={20} aria-hidden="true" />
+                  <Bell size={19} aria-hidden="true" />
                   {unreadNoticeCount > 0 ? (
-                    <span className="absolute right-2 top-2 grid min-h-[18px] min-w-[18px] place-items-center rounded-full bg-[#9B1C20] px-1 text-[10px] font-bold leading-none text-white">
+                    <span className="absolute right-2 top-2 grid min-h-[16px] min-w-[16px] place-items-center rounded-full bg-[#A44B3F] px-1 text-[9px] font-bold leading-none text-[#FFFDF8]">
                       {unreadNoticeCount > 99 ? "99+" : unreadNoticeCount}
                     </span>
                   ) : null}
                 </button>
               ) : null}
 
-              {/* User Avatar */}
-              <div
-                className="relative flex h-9 w-9 items-center justify-center overflow-hidden rounded-full border border-[#EAE4DC] bg-[#FFFFFF] text-[#1E293B] shadow-xs"
+              <Link
+                href="/staff/profile"
                 title={userName ?? "Staff User"}
-                aria-label={userName ? `Profile of ${userName}` : "Staff Profile"}
+                aria-label={userName ? `Open profile of ${userName}` : "Open profile"}
+                className="grid h-[38px] w-[38px] shrink-0 place-items-center overflow-hidden rounded-full bg-[#163A2B] text-[11px] font-bold tracking-[0.05em] text-[#F7F3EB] ring-1 ring-[#C8A96B]/40 transition active:scale-95"
               >
                 {userAvatarUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element
@@ -131,36 +143,31 @@ export function StaffTopBar({
                     className="h-full w-full object-cover"
                   />
                 ) : (
-                  <UserIcon size={18} className="text-[#64748B]" aria-hidden="true" />
+                  <span>{getInitials(userName)}</span>
                 )}
-              </div>
+              </Link>
             </>
           ) : (
-            // Placeholder right area to maintain symmetric center alignment
-            <div className="w-12" aria-hidden="true" />
+            <div className="w-9" aria-hidden="true" />
           )}
         </div>
       </div>
 
-      {/* Today Greeting & Context Ribbon */}
       {isToday && (userName || roleChipLabel || branchName || businessDateLabel) ? (
-        <div className="mx-auto flex max-w-md flex-col gap-1 border-t border-[#EAE4DC]/60 px-4 py-2 text-xs text-[#475569]">
-          <div className="flex items-center justify-between">
-            <span className="font-medium text-[#1E293B]">
-              {userName ? `Good day, ${userName}` : "Welcome"}
-            </span>
-            {roleChipLabel ? (
-              <span className="rounded-md bg-[#163A2B]/10 px-2 py-0.5 font-semibold text-[#163A2B]">
-                {roleChipLabel}
-              </span>
+        <div className="mx-auto flex max-w-[460px] items-center justify-between gap-2 border-t border-[#DEDFD5]/80 px-5 py-2 text-[11px]">
+          <div className="flex min-w-0 items-center gap-2">
+            {branchName ? (
+              <span className="truncate font-semibold text-[#1B2821]">{branchName}</span>
+            ) : null}
+            {businessDateLabel ? (
+              <span className="truncate text-[#6C746D]">· {businessDateLabel}</span>
             ) : null}
           </div>
-          {(branchName || businessDateLabel) && (
-            <div className="flex items-center justify-between text-[11px] text-[#64748B]">
-              <span>{branchName ?? ""}</span>
-              <span>{businessDateLabel ?? ""}</span>
-            </div>
-          )}
+          {roleChipLabel ? (
+            <span className="shrink-0 rounded-full bg-[#E0EADF] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.05em] text-[#2F5C43]">
+              {roleChipLabel}
+            </span>
+          ) : null}
         </div>
       ) : null}
     </header>

@@ -19,46 +19,39 @@ export function StaffRoleResolutionSplash({
       aria-busy="true"
       className={`flex flex-col items-center justify-center p-6 text-center ${
         fullscreen
-          ? "fixed inset-0 z-50 bg-[#163A2B] text-[#F7F3EB]"
-          : "min-h-[360px] w-full rounded-2xl bg-[#163A2B] p-8 text-[#F7F3EB]"
+          ? "fixed inset-0 z-50 bg-[#0E2B20] text-[#EEE3CA]"
+          : "min-h-[360px] w-full rounded-[25px] bg-[#0E2B20] p-8 text-[#EEE3CA]"
       }`}
     >
-      <div className="relative mb-6 grid h-24 w-24 place-items-center">
-        <div
-          aria-hidden="true"
-          className="absolute inset-0 animate-pulse rounded-full border border-[#C8A96B]/25"
+      <div className="relative mb-5 grid h-16 w-16 place-items-center rounded-full border border-[#C8A96B] text-[#C8A96B] animate-pulse">
+        <Image
+          src="/staff-pwa-gold-emblem.png"
+          alt="Cradle Hub"
+          width={42}
+          height={42}
+          priority
+          className="h-10 w-10 object-contain"
         />
-
-        <div aria-hidden="true" className="absolute inset-2 rounded-full bg-[#C8A96B]/10 blur-xl" />
-
-        <div className="relative grid h-20 w-20 place-items-center overflow-hidden rounded-[24px] border border-[#C8A96B]/25 bg-[#0D241B] shadow-[0_18px_42px_rgba(0,0,0,0.24)]">
-          <Image
-            src="/staff-pwa-gold-emblem.png"
-            alt=""
-            width={64}
-            height={64}
-            priority
-            className="h-14 w-14 object-contain"
-          />
-        </div>
       </div>
 
-      <h1 className="font-display text-2xl font-semibold tracking-[-0.025em] text-white">
-        Cradle Hub
+      <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[#C8A96B]">
+        Cradle Hub · Team Workspace
+      </p>
+
+      <h1
+        className="mt-2 text-[22px] font-medium text-[#EEE3CA]"
+        style={{ fontFamily: "var(--font-playfair), 'Playfair Display', Georgia, serif" }}
+      >
+        Preparing your shift
       </h1>
 
-      <div className="mt-2 inline-flex items-center rounded-full bg-[#0D241B] px-3 py-1 text-[11px] font-semibold tracking-wide text-[#C8A96B] ring-1 ring-[#C8A96B]/20">
-        Team Workspace
-      </div>
-
-      <div className="mt-8 flex items-center gap-2.5 text-sm font-medium text-[#F7F3EB]/80">
-        <Loader2 className="h-4 w-4 animate-spin text-[#C8A96B]" aria-hidden="true" />
-
+      <div className="mt-3 flex items-center gap-2 text-[11px] font-medium text-[#9AAFA1]">
+        <Loader2 className="h-3.5 w-3.5 animate-spin text-[#C8A96B]" aria-hidden="true" />
         <span>{statusText}</span>
       </div>
 
-      <p className="mt-2 max-w-[270px] text-xs leading-5 text-[#F7F3EB]/50">
-        Verifying your secure session and opening the correct workspace.
+      <p className="mt-2 max-w-[270px] text-[11px] leading-5 text-[#9AAFA1]/80">
+        Resolving staff access securely.
       </p>
     </div>
   );

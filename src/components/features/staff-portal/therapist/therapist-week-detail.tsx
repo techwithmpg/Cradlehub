@@ -39,14 +39,14 @@ function parseWorkHours(label: string | null): { start: string; end: string } | 
 }
 
 const STATUS_CONFIG: Record<DayStatus, { label: string; bg: string; color: string; border: string }> = {
-  on_duty: { label: "On Duty", bg: "var(--cs-success-bg)", color: "var(--cs-success)", border: "rgba(90,138,106,0.2)" },
-  day_off: { label: "Day Off", bg: "rgba(251,191,36,0.12)", color: "#92700A", border: "rgba(146,112,10,0.2)" },
-  no_shift: { label: "No Shift", bg: "var(--cs-surface-warm)", color: "var(--cs-text-muted)", border: "var(--cs-border-soft)" },
+  on_duty: { label: "On Duty", bg: "#DFE8DF", color: "#163A2B", border: "#C4D4C5" },
+  day_off: { label: "Day Off", bg: "#EEE3CA", color: "#8F733D", border: "#DFCFA8" },
+  no_shift: { label: "No Shift", bg: "#EDF0E7", color: "#6B766E", border: "#DEDFD5" },
 };
 
 function DayPicker({ days, selectedDate, onSelect }: { days: StaffWeekDay[]; selectedDate: string; onSelect: (d: string) => void }) {
   return (
-    <div style={{ display: "flex", overflowX: "auto", gap: 6, padding: "0.75rem 1rem", backgroundColor: "#fff", borderBottom: "1px solid var(--cs-border-soft)", scrollbarWidth: "none" }}>
+    <div style={{ display: "flex", overflowX: "auto", gap: 6, padding: "0.75rem 1rem", backgroundColor: "#F7F3EB", borderBottom: "1px solid #DEDFD5", scrollbarWidth: "none" }}>
       {days.map((day) => {
         const isSelected = day.date === selectedDate;
         const status = getDayStatus(day);
@@ -54,9 +54,9 @@ function DayPicker({ days, selectedDate, onSelect }: { days: StaffWeekDay[]; sel
           <button key={day.date} type="button" onClick={() => onSelect(day.date)}
             style={{
               display: "flex", flexDirection: "column", alignItems: "center", gap: 3,
-              padding: "0.4rem 0.625rem", borderRadius: 12, border: "none", cursor: "pointer",
-              backgroundColor: isSelected ? "var(--cs-staff-accent)" : "transparent",
-              color: isSelected ? "#fff" : "var(--cs-text-muted)",
+              padding: "0.4rem 0.625rem", borderRadius: 14, border: isSelected ? "1px solid #163A2B" : "1px solid transparent", cursor: "pointer",
+              backgroundColor: isSelected ? "#163A2B" : "transparent",
+              color: isSelected ? "#FFFDF8" : "#6B766E",
               flexShrink: 0, minWidth: 44, minHeight: 56,
             }}
             aria-pressed={isSelected}
@@ -64,9 +64,9 @@ function DayPicker({ days, selectedDate, onSelect }: { days: StaffWeekDay[]; sel
             <span style={{ fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em", opacity: isSelected ? 0.85 : 1 }}>
               {day.dayNameShort}
             </span>
-            <span style={{ fontSize: 17, fontWeight: 700, lineHeight: 1 }}>{day.dayOfMonth}</span>
+            <span style={{ fontSize: 17, fontWeight: 600, lineHeight: 1 }}>{day.dayOfMonth}</span>
             <div style={{ width: 5, height: 5, borderRadius: "50%",
-              backgroundColor: isSelected ? "rgba(255,255,255,0.7)" : status === "on_duty" ? "var(--cs-success)" : status === "day_off" ? "#92700A" : "transparent" }} />
+              backgroundColor: isSelected ? "#C8A96B" : status === "on_duty" ? "#C8A96B" : status === "day_off" ? "#92700A" : "transparent" }} />
           </button>
         );
       })}
@@ -77,14 +77,14 @@ function DayPicker({ days, selectedDate, onSelect }: { days: StaffWeekDay[]; sel
 function TimelineRow({ time, label, accent = false, badge }: { time: string; label: string; accent?: boolean; badge?: string }) {
   return (
     <div style={{ display: "flex", alignItems: "center", gap: "0.875rem" }}>
-      <div style={{ fontSize: 12, fontWeight: 700, color: "var(--cs-text-muted)", width: 70, flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>{time}</div>
+      <div style={{ fontSize: 12, fontWeight: 600, color: "#6B766E", width: 70, flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>{time}</div>
       <div style={{ display: "flex", flexDirection: "column", alignItems: "center", width: 14, flexShrink: 0 }}>
-        <div style={{ width: 10, height: 10, borderRadius: "50%", backgroundColor: accent ? "var(--cs-staff-accent)" : "rgba(139,92,246,0.5)", border: "2px solid #fff", boxShadow: `0 0 0 1.5px ${accent ? "var(--cs-staff-accent)" : "rgba(139,92,246,0.5)"}` }} />
+        <div style={{ width: 10, height: 10, borderRadius: "50%", backgroundColor: accent ? "#163A2B" : "#C8A96B", border: "2px solid #FFFDF8", boxShadow: `0 0 0 1.5px ${accent ? "#163A2B" : "#C8A96B"}` }} />
       </div>
-      <div style={{ fontSize: 13, color: "var(--cs-text)", fontWeight: accent ? 600 : 500, flex: 1, minWidth: 0 }}>
+      <div style={{ fontSize: 13, color: "#163A2B", fontWeight: accent ? 600 : 500, flex: 1, minWidth: 0 }}>
         {label}
         {badge && (
-          <span style={{ marginLeft: 6, fontSize: 10, fontWeight: 700, padding: "1px 7px", borderRadius: 100, backgroundColor: "rgba(139,92,246,0.1)", color: "#7C3AED" }}>
+          <span style={{ marginLeft: 6, fontSize: 10, fontWeight: 700, padding: "1px 7px", borderRadius: 100, backgroundColor: "#DFE8DF", color: "#163A2B" }}>
             {badge}
           </span>
         )}
@@ -110,32 +110,32 @@ export function TherapistWeekDetail({ days, schedule, fromDate, toDate, previous
   const shiftType = selectedDay ? (schedByDow[selectedDay.dayOfWeek] ?? null) : null;
 
   return (
-    <div style={{ minHeight: "100dvh", backgroundColor: "var(--cs-bg)" }}>
+    <div className="staff-pwa-scope" style={{ minHeight: "100dvh", backgroundColor: "#F7F3EB" }}>
       {/* Header */}
-      <div style={{ backgroundColor: "#fff", borderBottom: "1px solid var(--cs-border-soft)", position: "sticky", top: 0, zIndex: 30 }}>
+      <div style={{ backgroundColor: "#F7F3EB", borderBottom: "1px solid #DEDFD5", position: "sticky", top: 0, zIndex: 30 }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0.875rem 1rem 0.5rem" }}>
           <div>
-            <h1 style={{ margin: 0, fontSize: 19, fontWeight: 700, color: "var(--cs-text)" }}>My Week</h1>
-            <p style={{ margin: "2px 0 0", fontSize: 12, color: "var(--cs-text-muted)" }}>{rangeLabel}</p>
+            <h1 className="font-display" style={{ margin: 0, fontSize: 24, fontWeight: 400, color: "#163A2B" }}>My Week</h1>
+            <p style={{ margin: "2px 0 0", fontSize: 12, color: "#6B766E" }}>{rangeLabel}</p>
           </div>
           <div style={{ display: "flex", gap: 6 }}>
-            <Link href={prevHref} style={{ width: 34, height: 34, borderRadius: 10, border: "1px solid var(--cs-border)", backgroundColor: "var(--cs-surface-warm)", color: "var(--cs-text-muted)", display: "flex", alignItems: "center", justifyContent: "center", textDecoration: "none" }} aria-label="Previous week"><ChevronLeft size={16} /></Link>
-            <Link href={nextHref} style={{ width: 34, height: 34, borderRadius: 10, border: "1px solid var(--cs-border)", backgroundColor: "var(--cs-surface-warm)", color: "var(--cs-text-muted)", display: "flex", alignItems: "center", justifyContent: "center", textDecoration: "none" }} aria-label="Next week"><ChevronRight size={16} /></Link>
+            <Link href={prevHref} style={{ width: 34, height: 34, borderRadius: 10, border: "1px solid #DEDFD5", backgroundColor: "#FFFDF8", color: "#163A2B", display: "flex", alignItems: "center", justifyContent: "center", textDecoration: "none" }} aria-label="Previous week"><ChevronLeft size={16} /></Link>
+            <Link href={nextHref} style={{ width: 34, height: 34, borderRadius: 10, border: "1px solid #DEDFD5", backgroundColor: "#FFFDF8", color: "#163A2B", display: "flex", alignItems: "center", justifyContent: "center", textDecoration: "none" }} aria-label="Next week"><ChevronRight size={16} /></Link>
           </div>
         </div>
         {days.length > 0 && <DayPicker days={days} selectedDate={selectedDate} onSelect={setSelectedDate} />}
       </div>
 
       {/* Selected day detail */}
-      <div style={{ padding: "0.875rem 1rem", display: "flex", flexDirection: "column", gap: "0.75rem", maxWidth: 480, marginLeft: "auto", marginRight: "auto" }}>
+      <div style={{ padding: "0.875rem 1rem", display: "flex", flexDirection: "column", gap: "0.75rem", maxWidth: 460, marginLeft: "auto", marginRight: "auto" }}>
         {selectedDay && (
           <>
             {/* Day detail card */}
-            <div style={{ backgroundColor: "#fff", borderRadius: 16, border: "1px solid var(--cs-border-soft)", padding: "1rem 1.125rem", boxShadow: "var(--cs-shadow-xs)", display: "flex", flexDirection: "column", gap: "0.625rem" }}>
+            <div style={{ backgroundColor: "#FFFDF8", borderRadius: 20, border: "1px solid #DEDFD5", padding: "1rem 1.125rem", display: "flex", flexDirection: "column", gap: "0.625rem" }}>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                <div style={{ fontSize: 15, fontWeight: 700, color: "var(--cs-text)" }}>
+                <div style={{ fontSize: 15, fontWeight: 600, color: "#163A2B" }}>
                   {selectedDay.dayNameFull}, {selectedDay.dayNameShort} {selectedDay.dayOfMonth}
-                  {selectedDay.isToday && <span style={{ marginLeft: 6, fontSize: 10, fontWeight: 700, color: "var(--cs-staff-accent)" }}>Today</span>}
+                  {selectedDay.isToday && <span style={{ marginLeft: 6, fontSize: 10, fontWeight: 700, color: "#8F733D" }}>Today</span>}
                 </div>
                 <span style={{ display: "inline-flex", alignItems: "center", backgroundColor: bg, color, border: `1px solid ${border}`, borderRadius: 100, padding: "2px 9px", fontSize: 10, fontWeight: 700 }}>
                   {statusLabel}
@@ -144,18 +144,18 @@ export function TherapistWeekDetail({ days, schedule, fromDate, toDate, previous
               {status === "on_duty" && times && (
                 <>
                   <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                    <Clock size={14} color="var(--cs-staff-accent)" />
-                    <span style={{ fontSize: 16, fontWeight: 700, color: "var(--cs-text)", fontVariantNumeric: "tabular-nums" }}>
+                    <Clock size={14} color="#8F733D" />
+                    <span style={{ fontSize: 16, fontWeight: 600, color: "#163A2B", fontVariantNumeric: "tabular-nums" }}>
                       {formatTime(times.start)} – {formatTime(times.end)}
                     </span>
                   </div>
-                  <div style={{ fontSize: 13, color: "var(--cs-text-secondary)", paddingLeft: 20 }}>
+                  <div style={{ fontSize: 13, color: "#6B766E", paddingLeft: 20 }}>
                     {getShiftTypeLabel(shiftType)}
                   </div>
                 </>
               )}
               {status !== "on_duty" && (
-                <div style={{ fontSize: 13, color: "var(--cs-text-muted)" }}>
+                <div style={{ fontSize: 13, color: "#6B766E" }}>
                   {status === "day_off" ? "No scheduled shift — day off." : "No shift scheduled for this day."}
                 </div>
               )}
@@ -163,8 +163,8 @@ export function TherapistWeekDetail({ days, schedule, fromDate, toDate, previous
 
             {/* Timeline */}
             {status === "on_duty" && times && (
-              <div style={{ backgroundColor: "#fff", borderRadius: 16, border: "1px solid var(--cs-border-soft)", padding: "1rem 1.125rem", boxShadow: "var(--cs-shadow-xs)" }}>
-                <div style={{ fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.1em", color: "var(--cs-text-muted)", marginBottom: "0.875rem" }}>
+              <div style={{ backgroundColor: "#FFFDF8", borderRadius: 20, border: "1px solid #DEDFD5", padding: "1rem 1.125rem" }}>
+                <div style={{ fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.14em", color: "#8F733D", marginBottom: "0.875rem" }}>
                   {"Today's Timeline"}
                 </div>
                 <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
@@ -183,9 +183,9 @@ export function TherapistWeekDetail({ days, schedule, fromDate, toDate, previous
             )}
 
             {/* Notes */}
-            <div style={{ backgroundColor: "#fff", borderRadius: 16, border: "1px solid var(--cs-border-soft)", padding: "1rem 1.125rem", boxShadow: "var(--cs-shadow-xs)" }}>
-              <div style={{ fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.1em", color: "var(--cs-text-muted)", marginBottom: "0.5rem" }}>Notes</div>
-              <p style={{ margin: 0, fontSize: 13, color: "var(--cs-text-muted)", lineHeight: 1.5 }}>No notes for today.</p>
+            <div style={{ backgroundColor: "#FFFDF8", borderRadius: 20, border: "1px solid #DEDFD5", padding: "1rem 1.125rem" }}>
+              <div style={{ fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.14em", color: "#8F733D", marginBottom: "0.5rem" }}>Notes</div>
+              <p style={{ margin: 0, fontSize: 13, color: "#6B766E", lineHeight: 1.5 }}>No notes for today.</p>
             </div>
           </>
         )}
