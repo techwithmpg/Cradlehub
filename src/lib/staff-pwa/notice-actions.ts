@@ -34,20 +34,28 @@ export async function markAllStaffNoticesReadAction(): Promise<{
     }
     const nowIso = new Date().toISOString();
     const ids = unread.map((row) => row.id);
+    const branchIds = [
+      ...new Set(
+        unread
+          .map((row) => row.branch_id)
+          .filter((branchId): branchId is string => Boolean(branchId))
+      ),
+    ];
     const workspaces = [...new Set(unread.map((row) => row.target_workspace))];
-    const { error } = await db
+    const { data, error } = await db
       .from("workspace_notifications")
       .update({ status: "read", read_at: nowIso })
       .in("id", ids)
-      .eq("branch_id", staff.branch_id)
+      .in("branch_id", branchIds)
       .eq("status", "unread")
       .in("target_workspace", workspaces)
-      .is("resolved_at", null);
+      .is("resolved_at", null)
+      .select("id");
 
     if (error) return { ok: false, error: "Could not mark notifications as read." };
     revalidatePath("/staff/notices");
     revalidatePath("/staff/utility/notices");
-    return { ok: true, updatedCount: ids.length };
+    return { ok: true, updatedCount: data?.length ?? 0 };
   } catch {
     return { ok: false, error: "Notification update unavailable." };
   }

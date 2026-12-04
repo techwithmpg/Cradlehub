@@ -270,6 +270,37 @@ export async function getStaffShiftRequestsPortalAction(): Promise<ShiftRequests
   };
 }
 
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const MAX_GROUPED_SHIFT_REQUEST_DATES = 14;
+const MAX_SHIFT_REQUEST_HORIZON_DAYS = 60;
+
+function parseIsoParts(value: string): [number, number, number] | null {
+  if (!ISO_DATE_RE.test(value)) return null;
+  const parts = value.split("-").map(Number);
+  if (parts.length !== 3) return null;
+  return [parts[0]!, parts[1]!, parts[2]!];
+}
+
+function isValidIsoCalendarDate(value: string): boolean {
+  const parts = parseIsoParts(value);
+  if (!parts) return false;
+  const [y, m, d] = parts;
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return (
+    dt.getUTCFullYear() === y &&
+    dt.getUTCMonth() === m - 1 &&
+    dt.getUTCDate() === d
+  );
+}
+
+function addDaysIsoDate(ymd: string, days: number): string {
+  const parts = parseIsoParts(ymd);
+  if (!parts) return ymd;
+  const [y, m, d] = parts;
+  const dt = new Date(Date.UTC(y, m - 1, d + days));
+  return dt.toISOString().slice(0, 10);
+}
+
 export async function submitGroupedShiftRequestsAction(input: {
   dates: string[];
   colleagueStaffId: string;
@@ -290,20 +321,45 @@ export async function submitGroupedShiftRequestsAction(input: {
       results: [],
     };
   }
+  if (uniqueDates.length > MAX_GROUPED_SHIFT_REQUEST_DATES) {
+    return {
+      ok: false,
+      submittedCount: 0,
+      failedCount: uniqueDates.length,
+      results: uniqueDates.map((date) => ({
+        date,
+        ok: false,
+        message: `Select at most ${MAX_GROUPED_SHIFT_REQUEST_DATES} dates per submission.`,
+      })),
+    };
+  }
   const todayYmd = new Intl.DateTimeFormat("en-CA", {
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
     timeZone: "Asia/Manila",
   }).format(new Date());
+  const maxHorizonYmd = addDaysIsoDate(todayYmd, MAX_SHIFT_REQUEST_HORIZON_DAYS);
 
   const kindPrefix = input.requestKind === "coverage" ? "[Coverage request]" : "[Shift swap]";
   const cleanReason = input.reason?.trim() ? `${kindPrefix} ${input.reason.trim()}` : kindPrefix;
 
   const results: Array<{ date: string; ok: boolean; message: string }> = [];
   for (const date of uniqueDates) {
+    if (!isValidIsoCalendarDate(date)) {
+      results.push({ date, ok: false, message: "Invalid calendar date." });
+      continue;
+    }
     if (date < todayYmd) {
       results.push({ date, ok: false, message: "Cannot request shifts for past dates." });
+      continue;
+    }
+    if (date > maxHorizonYmd) {
+      results.push({
+        date,
+        ok: false,
+        message: `Shift requests can only be submitted within ${MAX_SHIFT_REQUEST_HORIZON_DAYS} days.`,
+      });
       continue;
     }
     const ctx = await getShiftSwapContextAction(date);
@@ -431,6 +487,10 @@ async function getAuthenticatedStaff() {
 export async function getShiftSwapContextAction(
   targetDate: string
 ): Promise<ShiftSwapContextResult> {
+  if (!isValidIsoCalendarDate(targetDate)) {
+    return { ok: false, error: "Invalid date format. Expected YYYY-MM-DD." };
+  }
+
   const me = await getAuthenticatedStaff();
   if (!me || !me.branch_id) {
     return { ok: false, error: "Please sign in to your staff account." };
@@ -463,8 +523,10 @@ export async function getShiftSwapContextAction(
         .eq("branch_id", me.branch_id)
         .eq("type", "shift_swap_request")
         .in("status", ["unread", "read"])
+        .is("resolved_at", null)
+        .or(`actor_staff_id.eq.${me.id},recipient_staff_id.eq.${me.id}`)
         .order("created_at", { ascending: false })
-        .limit(30),
+        .limit(100),
     ]);
 
   const allStaff = peersResult.data ?? [];
@@ -562,6 +624,16 @@ export async function requestPeerShiftSwapAction(input: {
 }): Promise<{ ok: boolean; message: string }> {
   const ctx = await getShiftSwapContextAction(input.targetDate);
   if (!ctx.ok) return { ok: false, message: ctx.error };
+
+  const alreadyPending = ctx.pendingSwaps.some(
+    (swap) => swap.targetDate === input.targetDate && swap.direction === "outgoing"
+  );
+  if (alreadyPending) {
+    return {
+      ok: false,
+      message: "You already have a pending shift request for this date.",
+    };
+  }
 
   const colleague = ctx.colleagues.find((c) => c.id === input.colleagueStaffId);
   if (!colleague) {
