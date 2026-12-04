@@ -30,34 +30,34 @@ export function DriverAppDownloadEntryCard({
     <Link
       href={href}
       data-testid="driver-app-download-entry"
-      className="flex min-h-14 items-center justify-between gap-3 rounded-xl border border-[#e1e6da] bg-white px-4 py-3 text-left shadow-2xs transition hover:border-[#19563c]/40 focus-visible:outline-2 focus-visible:outline-[#c8a96b]"
+      className="flex min-h-14 items-center justify-between gap-3 rounded-[17px] border border-[#DEDFD5] bg-[#FFFDF8] px-4 py-3 text-left transition hover:border-[#163A2B]/35 focus-visible:outline-2 focus-visible:outline-[#C8A96B]"
     >
       <div className="flex min-w-0 items-center gap-3">
-        <span className="grid size-10 shrink-0 place-items-center rounded-xl border border-[#d6e4dc] bg-[#eef5f0] text-[#19563c]">
+        <span className="grid size-10 shrink-0 place-items-center rounded-full bg-[#E9EDE4] text-[#163A2B]">
           <Smartphone className="size-5" aria-hidden="true" />
         </span>
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm font-semibold text-[#163a2b]">Download Driver App</span>
+            <span className="text-sm font-bold text-[#163A2B]">Download Driver App</span>
             <span
               data-testid="driver-app-entry-status"
-              className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+              className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
                 available
-                  ? "border border-emerald-200 bg-emerald-50 text-emerald-800"
-                  : "border border-amber-200 bg-amber-50 text-amber-800"
+                  ? "bg-[#E0EADF] text-[#2F5C43]"
+                  : "bg-[#EEE3CA] text-[#785925]"
               }`}
             >
               {available ? `v${versionName ?? "Ready"}` : "Not yet available"}
             </span>
           </div>
-          <p className="mt-0.5 truncate text-xs text-[#65746b]">
+          <p className="mt-0.5 truncate text-xs text-[#6C746D]">
             {available
               ? "Official Android app for assigned trips, navigation, and QR scanning"
               : "Android installer release pending activation"}
           </p>
         </div>
       </div>
-      <ChevronRight className="size-4 shrink-0 text-[#65746b]" aria-hidden="true" />
+      <ChevronRight className="size-4 shrink-0 text-[#8B9189]" aria-hidden="true" />
     </Link>
   );
 }
@@ -179,7 +179,7 @@ export function DriverAppDownloadDestination({
       </div>
 
       {/* Main Driver App Card */}
-      <section className="rounded-2xl border border-[#e1e6da] bg-white p-5 shadow-2xs">
+      <section className="rounded-[22px] border border-[#DEDFD5] bg-[#FFFDF8] p-5">
         <div className="flex items-center gap-4">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
@@ -187,20 +187,20 @@ export function DriverAppDownloadDestination({
             alt={`${release.appName} icon`}
             width={60}
             height={60}
-            className="size-15 shrink-0 rounded-2xl border border-[#e6dfd5] bg-[#163a2b] object-cover shadow-xs"
+            className="size-15 shrink-0 rounded-2xl border border-[#DEDFD5] bg-[#163A2B] object-cover"
           />
           <div className="min-w-0 flex-1">
-            <h1 className="text-lg font-bold text-[#163a2b]">{release.appName}</h1>
+            <h1 className="font-display text-[22px] font-normal leading-tight text-[#163A2B]">{release.appName}</h1>
             {release.available && release.versionName ? (
               <p
                 data-testid="driver-app-version-line"
-                className="mt-0.5 text-xs font-semibold text-[#19563c]"
+                className="mt-0.5 text-xs font-semibold text-[#163A2B]"
               >
                 Version {release.versionName}
                 {release.fileSizeLabel ? ` · ${release.fileSizeLabel}` : ""}
               </p>
             ) : null}
-            <p className="mt-1 text-xs leading-4 text-[#65746b]">
+            <p className="mt-1 text-xs leading-4 text-[#6B766E]">
               Native Android app for assigned trips, navigation, QR scanning and driver operations.
             </p>
           </div>
@@ -292,7 +292,7 @@ export function DriverAppDownloadDestination({
               data-testid="driver-app-download-button"
               onClick={() => void handleDownload()}
               disabled={isRequesting}
-              className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#19563c] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#144530] disabled:opacity-60"
+              className="flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-[#163A2B] px-4 py-3 text-sm font-semibold text-[#FFFDF8] transition hover:bg-[#0E2B20] disabled:opacity-60"
             >
               {isRequesting ? (
                 <>

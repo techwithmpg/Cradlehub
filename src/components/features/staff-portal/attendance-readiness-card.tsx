@@ -27,24 +27,24 @@ function CheckRow({
   ready: boolean;
 }) {
   return (
-    <div className="flex items-center gap-3 rounded-xl border bg-background px-3 py-3">
+    <div className="flex items-center gap-3 rounded-[15px] border border-[#DEDFD5] bg-[#FFFDF8] px-3.5 py-3">
       <span
         className={
           ready
-            ? "flex size-9 items-center justify-center rounded-full bg-emerald-50 text-emerald-700"
-            : "flex size-9 items-center justify-center rounded-full bg-amber-50 text-amber-700"
+            ? "flex size-9 items-center justify-center rounded-full bg-[#E0EADF] text-[#2F5C43]"
+            : "flex size-9 items-center justify-center rounded-full bg-[#EEE3CA] text-[#785925]"
         }
       >
         <Icon className="size-4" aria-hidden="true" />
       </span>
       <div className="min-w-0 flex-1">
-        <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{label}</p>
-        <p className="truncate text-sm font-semibold">{value}</p>
+        <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-[#6C746D]">{label}</p>
+        <p className="truncate text-[13px] font-bold text-[#1B2821]">{value}</p>
       </div>
       {ready ? (
-        <CheckCircle2 className="size-5 text-emerald-600" aria-label="Ready" />
+        <CheckCircle2 className="size-5 text-[#2F5C43]" aria-label="Ready" />
       ) : (
-        <AlertTriangle className="size-5 text-amber-600" aria-label="Needs attention" />
+        <AlertTriangle className="size-5 text-[#785925]" aria-label="Needs attention" />
       )}
     </div>
   );
@@ -66,22 +66,26 @@ export function AttendanceReadinessCard({
   const ready = phoneReady && !branchIssue && scheduleReady && unresolvedCount === 0;
 
   return (
-    <Card className="border-primary/20">
+    <Card className="rounded-[20px] border-[#DEDFD5] bg-[#FFFDF8]/90 shadow-none">
       <CardHeader className="gap-2">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <CardTitle className="flex items-center gap-2 text-lg">
-              <CheckCircle2 className="size-5 text-primary" />
+            <CardTitle className="flex items-center gap-2 text-[15px] font-bold text-[#0E2B20]">
+              <CheckCircle2 className="size-5 text-[#163A2B]" />
               Attendance readiness
             </CardTitle>
-            <p className="mt-1 text-sm text-muted-foreground">
+            <p className="mt-1 text-xs leading-relaxed text-[#6C746D]">
               The system checks your account, this phone, branch, schedule, and open Attendance
               questions.
             </p>
           </div>
           <Badge
-            variant={ready ? "secondary" : "outline"}
-            className={ready ? "text-emerald-700" : "text-amber-700"}
+            variant="secondary"
+            className={
+              ready
+                ? "rounded-full bg-[#E0EADF] text-[10px] font-bold uppercase tracking-[0.04em] text-[#2F5C43]"
+                : "rounded-full bg-[#EEE3CA] text-[10px] font-bold uppercase tracking-[0.04em] text-[#785925]"
+            }
           >
             {ready ? "Ready to scan" : "Action needed"}
           </Badge>
@@ -171,7 +175,7 @@ export function AttendanceReadinessCard({
             ))}
           </div>
         ) : ready ? (
-          <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-950">
+          <div className="rounded-[15px] bg-[#E0EADF] p-4 text-xs text-[#2F5C43]">
             <p className="font-bold">Attendance is ready</p>
             <p className="mt-1">Use this phone and scan the branch Attendance QR once.</p>
           </div>

@@ -37,7 +37,7 @@ export default async function StaffProfilePage() {
       null
   );
   return (
-    <div className="mx-auto max-w-2xl px-4 pb-24 sm:px-0 sm:pb-0">
+    <div className="staff-pwa-scope mx-auto max-w-[460px] px-[18px] pb-24 pt-4 text-[#163A2B]">
       <PageHeader
         title="Profile Settings"
         description="Manage your personal information and profile photo."

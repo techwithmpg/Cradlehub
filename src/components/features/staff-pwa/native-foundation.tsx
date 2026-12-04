@@ -1,9 +1,14 @@
 import type { ComponentPropsWithoutRef, ElementType, ReactNode } from "react";
 import { cn } from "@/lib/utils";
+import "./staff-redesign.css";
 import styles from "./native-foundation.module.css";
 
 export function StaffCanvas({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cn(styles.canvas, className)}>{children}</div>;
+  return (
+    <div className="staff-pwa-scope staff-pwa-frame">
+      <div className={cn(styles.canvas, className)}>{children}</div>
+    </div>
+  );
 }
 
 export function StaffScreen({ children, className }: { children: ReactNode; className?: string }) {
@@ -113,8 +118,8 @@ export function StaffAvatarRow({
     <StaffListRow>
       {avatar}
       <div className="min-w-0">
-        <div className="truncate text-sm font-semibold">{title}</div>
-        {subtitle ? <div className="truncate text-xs text-[#65746b]">{subtitle}</div> : null}
+        <div className="truncate text-sm font-bold text-[#1B2821]">{title}</div>
+        {subtitle ? <div className="truncate text-xs text-[#6C746D]">{subtitle}</div> : null}
       </div>
     </StaffListRow>
   );

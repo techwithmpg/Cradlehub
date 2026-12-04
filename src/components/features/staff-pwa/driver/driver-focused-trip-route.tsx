@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { APIProvider, Map, Marker, useMap, useMapsLibrary } from "@vis.gl/react-google-maps";
-import { CheckCircle2, Clock3, MapPin, Navigation, WifiOff } from "lucide-react";
+import { CheckCircle2, MapPin, Navigation, WifiOff } from "lucide-react";
 import { updateBookingProgressAction } from "@/app/(dashboard)/staff-portal/actions";
 import { recordAssignedDriverLiveLocationAction } from "@/app/(dashboard)/staff/driver/map/live-location-action";
 import { getAssignedDriverRouteAction } from "@/app/(dashboard)/staff/driver/routes/actions";
@@ -129,19 +129,19 @@ export function DriverFocusedTripRoute({ job }: { job: RealDispatchItem }) {
   const routeReady = Boolean(destination);
 
   return (
-    <main className="mx-auto max-w-xl space-y-3 px-3 pb-24 pt-3">
-      <header className="rounded-[24px] bg-[#163a2b] px-5 py-5 text-white">
-        <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[#e5d4a1]">
+    <main className="staff-pwa-scope mx-auto max-w-[460px] space-y-3 px-[18px] pb-24 pt-3 text-[#163A2B]">
+      <header className="sp-hero-service">
+        <p className="sp-kicker text-[#C8A96B]">
           {finished ? "Destination reached" : started ? "En route" : "Your assigned trip"}
         </p>
-        <h1 className="mt-2 text-2xl font-bold leading-tight">{job.customerName}</h1>
+        <h1 className="font-display mt-2 text-[26px] font-normal leading-tight text-[#FFFDF8]">{job.customerName}</h1>
         <p className="mt-1 text-sm text-white/75">
           {job.serviceName} · {formatTime12h(job.startTime)}
         </p>
       </header>
 
       {routeReady && MAPS_KEY ? (
-        <div className="relative h-[49dvh] min-h-[290px] overflow-hidden rounded-3xl border border-[#d4e0d6]">
+        <div className="relative h-[49dvh] min-h-[290px] overflow-hidden rounded-[22px] border border-[#DEDFD5] bg-[#EDF0E7]">
           <APIProvider apiKey={MAPS_KEY}>
             <Map defaultCenter={destination!} defaultZoom={13}
               gestureHandling="greedy" mapTypeControl={false}
@@ -153,58 +153,58 @@ export function DriverFocusedTripRoute({ job }: { job: RealDispatchItem }) {
             </Map>
           </APIProvider>
           {eta !== null ? (
-            <div className="absolute bottom-3 left-3 rounded-xl bg-white px-4 py-2 text-sm font-bold text-[#163a2b] shadow-md">
+            <div className="absolute bottom-3 left-3 rounded-full border border-[#DEDFD5] bg-[#FFFDF8] px-4 py-2 font-mono text-xs font-semibold text-[#163A2B]">
               Estimated drive: {eta} min
             </div>
           ) : null}
         </div>
       ) : (
-        <div className="flex min-h-[180px] items-center justify-center rounded-3xl border border-[#d4e0d6] bg-[#edf2eb] p-6 text-center text-sm text-[#42594b]">
+        <div className="flex min-h-[180px] items-center justify-center rounded-[22px] border border-[#DEDFD5] bg-[#EDF0E7] p-6 text-center text-sm text-[#4A554E]">
           {routeReady
             ? "The preview map is unavailable. Your assigned destination is saved in CradleHub."
             : "CRM must verify the destination GPS before this trip can start."}
         </div>
       )}
 
-      <section className="rounded-3xl border border-[#e2e4db] bg-white p-5 shadow-sm" aria-label="Trip action">
-        <p className="flex items-start gap-2 text-sm font-semibold text-[#163a2b]">
-          <MapPin size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
+      <section className="rounded-[22px] border border-[#DEDFD5] bg-[#FFFDF8] p-5" aria-label="Trip action">
+        <p className="flex items-start gap-2 text-sm font-semibold text-[#163A2B]">
+          <MapPin size={18} className="mt-0.5 shrink-0 text-[#8F733D]" aria-hidden="true" />
           <span>{destinationLabel}</span>
         </p>
         {finished ? (
           <>
-            <div className="mt-4 flex items-center gap-2 text-sm font-semibold text-[#19563c]">
-              <CheckCircle2 size={20} /> Arrival recorded in CradleHub
+            <div className="mt-4 flex items-center gap-2 text-sm font-semibold text-[#163A2B]">
+              <CheckCircle2 size={20} className="text-[#8F733D]" /> Arrival recorded in CradleHub
             </div>
             <Link href="/staff/driver/trips"
-              className="mt-4 flex min-h-14 items-center justify-center rounded-2xl bg-[#163a2b] text-base font-bold text-white">
+              className="mt-4 flex min-h-13 items-center justify-center rounded-full bg-[#163A2B] text-base font-semibold text-[#FFFDF8]">
               View next trip
             </Link>
           </>
         ) : waiting ? (
           <button type="button" disabled={!destination || pending} onClick={startTrip}
-            className="mt-4 flex min-h-16 w-full items-center justify-center gap-3 rounded-2xl bg-[#0d6548] px-4 text-lg font-bold text-white shadow-lg disabled:cursor-not-allowed disabled:opacity-45">
-            <Navigation size={22} aria-hidden="true" />
+            className="mt-4 flex min-h-14 w-full items-center justify-center gap-3 rounded-full bg-[#163A2B] px-4 text-base font-semibold text-[#FFFDF8] disabled:cursor-not-allowed disabled:opacity-45">
+            <Navigation size={20} aria-hidden="true" />
             {pending ? "Starting trip…" : "Start Trip"}
           </button>
         ) : started ? (
           <>
-            <p className="mt-3 text-sm text-[#526358]">
+            <p className="mt-3 text-sm text-[#6B766E]">
               Navigation is active. Arrival must be confirmed by CradleHub before the booking status changes.
             </p>
             <button type="button"
               onClick={() => window.location.assign(`${routeHref}&request=${Date.now()}`)}
-              className="mt-4 flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl bg-[#163a2b] px-4 text-base font-bold text-white">
+              className="mt-4 flex min-h-13 w-full items-center justify-center gap-2 rounded-full bg-[#163A2B] px-4 text-base font-semibold text-[#FFFDF8]">
               <Navigation size={19} aria-hidden="true" /> Resume navigation
             </button>
           </>
         ) : (
-          <p className="mt-4 text-sm text-[#7b4b19]">
+          <p className="mt-4 text-sm text-[#8B6A30]">
             This trip cannot be started in its current state. Ask CRM to check the assignment.
           </p>
         )}
         <Link href={`/staff/driver/trips/${job.id}`}
-          className="mt-3 block py-2 text-center text-xs font-medium text-[#526358] underline">
+          className="mt-3 block py-2 text-center text-xs font-medium text-[#6B766E] underline">
           Trip details / assistance
         </Link>
       </section>

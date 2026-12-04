@@ -269,15 +269,15 @@ export default function EnableNotificationsPage() {
   const complete = state === "enabled" || state === "enabled_unverified";
 
   return (
-    <main className="mx-auto flex min-h-[75vh] w-full max-w-md items-center justify-center px-5 py-12">
-      <div className="w-full rounded-3xl border border-stone-200 bg-white p-7 text-center shadow-sm">
-        <div aria-hidden="true" className="mx-auto mb-5 flex size-16 items-center justify-center rounded-2xl bg-emerald-50 text-3xl">
+    <main className="staff-pwa-scope mx-auto flex min-h-[75vh] w-full max-w-[460px] items-center justify-center px-[18px] py-12 text-[#163A2B]">
+      <div className="w-full rounded-[24px] border border-[#DEDFD5] bg-[#FFFDF8] p-7 text-center">
+        <div aria-hidden="true" className="mx-auto mb-5 flex size-16 items-center justify-center rounded-2xl bg-[#DFE8DF] text-3xl text-[#163A2B]">
           {complete ? "✓" : "🔔"}
         </div>
-        <h1 className="text-2xl font-semibold tracking-tight text-[#153A2D]">
+        <h1 className="font-display text-[26px] font-normal tracking-tight text-[#163A2B]">
           {complete ? "Notifications connected" : "Enable CradleHub alerts"}
         </h1>
-        <p className="mt-3 text-sm leading-6 text-stone-600">
+        <p className="mt-3 text-sm leading-6 text-[#6B766E]">
           {complete
             ? "Your phone is registered to receive CradleHub notifications. You can close this page."
             : "Get important shift, booking and attendance updates on your phone. This does not clock you in or change your schedule."}
@@ -295,7 +295,7 @@ export default function EnableNotificationsPage() {
               <button
                 type="button"
                 onClick={() => void enable()}
-                className="w-full rounded-xl bg-[#153A2D] px-5 py-4 text-base font-semibold text-white transition hover:bg-[#23533f] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#153A2D]"
+                className="w-full rounded-full bg-[#163A2B] px-5 py-4 text-base font-semibold text-[#FFFDF8] transition hover:bg-[#0E2B20] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#163A2B]"
               >
                 {state === "enabled_unverified"
                   ? "Retry test notification"

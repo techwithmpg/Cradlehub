@@ -129,14 +129,14 @@ export function UtilityWorkList({
               className="block rounded-[22px] focus-visible:outline-2 focus-visible:outline-[#c8a96b]"
             >
               <StaffCard className="flex min-h-20 items-center gap-3 p-4">
-                <span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-[#f3e9d6] text-[#76501a]">
-                  <DoorOpen size={22} />
+                <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-[#EEE3CA] text-[#8F733D]">
+                  <DoorOpen size={20} />
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-semibold text-[#20342c]">
+                  <span className="block truncate text-sm font-semibold text-[#163A2B]">
                     {item.roomName}
                   </span>
-                  <span className="mt-1 block truncate text-xs text-[#65746b]">
+                  <span className="mt-1 block truncate text-xs text-[#6B766E]">
                     {mode === "rooms" ? (item.resourceType ?? "Room") : item.serviceName}
                   </span>
                 </span>
@@ -144,14 +144,14 @@ export function UtilityWorkList({
                   <StaffStatusChip tone={item.status === "open" ? "gold" : "green"}>
                     {itemLabel(item)}
                   </StaffStatusChip>
-                  <ChevronRight size={17} className="text-[#65746b]" aria-hidden="true" />
+                  <ChevronRight size={16} className="text-[#8F733D]" aria-hidden="true" />
                 </span>
               </StaffCard>
             </Link>
           ))
         )}
       </div>
-      <p className="mt-5 text-center text-xs text-[#65746b]">
+      <p className="mt-5 text-center text-xs text-[#6B766E]">
         Room status comes from the server. The Scan tab remains the Staff attendance scanner.
       </p>
     </StaffScreen>

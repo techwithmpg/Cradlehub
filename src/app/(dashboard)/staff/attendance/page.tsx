@@ -1,5 +1,7 @@
+import Link from "next/link";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { QrCode } from "lucide-react";
 import { getMyProfileAction } from "../../staff-portal/actions";
 import LegacyAttendancePage from "../../staff-portal/attendance/page";
 import { resolveStaffPwaOperationalGroup } from "@/lib/auth/workspace-access";
@@ -12,6 +14,15 @@ import { StaffAttendanceHistory } from "@/components/features/staff-portal/staff
 import { StaffAttendanceRealtime } from "@/components/features/staff-portal/staff-attendance-realtime";
 import { StaffAttendanceClockOut } from "@/components/features/staff-portal/staff-attendance-clock-out";
 import { StaffScreen, StaffScreenHeader } from "@/components/features/staff-pwa/native-foundation";
+
+function formatLocalTime(value: string | null, timeZone: string): string {
+  if (!value) return "—";
+  return new Date(value).toLocaleTimeString([], {
+    hour: "numeric",
+    minute: "2-digit",
+    timeZone,
+  });
+}
 
 export default async function StaffPwaAttendancePage() {
   const profileResult = await getMyProfileAction().catch(() => null);
@@ -29,15 +40,54 @@ export default async function StaffPwaAttendancePage() {
       null
   ).catch(() => null);
 
+  const tz = data.todayState.timezone;
+  const current = data.currentRecord;
+  const stateHeading =
+    data.currentClockState === "clocked_in"
+      ? "Checked in"
+      : data.currentClockState === "clocked_out"
+        ? "Checked out"
+        : "Not checked in";
+
   return (
     <StaffScreen>
-      <StaffScreenHeader title="My Attendance" subtitle="Today’s status and recent clock history" />
-      <div className="space-y-4">
-        <section aria-label="Today's Attendance" className="rounded-xl border bg-card p-4">
-          <p className="text-sm font-semibold">Today&apos;s Attendance — {data.currentClockState === "clocked_in" ? "Clocked In" : data.currentClockState === "clocked_out" ? "Clocked Out" : "Not Clocked In"}</p>
-          {data.currentRecord?.checkedOutAt ? <p className="mt-1 text-sm text-muted-foreground">Clocked out at {new Date(data.currentRecord.checkedOutAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", timeZone: data.todayState.timezone })}</p> : null}
-          {data.portalClockOut ? <StaffAttendanceClockOut availability={data.portalClockOut} timezone={data.todayState.timezone} /> : null}
+      <div className="sp-eyebrow mb-2">Attendance</div>
+      <StaffScreenHeader
+        title="My Attendance"
+        subtitle="Actual, credited and reviewed time stay distinct."
+      />
+
+      <div className="space-y-6">
+        <section aria-label="Today's Attendance" className="sp-hero-service">
+          <span className="sp-eyebrow">Today · {data.staffName}</span>
+          <h2 className="sp-hero-title">{stateHeading}</h2>
+          <div className="sp-hero-time">
+            {current?.checkedInAt
+              ? formatLocalTime(current.checkedInAt, tz)
+              : data.scheduleLabel}
+          </div>
+          <p className="text-[13px] text-[#D1D9CF]">{data.scheduleLabel}</p>
+          {current?.checkedOutAt ? (
+            <p className="mt-1 text-xs text-[#D1D9CF]">
+              Clocked out at {formatLocalTime(current.checkedOutAt, tz)}
+            </p>
+          ) : null}
+          {data.currentClockState === "not_clocked_in" ? (
+            <Link
+              href="/staff/scan"
+              className="sp-primary-btn gold-btn mt-5 w-full"
+            >
+              <QrCode size={17} aria-hidden="true" />
+              <span>Scan attendance QR</span>
+            </Link>
+          ) : null}
+          {data.portalClockOut ? (
+            <div className="mt-4">
+              <StaffAttendanceClockOut availability={data.portalClockOut} timezone={tz} />
+            </div>
+          ) : null}
         </section>
+
         <AttendanceReadinessCard data={data} phoneState={phoneState} canonical />
         <StaffAttendanceHistory data={data} canonical />
       </div>

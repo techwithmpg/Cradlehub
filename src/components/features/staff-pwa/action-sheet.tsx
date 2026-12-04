@@ -25,8 +25,13 @@ export function StaffActionSheet({
       }
     }
 
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
     window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      document.body.style.overflow = previous;
+    };
   }, [open, onClose]);
 
   if (!open) return null;
@@ -36,27 +41,27 @@ export function StaffActionSheet({
       role="dialog"
       aria-modal="true"
       aria-label={title}
-      className="fixed inset-0 z-50 flex flex-col justify-end"
+      className="fixed inset-0 z-50 flex flex-col items-center justify-end"
     >
-      {/* Backdrop */}
       <div
-        className="fixed inset-0 bg-black/50 backdrop-blur-xs transition-opacity"
+        className="fixed inset-0 bg-[#071912]/48 backdrop-blur-[3px] transition-opacity"
         onClick={onClose}
         aria-hidden="true"
       />
 
-      {/* Sheet Content Container */}
       <div
-        className="relative z-10 max-h-[85vh] w-full rounded-t-3xl border-t border-[#EAE4DC] bg-white p-5 shadow-2xl overflow-y-auto"
+        className="relative z-10 max-h-[88dvh] w-full max-w-[460px] overflow-y-auto rounded-t-[27px] bg-[#FFFDF8] px-[22px] pt-3 shadow-[0_-15px_50px_rgba(7,25,18,0.18)] md:mb-4 md:rounded-[27px]"
         style={{
-          paddingBottom: "calc(1.5rem + env(safe-area-inset-bottom, 0px))",
+          paddingBottom: "calc(24px + env(safe-area-inset-bottom, 0px))",
         }}
       >
-        {/* Grab Handle */}
-        <div className="mx-auto mb-4 h-1.5 w-12 rounded-full bg-[#CBD5E1]" aria-hidden="true" />
+        <div className="mx-auto mb-5 h-1 w-[38px] rounded-full bg-[#D8D9D1]" aria-hidden="true" />
 
-        <div className="flex items-center justify-between mb-4 border-b border-[#EAE4DC] pb-3">
-          <h2 className="text-base font-bold text-[#1E293B]">
+        <div className="mb-4 flex items-center justify-between border-b border-[#DEDFD5] pb-3">
+          <h2
+            className="text-[22px] font-medium text-[#163A2B]"
+            style={{ fontFamily: "var(--font-playfair), 'Playfair Display', Georgia, serif" }}
+          >
             {title}
           </h2>
 
@@ -64,15 +69,13 @@ export function StaffActionSheet({
             type="button"
             onClick={onClose}
             aria-label="Close sheet"
-            className="flex h-9 w-9 items-center justify-center rounded-lg text-[#64748B] hover:bg-black/5 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#163A2B]"
+            className="flex h-10 w-10 items-center justify-center rounded-full text-[#6C746D] transition hover:bg-[#163A2B]/6 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#163A2B]"
           >
             <X size={18} aria-hidden="true" />
           </button>
         </div>
 
-        <div className="flex flex-col gap-2">
-          {children}
-        </div>
+        <div className="flex flex-col gap-2.5">{children}</div>
       </div>
     </div>
   );

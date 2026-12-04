@@ -2,6 +2,7 @@ import { BasicStaffMoreMenu } from "@/components/features/staff-portal/basic/bas
 import { TherapistMoreMenu } from "@/components/features/staff-portal/therapist/therapist-more-menu";
 import { DriverMoreMenu } from "@/components/features/staff-portal/driver/driver-more-menu";
 import { getMyProfileAction } from "../../staff-portal/actions";
+import { getPureAttendanceSnapshot } from "@/lib/staff-portal/attendance";
 import {
   resolveStaffOperationalRole,
   resolveNavigationProfile,
@@ -13,7 +14,10 @@ import {
 import type { StaffPortalStaff } from "@/components/features/staff-portal/types";
 
 export default async function StaffMorePage() {
-  const profileResult = await getMyProfileAction();
+  const [profileResult, attendance] = await Promise.all([
+    getMyProfileAction(),
+    getPureAttendanceSnapshot(1).catch(() => null),
+  ]);
 
   const staff =
     profileResult && !("error" in profileResult)
@@ -33,11 +37,11 @@ export default async function StaffMorePage() {
     }
 
     if (profile === "provider") {
-      return <TherapistMoreMenu isCanonical staff={staff} />;
+      return <TherapistMoreMenu isCanonical staff={staff} attendance={attendance} />;
     }
 
     if (profile === "crm_general") {
-      return <BasicStaffMoreMenu isCanonical />;
+      return <BasicStaffMoreMenu isCanonical attendance={attendance} />;
     }
   }
 
@@ -46,12 +50,12 @@ export default async function StaffMorePage() {
   const isDriver = mode === "driver";
 
   if (isBasic) {
-    return <BasicStaffMoreMenu isCanonical />;
+    return <BasicStaffMoreMenu isCanonical attendance={attendance} />;
   }
 
   if (isDriver) {
     return <DriverMoreMenu isCanonical />;
   }
 
-  return <TherapistMoreMenu isCanonical staff={staff} />;
+  return <TherapistMoreMenu isCanonical staff={staff} attendance={attendance} />;
 }

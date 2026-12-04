@@ -11,16 +11,16 @@ export function CrmBookingRow({
 }) {
   const status = crmBookingStatusLabel(booking);
   return (
-    <div className="flex min-h-20 min-w-0 items-center gap-3 border-b border-[#eee8dd] px-4 py-3 last:border-0">
-      <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-[#f3e9d6] text-[#76501a]">
-        <CalendarDays size={19} aria-hidden="true" />
+    <div className="flex min-h-20 min-w-0 items-center gap-3 border-b border-[#DEDFD5]/75 px-4 py-3.5 last:border-0">
+      <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[#EEE3CA] text-[#8F733D]">
+        <CalendarDays size={18} aria-hidden="true" />
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-semibold text-[#20342c]">
+        <span className="block truncate text-sm font-semibold text-[#163A2B]">
           {booking.customerName}
         </span>
-        <span className="mt-0.5 block truncate text-xs text-[#65746b]">{booking.serviceName}</span>
-        <span className="mt-1 block text-[11px] text-[#65746b]">
+        <span className="mt-0.5 block truncate text-xs text-[#6B766E]">{booking.serviceName}</span>
+        <span className="mt-1 block font-mono text-[11px] text-[#6B766E]">
           {showDate ? `${booking.date} · ` : ""}
           {booking.time.slice(0, 5)} ·{" "}
           {booking.deliveryType === "home_service"

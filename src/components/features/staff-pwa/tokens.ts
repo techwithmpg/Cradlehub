@@ -1,42 +1,43 @@
 /**
  * Scoped Design Tokens for CradleHub Staff PWA
  *
- * Adheres strictly to PWA-C4 UI/UX Specification Section 2:
- * Warm flat page surfaces, white work cards, forest green actions, and restrained gold accents.
+ * Implements the approved forest green, warm cream, paper white, and gold palette
+ * with Playfair Display, DM Sans, and IBM Plex Mono typography.
  */
 
 export const STAFF_PWA_TOKENS = {
   colors: {
     // Core surfaces
-    pageBg: "#F7F3EB", // Cream page surface
-    surface: "#FFFFFF", // White work cards
-    surfaceWarm: "#FAF8F5", // Warm card secondary
-    surfaceRaised: "#FFFFFF",
+    pageBg: "#F7F3EB", // Warm cream surface
+    surface: "#FFFDF8", // Paper white work cards
+    surfaceWarm: "#EDF0E7", // Soft muted green surface
+    surfaceRaised: "#FFFDF8",
 
     // Brand colors
     forest: "#163A2B", // Primary brand forest green
-    forestDark: "#10261D", // Pressed/active forest
-    gold: "#C8A96B", // Warm gold accent
-    goldLight: "#DFCA9B", // Light gold tint
+    forestDark: "#0E2B20", // Deep forest
+    softGreen: "#DFE8DF", // Soft green highlight
+    gold: "#C8A96B", // Restrained warm gold accent
+    goldLight: "#EEE3CA", // Pale gold badge tint
 
     // Typography
-    textMain: "#1E293B", // Slate 800 - high contrast
-    textSecondary: "#475569", // Slate 600 - readable secondary
-    textMuted: "#64748B", // Slate 500 - metadata
-    textInverse: "#FFFFFF",
+    textMain: "#1B2821", // Forest-charcoal ink
+    textSecondary: "#475569", // Readable secondary text
+    textMuted: "#6C746D", // Muted sage-slate metadata
+    textInverse: "#F7F3EB",
 
     // Status chips
-    successText: "#1A4A2A",
-    successBg: "#EEF8F2",
-    warningText: "#654600",
-    warningBg: "#FFF4DB",
-    errorText: "#9B1C20",
-    errorBg: "#FDEBEC",
+    successText: "#2F5C43",
+    successBg: "#E0EADF",
+    warningText: "#785925",
+    warningBg: "#EEE3CA",
+    errorText: "#A44B3F",
+    errorBg: "#F3DFD8",
 
     // Controls and borders
-    border: "#EAE4DC",
-    borderStrong: "#D4C8BC",
-    borderControl: "#64748B",
+    border: "#DEDFD5",
+    borderStrong: "#CBD2C7",
+    borderControl: "#6C746D",
     focusOutline: "#163A2B",
   },
   touch: {
@@ -45,11 +46,11 @@ export const STAFF_PWA_TOKENS = {
     spacing: "8px",
   },
   typography: {
-    pageTitle: "text-2xl font-bold tracking-tight",
-    sectionTitle: "text-lg font-semibold tracking-normal",
-    body: "text-base font-normal leading-relaxed",
-    secondary: "text-sm font-normal text-slate-600",
-    caption: "text-xs font-medium leading-none",
-    timer: "text-2xl font-semibold tabular-nums",
+    pageTitle: "font-display text-[32px] font-medium leading-[1.08] tracking-[-0.035em]",
+    sectionTitle: "text-sm font-bold tracking-[-0.01em]",
+    body: "text-[15px] font-normal leading-relaxed",
+    secondary: "text-[13px] font-normal text-[#6C746D]",
+    caption: "text-[10px] font-bold uppercase tracking-[0.16em]",
+    timer: "font-mono text-[36px] font-semibold tabular-nums tracking-[-0.04em]",
   },
 } as const;

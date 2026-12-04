@@ -9,7 +9,7 @@ export default async function StaffScanActivationPage({
   const { token } = await params;
   const preview = await getRecoveryTokenPreview(token);
   return (
-    <main className="grid min-h-svh place-items-center bg-[#F8F3EA] p-4">
+    <main className="staff-pwa-scope grid min-h-svh place-items-center bg-[#F7F3EB] p-4 text-[#163A2B]">
       <DeviceRecoveryScreen token={token} preview={preview} />
     </main>
   );

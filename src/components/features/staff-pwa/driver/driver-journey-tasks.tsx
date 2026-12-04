@@ -71,59 +71,66 @@ export function DriverJourneyTasks({
           return (
             <article
               key={j.bookingId}
-              className="mt-4 rounded-2xl border border-[#d8e1d0] bg-white p-5"
+              className="mt-4 rounded-[22px] border border-[#DEDFD5] bg-[#FFFDF8] p-5"
             >
-              <p className="text-xs font-semibold uppercase tracking-wide text-[#64795f]">
+              <p className="sp-eyebrow text-[#785925]">
                 {j.leg ?? "Service and collection"}
               </p>
-              <h2 className="mt-2 text-lg font-bold text-[#163a2b]">{journeyLabel(j)}</h2>
-              <p className="mt-2 text-sm text-[#65746b]">
+              <h2
+                className="mt-2 text-[22px] font-medium leading-snug text-[#163A2B]"
+                style={{ fontFamily: "var(--font-playfair), 'Playfair Display', Georgia, serif" }}
+              >
+                {journeyLabel(j)}
+              </h2>
+              <p className="mt-2 text-xs font-semibold text-[#1B2821]">
                 Therapist: {j.therapistName ?? "Assigned provider"}
               </p>
               {j.customerName && (
-                <p className="mt-1 text-sm text-[#65746b]">Customer: {j.customerName}</p>
+                <p className="mt-1 text-xs text-[#6C746D]">
+                  Customer: <strong className="text-[#1B2821]">{j.customerName}</strong>
+                </p>
               )}
               {j.bookingDate && j.startTime && (
-                <p className="mt-2 text-sm font-semibold text-[#53675b]">
+                <p className="mt-2 font-mono text-xs font-semibold text-[#163A2B]">
                   Appointment: {j.bookingDate} · {formatTime12h(j.startTime)}
                 </p>
               )}
               {j.pickupLabel && (
-                <p className="mt-2 text-sm text-[#65746b]">Pickup: {j.pickupLabel}</p>
+                <p className="mt-2 text-xs text-[#6C746D]">Pickup: {j.pickupLabel}</p>
               )}
               {j.customerAddress && j.leg === "pickup" && (
-                <p className="mt-1 text-sm text-[#65746b]">
+                <p className="mt-1 text-xs text-[#6C746D]">
                   Customer destination: {j.customerAddress}
                 </p>
               )}
               {j.destination && (
-                <p className="mt-3 flex gap-2 text-sm text-[#65746b]">
-                  <MapPin size={17} />
+                <p className="mt-3 flex gap-2 text-xs font-medium text-[#1B2821]">
+                  <MapPin size={16} className="shrink-0 text-[#163A2B]" />
                   {j.destination.label}
                 </p>
               )}
               {(action?.action === "start" || travellingStages.has(j.stage)) && navigationPane ? (
-                <p className="mt-4 rounded-xl bg-[#f7f4ec] p-4 text-sm text-[#53675b]">
+                <p className="mt-4 rounded-[15px] bg-[#EDF0E7] p-4 text-xs leading-relaxed text-[#163A2B]">
                   Open this trip in the CradleHub Android app for live navigation and GPS arrival.
                 </p>
               ) : action?.action === "start" || travellingStages.has(j.stage) ? (
                 <a
                   href={`/staff/driver/map?bookingId=${encodeURIComponent(j.bookingId)}&launch=native`}
-                  className="mt-4 flex min-h-14 items-center justify-center gap-2 rounded-xl bg-[#185d40] px-4 font-semibold text-white"
+                  className="sp-primary-btn mt-4 w-full"
                 >
-                  <Navigation size={18} />
+                  <Navigation size={17} />
                   {travellingStages.has(j.stage) ? "Resume navigation" : "View route"}
                 </a>
               ) : action ? (
                 <button
                   disabled={pending}
                   onClick={() => void confirm(j)}
-                  className="mt-4 min-h-12 w-full rounded-xl bg-[#185d40] px-4 font-semibold text-white disabled:opacity-50"
+                  className="sp-primary-btn mt-4 w-full disabled:opacity-50"
                 >
                   {pending ? "Confirming…" : action.label}
                 </button>
               ) : (
-                <p className="mt-3 text-xs text-[#65746b]">
+                <p className="mt-3 rounded-[14px] bg-[#EDF0E7] p-3 text-xs text-[#6C746D]">
                   {j.reason ??
                     "Status comes from the authorized service workflow. Collection is tracked separately."}
                 </p>

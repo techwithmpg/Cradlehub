@@ -7,6 +7,7 @@ import jsQR from "jsqr";
 export type ScannerState =
   | "permission_request"
   | "permission_denied"
+  | "insecure_context"
   | "camera_unavailable"
   | "paused"
   | "scanning"
@@ -115,6 +116,11 @@ export function useStaffScanner({
     if (document.hidden) {
       stopScan();
       setState("paused");
+      return;
+    }
+    if (typeof window !== "undefined" && window.isSecureContext === false) {
+      stopScan();
+      setState("insecure_context");
       return;
     }
     if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {

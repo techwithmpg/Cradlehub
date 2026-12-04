@@ -45,6 +45,181 @@ export function LoginForm({
 
   const clearGoogleError = useCallback(() => setGoogleError(null), []);
 
+  if (staffPwa) {
+    return (
+      <main className="min-h-dvh w-full overflow-x-hidden bg-[#0E2B20] text-[#F7F3EB] sm:bg-[#091C14]">
+        <div
+          className="mx-auto flex min-h-dvh w-full min-w-0 max-w-[460px] flex-col justify-between bg-[#0E2B20] px-5 py-8 sm:px-6 sm:shadow-[0_0_70px_rgba(0,0,0,0.35)]"
+          style={{
+            paddingTop: "calc(32px + env(safe-area-inset-top, 0px))",
+            paddingBottom: "calc(24px + env(safe-area-inset-bottom, 0px))",
+          }}
+        >
+          <div className="text-center">
+            <div className="mx-auto mb-4 grid h-[54px] w-[54px] place-items-center overflow-hidden rounded-full border border-[#C8A96B] bg-[#163A2B] shadow-[0_8px_22px_rgba(0,0,0,0.22)]">
+              <Image
+                src="/staff-pwa-icon-48-gold.png"
+                alt=""
+                width={40}
+                height={40}
+                priority
+                className="size-9 object-contain"
+              />
+            </div>
+            <h1
+              className="text-[36px] font-medium leading-none tracking-[-0.04em] text-[#F7F3EB]"
+              style={{ fontFamily: "var(--font-playfair), 'Playfair Display', Georgia, serif" }}
+            >
+              CradleHub
+            </h1>
+            <p className="mt-2.5 text-xs text-[#BFCAC1]">
+              Staff operations, thoughtfully in hand.
+            </p>
+          </div>
+
+          <section className="my-6 rounded-[24px] border border-[#355044] bg-[#163A2B]/85 p-5 shadow-[0_18px_40px_rgba(5,16,12,0.35)]">
+            <div className="mb-4">
+              <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#C8A96B]">
+                Staff Workspace Sign-In
+              </div>
+              <h2
+                className="mt-1 text-[24px] font-medium leading-tight text-[#FFFDF8]"
+                style={{ fontFamily: "var(--font-playfair), 'Playfair Display', Georgia, serif" }}
+              >
+                Welcome back
+              </h2>
+            </div>
+
+            <div className="flex flex-col gap-3">
+              {passwordUpdated ? (
+                <div className="flex items-start gap-2 rounded-xl border border-[#C8A96B]/40 bg-[#0E2B20] px-3 py-2.5 text-xs text-[#EEE3CA]">
+                  <CheckCircle2 className="mt-px size-4 shrink-0 text-[#C8A96B]" />
+                  <span>{PASSWORD_UPDATED_LOGIN_MESSAGE}</span>
+                </div>
+              ) : null}
+
+              {visibleError ? (
+                <div
+                  className="flex items-start gap-2 rounded-xl border border-[#D9B5AE]/45 bg-[#3B1915] px-3 py-2.5 text-xs text-[#F9E3DF]"
+                  role={googleError ? "alert" : undefined}
+                >
+                  <AlertCircle className="mt-px size-4 shrink-0 text-[#E5988E]" />
+                  <span>{visibleError}</span>
+                </div>
+              ) : null}
+
+              {googleClientId ? (
+                <>
+                  <GooglePersonalizedSignIn
+                    clientId={googleClientId}
+                    onError={setGoogleError}
+                    staffPwa={true}
+                  />
+                  <div className="flex items-center gap-2.5">
+                    <span className="h-px flex-1 bg-[#355044]" />
+                    <span className="shrink-0 text-[10px] font-semibold uppercase tracking-[0.12em] text-[#9AAFA1]">
+                      or continue with email
+                    </span>
+                    <span className="h-px flex-1 bg-[#355044]" />
+                  </div>
+                </>
+              ) : null}
+
+              <form
+                action={formAction}
+                className="flex flex-col gap-3"
+                onFocusCapture={clearGoogleError}
+                onSubmit={clearGoogleError}
+              >
+                <input type="hidden" name="staffPwa" value="1" />
+                {returnTo ? <input type="hidden" name="returnTo" value={returnTo} /> : null}
+
+                <div className="flex flex-col gap-1.5">
+                  <label
+                    htmlFor="email"
+                    className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#BFCAC1]"
+                  >
+                    Email address
+                  </label>
+                  <div className="relative">
+                    <Mail className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-[#9AAFA1]" />
+                    <input
+                      id="email"
+                      name="email"
+                      type="email"
+                      inputMode="email"
+                      autoComplete="email"
+                      placeholder="you@cradlespa.com"
+                      className={`h-[49px] w-full rounded-[13px] border border-[#355044] bg-[#0E2B20] pl-10 pr-3.5 text-sm text-[#FFFDF8] placeholder:text-[#7E9286] focus:border-[#C8A96B] focus:outline-none focus:ring-2 focus:ring-[#C8A96B]/25${
+                        state.fieldErrors?.email ? " border-[#D98276]" : ""
+                      }`}
+                    />
+                  </div>
+                  {state.fieldErrors?.email ? (
+                    <p className="text-[11px] text-[#F3B0A6]">{state.fieldErrors.email}</p>
+                  ) : null}
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <label
+                    htmlFor="password"
+                    className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#BFCAC1]"
+                  >
+                    Password
+                  </label>
+                  <PasswordInput
+                    id="password"
+                    name="password"
+                    autoComplete="current-password"
+                    placeholder="••••••••"
+                    leadingIcon={<Lock className="size-4 text-[#9AAFA1]" aria-hidden="true" />}
+                    toggleTabIndex={-1}
+                    wrapperClassName="w-full"
+                    className={`h-[49px] w-full rounded-[13px] border border-[#355044] bg-[#0E2B20] text-sm text-[#FFFDF8] placeholder:text-[#7E9286] focus:border-[#C8A96B] focus:outline-none focus:ring-2 focus:ring-[#C8A96B]/25${
+                      state.fieldErrors?.password ? " is-error border-[#D98276]" : ""
+                    }`}
+                  />
+                  {state.fieldErrors?.password ? (
+                    <p className="text-[11px] text-[#F3B0A6]">{state.fieldErrors.password}</p>
+                  ) : null}
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={pending}
+                  className="mt-1 flex min-h-[52px] w-full items-center justify-center gap-2 rounded-[15px] bg-[#C8A96B] px-5 text-[14px] font-bold text-[#0E2B20] shadow-[0_8px_22px_rgba(0,0,0,0.2)] transition active:scale-[0.98] disabled:opacity-55"
+                >
+                  {pending ? (
+                    <>
+                      <Loader2 className="size-4 animate-spin" />
+                      Signing in…
+                    </>
+                  ) : (
+                    <>
+                      <ShieldCheck size={17} />
+                      Sign in
+                    </>
+                  )}
+                </button>
+
+                <Link
+                  href="/forgot-password"
+                  className="flex min-h-[44px] items-center justify-center text-xs font-semibold text-[#C8A96B] transition hover:text-[#EEE3CA]"
+                >
+                  Forgot password?
+                </Link>
+              </form>
+            </div>
+          </section>
+
+          <p className="text-center text-[10px] leading-relaxed text-[#92A398]">
+            Authenticated sessions enforce role &amp; branch permissions on the server.
+          </p>
+        </div>
+      </main>
+    );
+  }
+
   return (
     <main className={styles.screen}>
       <div className={styles.shell}>

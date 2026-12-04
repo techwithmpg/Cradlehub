@@ -2,6 +2,7 @@ import { canonicalizeSystemRole } from "@/constants/staff-roles";
 import { canManageBookings } from "@/lib/auth/crm-permissions";
 import { resolveStaffPwaOperationalGroup } from "@/lib/auth/workspace-access";
 import type { WorkspaceNotification } from "@/lib/notifications/types";
+import { sanitizeStaffNoticeText } from "./notice-formatting";
 
 export type NoticeStaff = { id: string; branch_id: string; system_role: string; staff_type?: string | null };
 
@@ -51,8 +52,8 @@ export function staffNoticeHref(
   notice: Pick<WorkspaceNotification, "type" | "entity_type" | "entity_id" | "action_href">,
   workspace: string
 ): string {
-    if (notice.type === "attendance_clock_in_reminder") return "/staff/scan";
-  if (notice.type.startsWith("shift_swap_")) return notice.action_href || "/staff-portal/schedule";
+  if (notice.type === "attendance_clock_in_reminder") return "/staff/scan";
+  if (notice.type.startsWith("shift_swap_")) return "/staff/shift-requests";
   if (notice.type === "attendance_device_recovery" && notice.action_href) return notice.action_href;
   if (notice.type === "staff_profile_incomplete" && notice.action_href) return notice.action_href;
   if (notice.type.startsWith("attendance_")) return "/staff/attendance";
@@ -82,7 +83,7 @@ export function staffNoticeHref(
 
 export function safeAttendanceNoticeCopy(
   notice: Pick<WorkspaceNotification, "type" | "title" | "body"> &
-    Partial<Pick<WorkspaceNotification, "dedupe_key" | "metadata">>
+    Partial<Pick<WorkspaceNotification, "dedupe_key" | "metadata" | "created_at">>
 ) {
   if (
     notice.type === "attendance_clock_out_reminder" &&
@@ -95,7 +96,8 @@ export function safeAttendanceNoticeCopy(
     if (metadata?.attendanceVersion === 2) {
       const portalEligible = metadata.portalClockOutEligible === true;
       const isFinalHomeService = metadata.reminderKind === "final_home_service";
-      return {
+      const sanitized = sanitizeStaffNoticeText({
+        type: notice.type,
         title: "You forgot to clock out",
         body: isFinalHomeService
           ? portalEligible
@@ -104,19 +106,52 @@ export function safeAttendanceNoticeCopy(
           : portalEligible
             ? 'Your authorized shift has ended with no active duty remaining. Open My Attendance and tap "Clock out" if eligible, or use the branch QR.'
             : "Your authorized shift has ended with no active duty remaining. Open My Attendance to scan the branch QR to clock out, or contact CRM for assistance.",
+        createdAt: notice.created_at,
+        metadata: notice.metadata,
+      });
+      return {
+        title: sanitized.title,
+        body: sanitized.body,
+        isExpiredHistorical: sanitized.isExpiredHistorical,
+        historicalDateLabel: sanitized.historicalDateLabel,
       };
     }
-    return {
+    const sanitized = sanitizeStaffNoticeText({
+      type: notice.type,
       title: "You forgot to clock out",
       body: "Your expected shift has ended, but your attendance is still open. Clock out here if eligible, use the branch QR, or contact CRM for assistance.",
+      createdAt: notice.created_at,
+      metadata: notice.metadata,
+    });
+    return {
+      title: sanitized.title,
+      body: sanitized.body,
+      isExpiredHistorical: sanitized.isExpiredHistorical,
+      historicalDateLabel: sanitized.historicalDateLabel,
     };
   }
-  return ["attendance_clock_out_reminder", "attendance_closing_escalation"].includes(notice.type)
-    ? {
-        title: "Attendance needs review",
-        body: "Review your current attendance and work. Clock-out eligibility is checked by the server; this notice does not end your shift.",
-      }
-    : { title: notice.title, body: notice.body };
+  if (["attendance_clock_out_reminder", "attendance_closing_escalation"].includes(notice.type)) {
+    const sanitized = sanitizeStaffNoticeText({
+      type: notice.type,
+      title: "Attendance needs review",
+      body: "Review your current attendance and work. Clock-out eligibility is checked by the server; this notice does not end your shift.",
+      createdAt: notice.created_at,
+      metadata: notice.metadata,
+    });
+    return {
+      title: sanitized.title,
+      body: sanitized.body,
+      isExpiredHistorical: sanitized.isExpiredHistorical,
+      historicalDateLabel: sanitized.historicalDateLabel,
+    };
+  }
+  return sanitizeStaffNoticeText({
+    type: notice.type,
+    title: notice.title,
+    body: notice.body,
+    createdAt: notice.created_at,
+    metadata: notice.metadata,
+  });
 }
 
 

@@ -19,6 +19,7 @@ import {
   resolveStaffOperationalRole,
   resolveNavigationProfile,
 } from "@/components/features/staff-pwa/role-navigation";
+import "@/components/features/staff-pwa/staff-redesign.css";
 
 export const metadata: Metadata = {
   manifest: "/manifest-staff.webmanifest",
@@ -52,11 +53,11 @@ export default async function StaffPortalLayout({ children }: { children: ReactN
   }
 
   return (
-    <>
+    <div className="staff-pwa-scope min-h-full bg-[#F7F3EB] text-[#163A2B]">
       {/* Background route warm-up for Staff Portal workspace */}
       <WorkspaceRoutePrefetcher config={STAFF_PORTAL_PREFETCH} />
       <AttendanceLocationRefresh enabled={attendanceGeofenceMode() === "enabled"} />
       {content}
-    </>
+    </div>
   );
 }

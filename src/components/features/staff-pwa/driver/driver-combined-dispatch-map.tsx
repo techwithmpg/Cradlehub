@@ -242,29 +242,29 @@ export function DriverCombinedDispatchMap({
   const pendingStops = snapshot.navigable.length - ordered.length;
 
   return (
-    <main className="mx-auto max-w-xl space-y-3 px-3 pb-28 pt-3">
-      <header className="rounded-2xl bg-[#163a2b] px-4 py-4 text-white">
+    <main className="staff-pwa-scope mx-auto max-w-[460px] space-y-3 px-[18px] pb-28 pt-3 text-[#163A2B]">
+      <header className="sp-hero-service">
         <div className="flex items-center justify-between gap-3">
           <div>
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#dfcc99]">Driver live dispatch</p>
-            <h1 className="mt-1 text-xl font-semibold">Combined route</h1>
+            <p className="sp-kicker text-[#C8A96B]">Driver live dispatch</p>
+            <h1 className="font-display mt-1 text-[24px] font-normal leading-tight text-[#FFFDF8]">Combined route</h1>
           </div>
-          <span className="rounded-full bg-white/15 px-3 py-1 text-xs font-semibold">
+          <span className="rounded-full border border-white/15 bg-white/10 px-3 py-1 text-[11px] font-semibold text-[#EEE3CA]">
             {snapshot.navigable.length} route stop{snapshot.navigable.length === 1 ? "" : "s"}
           </span>
         </div>
-        <p className="mt-2 text-xs text-white/80">
+        <p className="mt-2 text-xs text-white/78">
           {snapshot.date} · Changes sync while open · {refreshing ? "Updating…" : "Live workspace"}
         </p>
         {route ? (
-          <p className="mt-2 text-xs text-white/90">
+          <p className="mt-1.5 font-mono text-xs text-[#EEE3CA]">
             {route.durationSeconds !== null ? `Est. driving ${Math.ceil(route.durationSeconds / 60)} min` : "Driving ETA unavailable"}
             {route.distanceMeters !== null ? ` · ${(route.distanceMeters / 1000).toFixed(1)} km` : ""}
           </p>
         ) : null}
       </header>
       {MAPS_KEY && (next || origin) ? (
-        <div className="relative h-[48dvh] min-h-[300px] overflow-hidden rounded-2xl border border-[#d2e0d3]">
+        <div className="relative h-[48dvh] min-h-[300px] overflow-hidden rounded-[22px] border border-[#DEDFD5] bg-[#EDF0E7]">
           <APIProvider apiKey={MAPS_KEY}>
             <GoogleMap defaultCenter={mapCenter} defaultZoom={13} gestureHandling="greedy"
               mapTypeControl={false} streetViewControl={false} fullscreenControl={false}
@@ -315,41 +315,41 @@ export function DriverCombinedDispatchMap({
           {snapshot.unverified.length} confirmed stop(s) have unverified GPS coordinates. CRM must correct them.
         </p>
       ) : null}
-      <div className="grid grid-cols-2 gap-2">
+      <div className="grid grid-cols-2 gap-2.5">
         <button type="button"
           onClick={() => { void refresh(); if (gpsRef.current) void recalc(gpsRef.current, snapshotRef.current.fingerprint); }}
           disabled={routing || refreshing}
-          className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-[#b8cabb] bg-white px-3 text-sm font-semibold text-[#163a2b] disabled:opacity-50">
+          className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full border border-[#DEDFD5] bg-[#FFFDF8] px-3 text-sm font-semibold text-[#163A2B] disabled:opacity-50">
           <RefreshCw size={17} /> {routing ? "Routing…" : "Refresh"}
         </button>
         {next && nextAction ? (
           <button type="button"
             disabled={pendingProgress || routing}
             onClick={() => advanceTrip(next.id, nextAction.nextStatus)}
-            className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[#163a2b] px-3 text-sm font-semibold text-white disabled:opacity-50">
+            className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-[#163A2B] px-3 text-sm font-semibold text-[#FFFDF8] disabled:opacity-50">
             <Navigation size={17} /> {pendingProgress ? "Updating…" : nextAction.label}
           </button>
         ) : (
-          <span className="inline-flex min-h-12 items-center justify-center rounded-xl border px-2 text-xs">
+          <span className="inline-flex min-h-12 items-center justify-center rounded-full border border-[#DEDFD5] bg-[#FFFDF8] px-2 text-xs text-[#6B766E]">
             {next ? "Trip status up to date" : "No next stop"}
           </span>
         )}
       </div>
       <DriverScreenAwakeToggle />
-      <section className="rounded-2xl border border-[#d9e0d8] bg-white p-3">
-        <h2 className="px-1 text-sm font-bold text-[#163a2b]">Driver stop sequence</h2>
-        <p className="mt-1 px-1 text-xs text-[#66776d]">
+      <section className="rounded-[22px] border border-[#DEDFD5] bg-[#FFFDF8] p-4">
+        <h2 className="font-display px-1 text-[19px] font-normal text-[#163A2B]">Driver stop sequence</h2>
+        <p className="mt-1 px-1 text-xs text-[#6B766E]">
           {route?.basis === "driving_time" ? "Nearest reachable stop first, except imminent booked times." : "Confirmed bookings, awaiting road order."}
         </p>
         {ordered.map((job, i) => (
           <Link key={job.id} href={`/staff/driver/map?bookingId=${encodeURIComponent(job.id)}`}
-            className="mt-2 flex min-h-16 items-center gap-3 rounded-xl border border-[#e3eae1] p-3">
-            <span className="grid size-9 shrink-0 place-items-center rounded-full bg-[#163a2b] text-sm font-bold text-white">{i + 1}</span>
+            className="mt-2.5 flex min-h-16 items-center gap-3 rounded-2xl border border-[#DEDFD5] bg-[#F7F3EB]/60 p-3">
+            <span className="grid size-9 shrink-0 place-items-center rounded-full bg-[#163A2B] font-mono text-sm font-semibold text-[#EEE3CA]">{i + 1}</span>
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm font-semibold text-[#163a2b]">{job.customerName}</span>
-              <span className="block truncate text-xs text-[#68776d]">{job.startTime.slice(0,5)} · {job.formattedAddress ?? job.area}</span>
+              <span className="block truncate text-sm font-semibold text-[#163A2B]">{job.customerName}</span>
+              <span className="block truncate text-xs text-[#6B766E]">{job.startTime.slice(0,5)} · {job.formattedAddress ?? job.area}</span>
             </span>
-            <MapPin size={16} className="shrink-0 text-[#68776d]" />
+            <MapPin size={16} className="shrink-0 text-[#8F733D]" />
           </Link>
         ))}
         {!ordered.length ? <p className="mt-3 text-sm text-[#68776d]">No confirmed trips currently require travel.</p> : null}

@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { StaffWorkList } from "@/components/features/staff-pwa/staff-work-list";
+import { StaffNoticesBellLink } from "@/components/features/staff-portal/staff-notices-bell-link";
+import { staffNotificationWorkspace } from "@/lib/staff-pwa/notice-policy";
 import type { StaffWorkResult } from "@/lib/staff-pwa/work-model";
 import {
   Activity,
-  Bell,
   ChevronRight,
   ClipboardList,
   Clock3,
@@ -85,41 +86,40 @@ function AttendanceCard({
 }) {
   const state = attendance?.currentClockState;
 
-  const statusClass =
-    state === "clocked_in"
-      ? "bg-[#E3F5E8] text-[#176B49]"
-      : state === "clocked_out"
-        ? "bg-[#EDF2F0] text-[#53685F]"
-        : "bg-[#F3F1ED] text-[#665F58]";
-
   return (
-    <section className="rounded-[20px] border border-[#E9E4DC] bg-white p-3.5 shadow-[0_5px_20px_rgba(30,41,59,0.045)]">
+    <section className="rounded-[22px] border border-[#DEDFD5] bg-[#FFFDF8] p-4">
       <div className="flex items-center gap-3">
-        <div className="grid size-10 shrink-0 place-items-center rounded-full bg-[#EAF5ED] text-[#0D6548]">
+        <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-[#DFE8DF] text-[#163A2B]">
           <Clock3 size={18} />
         </div>
 
         <div className="min-w-0 flex-1">
-          <div className="text-[10px] font-semibold uppercase tracking-[0.06em] text-[#819087]">
+          <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[#8F733D]">
             Attendance
           </div>
 
-          <div className="mt-0.5 truncate text-[13px] font-bold text-[#263B4D]">
+          <div className="mt-0.5 truncate text-[13px] font-semibold text-[#163A2B]">
             {attendance?.scheduleLabel ?? "Schedule unavailable"}
           </div>
         </div>
 
         <span
-          className={`shrink-0 rounded-full px-2.5 py-1 text-[9.5px] font-bold ${statusClass}`}
+          className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-semibold ${
+            state === "clocked_in"
+              ? "bg-[#DFE8DF] text-[#163A2B]"
+              : state === "clocked_out"
+                ? "bg-[#EDF0E7] text-[#4A554E]"
+                : "bg-[#EEE3CA] text-[#8F733D]"
+          }`}
         >
           {attendanceStatusLabel(state)}
         </span>
       </div>
 
-      <div className="mt-3 grid grid-cols-2 gap-2">
+      <div className="mt-3.5 grid grid-cols-2 gap-2.5">
         <Link
           href="/staff/attendance"
-          className="flex min-h-10 items-center justify-center gap-1.5 rounded-[12px] border border-[#D9E4DC] bg-[#F8FAF8] px-3 text-[11px] font-bold text-[#315747]"
+          className="flex min-h-10 items-center justify-center gap-1.5 rounded-full border border-[#DEDFD5] bg-[#F7F3EB] px-3 text-[11px] font-semibold text-[#163A2B]"
         >
           View Attendance
           <ChevronRight size={13} />
@@ -127,7 +127,7 @@ function AttendanceCard({
 
         <a
           href="/staff/scan"
-          className="flex min-h-10 items-center justify-center gap-1.5 rounded-[12px] bg-[#0D6548] px-3 text-[11px] font-bold text-white"
+          className="flex min-h-10 items-center justify-center gap-1.5 rounded-full bg-[#163A2B] px-3 text-[11px] font-semibold text-[#FFFDF8]"
         >
           <QrCode size={14} />
           Scan
@@ -155,35 +155,36 @@ export function GeneralStaffMobileHome({
     };
   const displayName = getStaffDisplayName(staff);
   const firstName = displayName.split(" ")[0] ?? displayName;
+  const noticeWorkspace = staffNotificationWorkspace(staff) ?? "staff";
 
   return (
-    <div className="bg-[#F7F3EB] text-[#142334]">
-      <header className="sticky top-0 z-30 border-b border-[#EEE8DF] bg-[#FBFAF6]/95 backdrop-blur-xl">
-        <div className="mx-auto flex h-[58px] max-w-[480px] items-center justify-between px-3.5">
+    <div className="staff-pwa-scope bg-[#F7F3EB] text-[#163A2B]">
+      <header className="sticky top-0 z-30 border-b border-[#DEDFD5] bg-[#F7F3EB]/92 backdrop-blur-md">
+        <div className="mx-auto flex h-[60px] max-w-[460px] items-center justify-between px-[18px]">
           <div className="flex items-center gap-2.5">
-            <div className="grid size-9 place-items-center rounded-xl bg-[#EAF5ED] text-[#0D6548]">
-              <Leaf size={20} />
-            </div>
+            <span className="sp-brand-mark" aria-hidden="true">
+              <Leaf size={15} />
+            </span>
 
             <div>
-              <div className="text-[16px] font-bold leading-none tracking-[-0.025em] text-[#102A26]">
+              <div className="font-display text-[17px] leading-none text-[#163A2B]">
                 CradleHub
               </div>
 
-              <div className="mt-1 text-[8.5px] font-semibold uppercase tracking-[0.15em] text-[#8D7563]">
+              <div className="mt-0.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-[#8F733D]">
                 Staff · {copy.roleLabel}
               </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5">
-            <Link
+          <div className="flex items-center gap-2">
+            <StaffNoticesBellLink
+              staffId={staff.id}
+              branchId={staff.branch_id}
+              workspace={noticeWorkspace}
               href={routes.noticesHref}
-              aria-label="Notices"
-              className="grid size-9 place-items-center rounded-full text-[#314658] active:bg-[#F1EEE8]"
-            >
-              <Bell size={18} />
-            </Link>
+              className="grid size-10 place-items-center rounded-full border border-[#DEDFD5] bg-[#FFFDF8] text-[#163A2B]"
+            />
 
             <Link
               href={routes.moreHref}
@@ -194,26 +195,27 @@ export function GeneralStaffMobileHome({
                 name={displayName}
                 imageUrl={staff.avatar_url}
                 size="sm"
-                className="size-9 border-2 border-white shadow-sm ring-1 ring-[#E4DED5]"
+                className="size-9 border border-[#DEDFD5]"
+                fallbackClassName="bg-[#163A2B] text-xs text-[#EEE3CA]"
               />
             </Link>
           </div>
         </div>
       </header>
 
-      <main className="mx-auto flex w-full max-w-[480px] flex-col gap-3 px-3.5 pb-2 pt-3">
-        <section className="flex items-center justify-between gap-3 px-1 py-1">
-          <div className="min-w-0">
-            <h1 className="truncate text-[21px] font-bold tracking-[-0.035em] text-[#132536]">
-              Good day, {firstName}
+      <main className="mx-auto flex w-full max-w-[460px] flex-col gap-3.5 px-[18px] pb-4 pt-4">
+        <section className="flex items-start justify-between gap-3 px-0.5 py-1">
+          <div className="min-w-0 flex-1">
+            <h1 className="font-display break-words text-[28px] font-normal leading-[1.12] tracking-[-0.02em] text-[#163A2B]">
+              Good day, {displayName || firstName}.
             </h1>
 
-            <p className="mt-0.5 truncate text-[11px] text-[#718092]">
+            <p className="mt-1 truncate text-[12px] text-[#6B766E]">
               {copy.greetingLine}
             </p>
           </div>
 
-          <div className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#E4F5E8] px-2.5 py-1.5 text-[10px] font-bold text-[#126A49]">
+          <div className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#DFE8DF] px-2.5 py-1.5 text-[10px] font-semibold text-[#163A2B]">
             <Activity size={12} />
             {attendanceStateLabel(
               attendanceData?.currentClockState
@@ -226,25 +228,25 @@ export function GeneralStaffMobileHome({
 
         <Link
           href={routes.workHref}
-          className="flex min-h-[104px] items-center gap-3 rounded-[20px] border border-[#E9E4DC] bg-white px-4 py-4 shadow-[0_5px_20px_rgba(30,41,59,0.045)]"
+          className="flex min-h-[96px] items-center gap-3 rounded-[22px] border border-[#DEDFD5] bg-[#FFFDF8] px-4 py-4"
         >
-          <div className="grid size-12 shrink-0 place-items-center rounded-full bg-[#F7EFE0] text-[#8A6028]">
-            <ClipboardList size={21} />
+          <div className="grid size-11 shrink-0 place-items-center rounded-full bg-[#EEE3CA] text-[#8F733D]">
+            <ClipboardList size={20} />
           </div>
 
           <div className="min-w-0 flex-1">
-            <div className="text-[14px] font-bold text-[#24394B]">
+            <div className="text-[14px] font-semibold text-[#163A2B]">
               {copy.workTitle}
             </div>
 
-            <div className="mt-1 line-clamp-2 text-[10.5px] leading-4 text-[#788697]">
+            <div className="mt-1 line-clamp-2 text-[11px] leading-4 text-[#6B766E]">
               {copy.workDescription}
             </div>
           </div>
 
           <ChevronRight
             size={17}
-            className="shrink-0 text-[#788594]"
+            className="shrink-0 text-[#8F733D]"
           />
         </Link>
       </main>

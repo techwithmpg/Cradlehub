@@ -15,23 +15,22 @@ export function StaffConnectivityBanner({
 }: ConnectivityBannerProps) {
   const { isOffline, wasOffline, isOnline } = useNetworkStatus();
 
-  // If an explicit override state is passed (e.g. from a failed mutation), use it
   if (explicitState === "REQUEST_FAILED") {
     return (
       <div
         role="alert"
         aria-live="assertive"
-        className="flex items-center justify-between gap-2 bg-[#FDEBEC] px-4 py-2 text-xs font-medium text-[#9B1C20] border-b border-[#F5C2C4]"
+        className="mx-auto flex w-full max-w-[460px] items-center justify-between gap-2 bg-[#F6E7E1] px-4 py-2.5 text-xs font-semibold text-[#783E35]"
       >
         <div className="flex items-center gap-2">
-          <AlertCircle size={15} aria-hidden="true" />
-          <span>Request failed. Actions were not recorded. Please check your connection.</span>
+          <AlertCircle size={14} aria-hidden="true" />
+          <span>Request failed. Actions were not recorded. Check your connection.</span>
         </div>
         {onRetry ? (
           <button
             type="button"
             onClick={onRetry}
-            className="rounded bg-white px-2 py-0.5 text-xs font-semibold text-[#9B1C20] shadow-xs border border-[#F5C2C4] hover:bg-[#FDEBEC] active:scale-95"
+            className="rounded-lg border border-[#D9B5AE] bg-[#FFFDF8] px-2.5 py-1 text-xs font-bold text-[#A44B3F] active:scale-95"
           >
             Retry
           </button>
@@ -45,9 +44,9 @@ export function StaffConnectivityBanner({
       <div
         role="alert"
         aria-live="assertive"
-        className="flex items-center gap-2 bg-[#FDEBEC] px-4 py-2 text-xs font-medium text-[#9B1C20] border-b border-[#F5C2C4]"
+        className="mx-auto flex w-full max-w-[460px] items-center gap-2 bg-[#F6E7E1] px-4 py-2.5 text-xs font-semibold text-[#783E35]"
       >
-        <AlertCircle size={15} aria-hidden="true" />
+        <AlertCircle size={14} aria-hidden="true" />
         <span>Action not recorded by server. Check connectivity before retrying.</span>
       </div>
     );
@@ -58,24 +57,23 @@ export function StaffConnectivityBanner({
       <div
         role="status"
         aria-live="polite"
-        className="flex items-center gap-2 bg-[#FFF4DB] px-4 py-2 text-xs font-medium text-[#654600] border-b border-[#FEE199]"
+        className="mx-auto flex w-full max-w-[460px] items-center justify-center gap-2 bg-[#EDE0C3] px-4 py-2 text-[11px] font-semibold text-[#71582D]"
       >
-        <RefreshCw size={14} className="animate-spin" aria-hidden="true" />
-        <span>Reconnecting to CradleHub server...</span>
+        <RefreshCw size={13} className="animate-spin" aria-hidden="true" />
+        <span>Reconnecting to CradleHub server…</span>
       </div>
     );
   }
 
-  // Automatic browser connectivity checks
   if (isOffline || explicitState === "OFFLINE") {
     return (
       <div
         role="alert"
         aria-live="assertive"
-        className="flex items-center gap-2 bg-[#1C1917] px-4 py-2.5 text-xs font-medium text-[#FEF3C7] shadow-sm"
+        className="mx-auto flex w-full max-w-[460px] items-center justify-center gap-2 bg-[#EDE0C3] px-4 py-2 text-[11px] font-semibold text-[#71582D]"
       >
-        <WifiOff size={15} className="text-[#FEF3C7] shrink-0" aria-hidden="true" />
-        <span>You&apos;re offline. Check your connection — actions that write data are disabled.</span>
+        <WifiOff size={14} className="shrink-0" aria-hidden="true" />
+        <span>Offline · actions that write data are disabled</span>
       </div>
     );
   }
@@ -85,10 +83,10 @@ export function StaffConnectivityBanner({
       <div
         role="status"
         aria-live="polite"
-        className="flex items-center gap-2 bg-[#14532D] px-4 py-2 text-xs font-medium text-[#DCFCE7]"
+        className="mx-auto flex w-full max-w-[460px] items-center justify-center gap-2 bg-[#E0EADF] px-4 py-2 text-[11px] font-semibold text-[#2F5C43]"
       >
-        <Wifi size={14} className="text-[#DCFCE7] shrink-0" aria-hidden="true" />
-        <span>Back online. Refreshing operational workspace.</span>
+        <Wifi size={14} className="shrink-0" aria-hidden="true" />
+        <span>Back online · refreshing workspace</span>
       </div>
     );
   }

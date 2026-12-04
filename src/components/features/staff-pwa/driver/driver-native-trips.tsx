@@ -2,7 +2,6 @@
 
 import { CalendarDays, Route } from "lucide-react";
 import {
-  StaffCard,
   StaffEmptyState,
   StaffScreen,
   StaffScreenHeader,
@@ -67,32 +66,33 @@ export function DriverNativeTrips({
           ],
         }}
       />
-      <StaffScreenHeader title="Trips" subtitle="Your assigned home-service work" />
+      <div className="sp-eyebrow mb-2">Dispatch</div>
+      <StaffScreenHeader title="My trips" subtitle="Your assigned home-service journeys." />
       <StaffSegmentedControl
         label="Trip filters"
         options={filters}
         value={filter}
         onChange={(next) => memory?.writePreference("driverTripsFilter", next)}
       />
-      <p className="mt-4 text-xs text-[#65746b]">
+      <p className="mt-4 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#6C746D]">
         {filter === "today"
-          ? `Business date ${businessDate}`
+          ? `Business date · ${businessDate}`
           : filter === "upcoming"
             ? "Upcoming assigned trips"
-            : "Completed trips in the recent work window"}
+            : "Completed trips in recent window"}
       </p>
       {ordered.length ? (
-        <StaffCard className="mt-3 overflow-hidden">
+        <div className="sp-divider-list mt-3">
           {ordered.map((item) => (
             <DriverTripRow key={item.id} item={item} showDate={filter !== "today"} />
           ))}
-        </StaffCard>
+        </div>
       ) : (
-        <div className="mt-3">
+        <div className="mt-4">
           <StaffEmptyState
-            icon={filter === "today" ? <CalendarDays size={20} /> : <Route size={20} />}
+            icon={filter === "today" ? <CalendarDays size={22} /> : <Route size={22} />}
             title={`No ${filter} trips`}
-            description="Assigned home-service trips appear here when available."
+            description="Trips matching this filter will appear here after dispatch confirms them."
           />
         </div>
       )}

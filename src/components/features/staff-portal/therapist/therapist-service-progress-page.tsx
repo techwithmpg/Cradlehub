@@ -1,16 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { CheckCircle2, Home, Stethoscope } from "lucide-react";
+import { CheckCircle2, Stethoscope } from "lucide-react";
 import { TherapistServiceProgressCard } from "./therapist-service-progress-card";
 import type { StaffPortalBooking } from "@/components/features/staff-portal/types";
 import {
-  StaffCard,
   StaffEmptyState,
   StaffScreen,
   StaffScreenHeader,
   StaffSegmentedControl,
-  StaffStatTile,
 } from "@/components/features/staff-pwa/native-foundation";
 import {
   StaffSnapshotRecorder,
@@ -33,6 +31,9 @@ export function TherapistServiceProgressPage({
   const homeServiceCount = [...active, ...completed].filter(
     (booking) => booking.delivery_type === "home_service"
   ).length;
+  const inServiceCount = active.filter(
+    (b) => b.booking_progress_status === "session_started"
+  ).length;
 
   return (
     <StaffScreen>
@@ -47,7 +48,11 @@ export function TherapistServiceProgressPage({
           ],
         }}
       />
-      <StaffScreenHeader title="Service Progress" subtitle="Today’s work" />
+      <div className="sp-eyebrow mb-2">Service record</div>
+      <StaffScreenHeader
+        title="Service Progress"
+        subtitle="Track your active and completed services."
+      />
       <StaffSegmentedControl
         label="Service progress"
         value={tab}
@@ -64,28 +69,22 @@ export function TherapistServiceProgressPage({
         ]}
       />
 
-      <StaffCard className="mt-4 p-3.5">
-        <h2 className="mb-3 text-sm font-bold text-[#163a2b]">Today’s Summary</h2>
-        <div className="grid grid-cols-3 gap-2">
-          <StaffStatTile
-            value={completed.length}
-            label="Completed"
-            icon={<CheckCircle2 size={18} className="mb-2 text-[#257a4c]" />}
-          />
-          <StaffStatTile
-            value={active.length}
-            label="Active"
-            icon={<Stethoscope size={18} className="mb-2 text-[#396e82]" />}
-          />
-          <StaffStatTile
-            value={homeServiceCount}
-            label="Home Service"
-            icon={<Home size={18} className="mb-2 text-[#956a2c]" />}
-          />
+      <div className="sp-stat-row mt-5">
+        <div className="sp-stat">
+          <span className="sp-stat-value">{inServiceCount}</span>
+          <span className="sp-stat-label">In service</span>
         </div>
-      </StaffCard>
+        <div className="sp-stat">
+          <span className="sp-stat-value">{completed.length}</span>
+          <span className="sp-stat-label">Completed</span>
+        </div>
+        <div className="sp-stat">
+          <span className="sp-stat-value">{homeServiceCount}</span>
+          <span className="sp-stat-label">Home service</span>
+        </div>
+      </div>
 
-      <div className="mt-4 space-y-3">
+      <div className="mt-5 space-y-3">
         {tab === "active" ? (
           active.length ? (
             active.map((booking) => (
@@ -93,9 +92,9 @@ export function TherapistServiceProgressPage({
             ))
           ) : (
             <StaffEmptyState
-              icon={<Stethoscope size={24} className="shrink-0 text-[#6e8978]" />}
-              title="No active service"
-              description="Your next active assignment will appear here."
+              icon={<Stethoscope size={22} />}
+              title="No active services"
+              description="New assignments will appear here after they are confirmed."
             />
           )
         ) : completed.length ? (
@@ -104,9 +103,9 @@ export function TherapistServiceProgressPage({
           ))
         ) : (
           <StaffEmptyState
-            icon={<CheckCircle2 size={24} className="shrink-0 text-[#6e8978]" />}
+            icon={<CheckCircle2 size={22} />}
             title="No completed services"
-            description="Finished services will appear here today."
+            description="Completed services will collect here with their confirmed timestamps."
           />
         )}
       </div>

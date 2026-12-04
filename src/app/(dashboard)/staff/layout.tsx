@@ -30,6 +30,7 @@ import { StaffInstallPrompt } from "@/components/features/staff-pwa/install-prom
 import { StaffServiceWorkerRegistration } from "@/components/features/staff-pwa/staff-service-worker-registration";
 import { attendanceGeofenceMode } from "@/lib/attendance/geofence-server";
 import { AttendanceLocationRefresh } from "@/components/features/staff-pwa/attendance-location-refresh";
+import "@/components/features/staff-pwa/staff-redesign.css";
 
 export const metadata: Metadata = {
   applicationName: "Cradle Hub",
@@ -121,14 +122,14 @@ export default async function StaffLayout({ children }: { children: ReactNode })
   }
 
   return (
-    <>
+    <div className="staff-pwa-scope min-h-full bg-[#F7F3EB] text-[#163A2B]">
       {prefetchConfig ? <WorkspaceRoutePrefetcher config={prefetchConfig} /> : null}
       <StaffConnectivityBanner />
       <StaffServiceWorkerRegistration />
       <AttendanceLocationRefresh enabled={attendanceGeofenceMode() === "enabled"} />
       <StaffInstallPrompt />
       {content}
-    </>
+    </div>
   );
 }
 

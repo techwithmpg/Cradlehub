@@ -15,11 +15,13 @@ export function StaffLoadingState({
         role="status"
         aria-busy="true"
         aria-label={message}
-        className="flex flex-col gap-3 p-4 animate-pulse"
+        className="flex animate-pulse flex-col gap-3 p-4"
       >
-        <div className="h-6 w-1/3 rounded-md bg-[#EAE4DC]/70" />
-        <div className="h-28 w-full rounded-2xl bg-[#EAE4DC]/50" />
-        <div className="h-20 w-full rounded-2xl bg-[#EAE4DC]/40" />
+        <div className="h-3 w-28 rounded-md bg-[#E7E5DD]" />
+        <div className="h-9 w-56 rounded-xl bg-[#E7E5DD]" />
+        <div className="mt-2 h-56 w-full rounded-[25px] bg-[#E7E5DD]" />
+        <div className="mt-2 h-20 w-full rounded-xl bg-[#ECEAE2]" />
+        <div className="h-20 w-full rounded-xl bg-[#ECEAE2]" />
         <span className="sr-only">{message}</span>
       </div>
     );
@@ -31,8 +33,8 @@ export function StaffLoadingState({
       aria-busy="true"
       className="flex flex-col items-center justify-center p-8 text-center"
     >
-      <Loader2 size={28} className="animate-spin text-[#163A2B] mb-2" aria-hidden="true" />
-      <span className="text-xs font-medium text-[#64748B]">{message}</span>
+      <Loader2 size={28} className="mb-2 animate-spin text-[#163A2B]" aria-hidden="true" />
+      <span className="text-xs font-medium text-[#6C746D]">{message}</span>
     </div>
   );
 }

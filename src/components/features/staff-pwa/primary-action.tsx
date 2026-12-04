@@ -31,23 +31,23 @@ export function StaffPrimaryAction({
   switch (variant) {
     case "primary":
       variantClasses =
-        "bg-[#163A2B] text-white hover:bg-[#10261D] active:bg-[#0D1E16] shadow-xs";
+        "border border-[#163A2B] bg-[#163A2B] text-[#FFFDF8] hover:bg-[#0E2B20] active:bg-[#091D15]";
       break;
     case "secondary":
       variantClasses =
-        "bg-[#F7F3EB] text-[#1E293B] border border-[#EAE4DC] hover:bg-[#EDE8DE] active:bg-[#E2DCCE]";
+        "border border-[#CBD2C7] bg-[#FFFDF8] text-[#163A2B] hover:bg-[#F7F3EB] active:bg-[#EDE8DE]";
       break;
     case "outline":
       variantClasses =
-        "bg-transparent text-[#163A2B] border-2 border-[#163A2B] hover:bg-[#163A2B]/5 active:bg-[#163A2B]/10";
+        "border border-[#163A2B] bg-transparent text-[#163A2B] hover:bg-[#163A2B]/5 active:bg-[#163A2B]/10";
       break;
     case "destructive":
       variantClasses =
-        "bg-[#9B1C20] text-white hover:bg-[#7D1619] active:bg-[#631114] shadow-xs";
+        "border border-[#D9B5AE] bg-[#FFF8F5] text-[#A44B3F] hover:bg-[#F3DFD8]/60";
       break;
     case "ghost":
       variantClasses =
-        "bg-transparent text-[#1E293B] hover:bg-black/5 active:bg-black/10";
+        "bg-transparent text-[#163A2B] hover:bg-[#163A2B]/6 active:bg-[#163A2B]/10";
       break;
   }
 
@@ -60,7 +60,7 @@ export function StaffPrimaryAction({
         disabled={isActuallyDisabled}
         aria-disabled={isActuallyDisabled ? "true" : undefined}
         className={cn(
-          "relative flex min-h-[48px] items-center justify-center rounded-xl px-5 py-3 text-base font-semibold transition duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#163A2B] focus-visible:ring-offset-2 select-none",
+          "relative flex min-h-[50px] items-center justify-center rounded-[15px] px-[18px] py-3 text-[14px] font-bold transition duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A96B] focus-visible:ring-offset-2 select-none",
           fullWidth && "w-full",
           isActuallyDisabled
             ? "cursor-not-allowed opacity-50 shadow-none pointer-events-none"

@@ -5,7 +5,6 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ChevronLeft, ChevronRight, Clock3, Home, MapPin, Stethoscope } from "lucide-react";
 import { formatWeekRange } from "@/lib/staff-portal/week";
-import { StaffShiftSwapBar } from "@/components/features/staff-portal/shift-swap-panel";
 import {
   StaffSnapshotRecorder,
   useStaffSafeMemory,
@@ -81,16 +80,17 @@ export function TherapistScheduleList({ nav, days }: TherapistScheduleListProps)
           ],
         }}
       />
-      <div className="px-4 pb-2 pt-4">
-        <div className="mx-auto max-w-[480px]">
-          <div className="flex items-center justify-between gap-3">
-            <StaffScreenHeader title="My Schedule" subtitle={rangeLabel} />
+      <div className="px-[18px] pb-2 pt-4">
+        <div className="mx-auto max-w-[460px]">
+          <div className="sp-eyebrow mb-1">My week</div>
+          <div className="flex items-start justify-between gap-3">
+            <StaffScreenHeader title="Schedule" subtitle={rangeLabel} />
 
-            <div className="flex gap-2">
+            <div className="flex shrink-0 gap-1.5 pt-1">
               <Link
                 href={previousHref}
                 aria-label="Previous week"
-                className="grid size-12 place-items-center rounded-full bg-[#fcfaf5] text-[#163a2b] shadow-[3px_3px_8px_#e7e1d6,-3px_-3px_8px_#fffdf7] active:scale-95"
+                className="grid size-11 place-items-center rounded-full border border-[#DEDFD5] bg-[#FFFDF8] text-[#163A2B] transition active:scale-95"
               >
                 <ChevronLeft size={18} />
               </Link>
@@ -98,17 +98,18 @@ export function TherapistScheduleList({ nav, days }: TherapistScheduleListProps)
               <Link
                 href={nextHref}
                 aria-label="Next week"
-                className="grid size-12 place-items-center rounded-full bg-[#fcfaf5] text-[#163a2b] shadow-[3px_3px_8px_#e7e1d6,-3px_-3px_8px_#fffdf7] active:scale-95"
+                className="grid size-11 place-items-center rounded-full border border-[#DEDFD5] bg-[#FFFDF8] text-[#163A2B] transition active:scale-95"
               >
                 <ChevronRight size={18} />
               </Link>
             </div>
           </div>
 
-          <StaffShiftSwapBar selectedDate={selectedDay?.date ?? initialDate} />
-          <div className="grid grid-cols-7 gap-1 rounded-[18px] bg-[#f0eadd] p-1 shadow-[inset_3px_3px_8px_#e7e1d6,inset_-3px_-3px_8px_#fffdf7]">
+          <div className="mt-3 grid grid-cols-7 gap-1">
             {days.map((day) => {
               const selected = day.date === selectedDay?.date;
+              const hasWork = day.appointmentCount > 0;
+              const onDuty = !day.isDayOff && Boolean(day.workHoursLabel);
 
               return (
                 <button
@@ -120,23 +121,39 @@ export function TherapistScheduleList({ nav, days }: TherapistScheduleListProps)
                   }}
                   className={
                     selected
-                      ? "flex min-h-[56px] flex-col items-center justify-center rounded-[14px] bg-[#163a2b] text-white shadow-[0_4px_10px_rgba(22,58,43,0.2)]"
-                      : "flex min-h-[56px] flex-col items-center justify-center rounded-[14px] text-[#35485B] active:bg-white"
+                      ? "flex h-16 flex-col items-center justify-center rounded-[15px] bg-[#163A2B] text-[#F7F3EB] transition"
+                      : "flex h-16 flex-col items-center justify-center rounded-[15px] text-[#6C746D] transition hover:bg-[#EDF0E7]/70"
                   }
                 >
                   <span
                     className={
                       selected
-                        ? "text-[10px] font-semibold text-white/80"
+                        ? "text-[9px] font-semibold uppercase text-[#F7F3EB]/80"
                         : day.isToday
-                          ? "text-[10px] font-bold text-[#0D6548]"
-                          : "text-[10px] font-medium text-[#7B8795]"
+                          ? "text-[9px] font-bold uppercase text-[#163A2B]"
+                          : "text-[9px] font-semibold uppercase text-[#6C746D]"
                     }
                   >
-                    {day.dayNameShort}
+                    {day.isToday ? "Today" : day.dayNameShort}
                   </span>
 
-                  <span className="mt-1 text-[17px] font-bold">{day.dayOfMonth}</span>
+                  <span className="mt-1.5 text-[14px] font-bold">{day.dayOfMonth}</span>
+                  <span className="mt-1 flex items-center gap-0.5">
+                    {hasWork ? (
+                      <span
+                        className={`h-[3px] w-[3px] rounded-full ${
+                          selected ? "bg-[#EEE3CA]" : "bg-[#C8A96B]"
+                        }`}
+                      />
+                    ) : null}
+                    {onDuty && !hasWork ? (
+                      <span
+                        className={`h-[3px] w-[3px] rounded-full ${
+                          selected ? "bg-[#DFE8DF]" : "bg-[#8FA696]"
+                        }`}
+                      />
+                    ) : null}
+                  </span>
                 </button>
               );
             })}
@@ -144,143 +161,159 @@ export function TherapistScheduleList({ nav, days }: TherapistScheduleListProps)
         </div>
       </div>
 
-      <div className="mx-auto max-w-[480px] px-4 pb-5 pt-3">
+      <div className="mx-auto max-w-[460px] px-[18px] pb-8 pt-3">
         {selectedDay ? (
           <>
-            <div className="mb-3 flex items-end justify-between gap-3">
-              <div>
-                <div className="text-[16px] font-bold text-[#1D3043]">{selectedDateLabel}</div>
-                <div className="mt-0.5 text-[11px] text-[#7B8795]">
-                  {selectedDay.appointmentCount} service
+            <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
+              <div className="min-w-0">
+                <div
+                  className="text-[18px] font-medium leading-snug text-[#0E2B20]"
+                  style={{ fontFamily: "var(--font-playfair), 'Playfair Display', Georgia, serif" }}
+                >
+                  {selectedDateLabel}
+                </div>
+                <div className="mt-0.5 text-[11px] text-[#6C746D]">
+                  {selectedDay.appointmentCount} assigned service
                   {selectedDay.appointmentCount === 1 ? "" : "s"}
                 </div>
               </div>
 
-              {selectedDay.isDayOff ? (
-                <span className="rounded-full bg-[#FBF0D8] px-3 py-1 text-[10px] font-bold text-[#8A622B]">
-                  Day Off
-                </span>
-              ) : selectedDay.workHoursLabel ? (
-                <span className="rounded-full bg-[#E4F5E8] px-3 py-1 text-[10px] font-bold text-[#156B49]">
-                  On Duty
-                </span>
-              ) : null}
+              <div className="flex flex-wrap items-center gap-1.5">
+                {selectedDay.hasOverride ? (
+                  <span className="rounded-full bg-[#EEE3CA] px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.04em] text-[#785925]">
+                    Approved change
+                  </span>
+                ) : null}
+                {selectedDay.isDayOff ? (
+                  <span className="rounded-full bg-[#EEE3CA] px-3 py-1 text-[10px] font-bold uppercase tracking-[0.04em] text-[#785925]">
+                    Day Off
+                  </span>
+                ) : selectedDay.workHoursLabel ? (
+                  <span className="rounded-full bg-[#DFE8DF] px-3 py-1 text-[10px] font-bold uppercase tracking-[0.04em] text-[#163A2B]">
+                    On Duty
+                  </span>
+                ) : (
+                  <span className="rounded-full bg-[#EDF0E7] px-3 py-1 text-[10px] font-bold uppercase tracking-[0.04em] text-[#6B766E]">
+                    Unscheduled
+                  </span>
+                )}
+              </div>
             </div>
 
             {selectedDay.isDayOff ? (
               <StaffCard className="px-5 py-6 text-center">
-                <div className="text-[15px] font-bold text-[#26394B]">Day off</div>
-                <div className="mt-1 text-[12px] text-[#7B8795]">
-                  No scheduled shift for this day.
+                <div
+                  className="text-[20px] font-medium text-[#163A2B]"
+                  style={{ fontFamily: "var(--font-playfair), 'Playfair Display', Georgia, serif" }}
+                >
+                  Day off
+                </div>
+                <div className="mt-1 text-[12px] text-[#6C746D]">
+                  No scheduled duty for this day.
                 </div>
               </StaffCard>
             ) : (
-              <div className="relative">
-                <div className="absolute bottom-5 left-[95px] top-5 w-px bg-[#D9DDCF]" />
-
-                <div className="space-y-2">
-                  {selectedDay.workHoursLabel ? (
-                    <div className="relative grid grid-cols-[82px_1fr] gap-4">
-                      <div className="pt-4 text-right text-[11px] font-bold text-[#42556A]">
-                        Shift
-                      </div>
-
-                      <div className="relative rounded-[17px] bg-[#EDF7F0] px-4 py-3">
-                        <span className="absolute -left-[23px] top-[18px] size-3 rounded-full border-[3px] border-[#F7F3EB] bg-[#22B36B]" />
-
-                        <div className="flex items-center gap-2.5">
-                          <div className="grid size-9 place-items-center rounded-full bg-white text-[#0D6548]">
-                            <Clock3 size={17} />
+              <div className="space-y-2.5">
+                {selectedDay.workHoursLabel ? (
+                  <div className="flex items-stretch gap-2.5">
+                    <div className="w-[68px] shrink-0 pt-4 text-right text-[10.5px] font-bold uppercase tracking-[0.06em] text-[#6C746D]">
+                      Duty
+                    </div>
+                    <div className="relative flex w-4 shrink-0 justify-center">
+                      <span className="absolute inset-y-0 w-px bg-[#CCD4C9]" aria-hidden="true" />
+                      <span
+                        className="relative z-10 mt-[18px] size-2.5 rounded-full border-2 border-[#F7F3EB] bg-[#163A2B]"
+                        aria-hidden="true"
+                      />
+                    </div>
+                    <div className="min-w-0 flex-1 rounded-[17px] bg-[#EDF0E7] px-4 py-3">
+                      <div className="flex items-center gap-2.5">
+                        <div className="grid size-9 shrink-0 place-items-center rounded-full bg-[#FFFDF8] text-[#163A2B]">
+                          <Clock3 size={17} aria-hidden="true" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-[13px] font-bold text-[#163A2B]">
+                            {selectedDay.hasOverride ? "Updated Shift" : "Scheduled Duty"}
                           </div>
-
-                          <div>
-                            <div className="text-[13px] font-bold text-[#183729]">
-                              Regular Shift
-                            </div>
-                            <div className="mt-0.5 text-[11px] text-[#587063]">
-                              {selectedDay.workHoursLabel}
-                            </div>
+                          <div className="mt-0.5 font-mono text-[11px] text-[#6C746D]">
+                            {selectedDay.workHoursLabel}
                           </div>
                         </div>
                       </div>
                     </div>
-                  ) : null}
+                  </div>
+                ) : null}
 
-                  {selectedDay.appointments.map((appointment) => {
-                    const homeService = appointment.bookingType === "home_service";
+                {selectedDay.appointments.map((appointment) => {
+                  const homeService = appointment.bookingType === "home_service";
+                  const stateLabel = appointmentStatusLabel(appointment.status);
 
-                    const stateLabel = appointmentStatusLabel(appointment.status);
-
-                    return (
-                      <div
-                        key={appointment.id}
-                        className="relative grid grid-cols-[82px_1fr] gap-4"
-                      >
-                        <div className="pt-4 text-right text-[11px] font-bold text-[#42556A]">
-                          {appointment.timeLabel}
-                        </div>
-
-                        <div
+                  return (
+                    <div key={appointment.id} className="flex items-stretch gap-2.5">
+                      <div className="w-[68px] shrink-0 pt-4 text-right font-mono text-[11px] font-bold text-[#163A2B]">
+                        {appointment.timeLabel}
+                      </div>
+                      <div className="relative flex w-4 shrink-0 justify-center">
+                        <span className="absolute inset-y-0 w-px bg-[#CCD4C9]" aria-hidden="true" />
+                        <span
                           className={
                             homeService
-                              ? "relative rounded-[17px] border border-[#F0DFC1] bg-[#FFF8EA] px-4 py-3 shadow-[3px_3px_10px_#e7e1d6,-3px_-3px_10px_#fffdf7]"
-                              : "relative rounded-[17px] border border-white/80 bg-[#fcfaf5] px-4 py-3 shadow-[3px_3px_10px_#e7e1d6,-3px_-3px_10px_#fffdf7]"
+                              ? "relative z-10 mt-[18px] size-2.5 rounded-full border-2 border-[#C8A96B] bg-[#F7F3EB]"
+                              : "relative z-10 mt-[18px] size-2.5 rounded-full border-2 border-[#163A2B] bg-[#163A2B]"
                           }
-                        >
-                          <span
+                          aria-hidden="true"
+                        />
+                      </div>
+                      <div
+                        className={
+                          homeService
+                            ? "min-w-0 flex-1 rounded-[17px] border border-[#C8A96B]/45 bg-[#FFFDF8] px-4 py-3"
+                            : "min-w-0 flex-1 rounded-[17px] border border-[#DEDFD5] bg-[#FFFDF8] px-4 py-3"
+                        }
+                      >
+                        <div className="flex items-start gap-3">
+                          <div
                             className={
                               homeService
-                                ? "absolute -left-[23px] top-[18px] size-3 rounded-full border-[3px] border-[#F7F3EB] bg-[#B07A22]"
-                                : "absolute -left-[23px] top-[18px] size-3 rounded-full border-[3px] border-[#F7F3EB] bg-[#0D6548]"
+                                ? "grid size-9 shrink-0 place-items-center rounded-full bg-[#EEE3CA] text-[#80622F]"
+                                : "grid size-9 shrink-0 place-items-center rounded-full bg-[#E9EDE4] text-[#163A2B]"
                             }
-                          />
+                          >
+                            {homeService ? <Home size={17} /> : <Stethoscope size={17} />}
+                          </div>
 
-                          <div className="flex items-start gap-3">
-                            <div
-                              className={
-                                homeService
-                                  ? "grid size-9 shrink-0 place-items-center rounded-full bg-[#F7E7C8] text-[#94621D]"
-                                  : "grid size-9 shrink-0 place-items-center rounded-full bg-[#EDF5F0] text-[#0D6548]"
-                              }
-                            >
-                              {homeService ? <Home size={17} /> : <Stethoscope size={17} />}
-                            </div>
-
-                            <div className="min-w-0 flex-1">
-                              <div className="flex items-start justify-between gap-2">
-                                <div className="text-[13px] font-bold text-[#1B3043]">
-                                  {appointment.serviceName}
-                                </div>
-
-                                {stateLabel ? (
-                                  <StaffStatusChip>{stateLabel}</StaffStatusChip>
-                                ) : null}
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0 truncate text-[13px] font-bold text-[#1B2821]">
+                                {appointment.serviceName}
                               </div>
 
-                              {homeService ? (
-                                <div className="mt-1 flex items-center gap-1.5 text-[11px] text-[#80673D]">
-                                  <Home size={12} />
-                                  Home Service
-                                </div>
-                              ) : appointment.roomName ? (
-                                <div className="mt-1 flex items-center gap-1.5 text-[11px] text-[#708092]">
-                                  <MapPin size={12} />
-                                  {appointment.roomName}
-                                </div>
-                              ) : null}
+                              {stateLabel ? <StaffStatusChip>{stateLabel}</StaffStatusChip> : null}
                             </div>
+
+                            {homeService ? (
+                              <div className="mt-1 flex items-center gap-1.5 text-[11px] text-[#80622F]">
+                                <Home size={12} />
+                                Home Service
+                              </div>
+                            ) : appointment.roomName ? (
+                              <div className="mt-1 flex items-center gap-1.5 text-[11px] text-[#6C746D]">
+                                <MapPin size={12} />
+                                {appointment.roomName}
+                              </div>
+                            ) : null}
                           </div>
                         </div>
                       </div>
-                    );
-                  })}
-
-                  {selectedDay.appointments.length === 0 && !selectedDay.workHoursLabel ? (
-                    <div className="rounded-[20px] border border-[#EAE5DD] bg-white px-4 py-5 text-center text-[12px] text-[#7B8795]">
-                      Nothing scheduled for this day.
                     </div>
-                  ) : null}
-                </div>
+                  );
+                })}
+
+                {selectedDay.appointments.length === 0 && !selectedDay.workHoursLabel ? (
+                  <div className="rounded-[20px] border border-[#DEDFD5] bg-[#FFFDF8] px-4 py-6 text-center text-[12px] text-[#6C746D]">
+                    Nothing scheduled for this day.
+                  </div>
+                ) : null}
               </div>
             )}
           </>

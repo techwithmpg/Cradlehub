@@ -1,6 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
+import "./staff-redesign.css";
 import { StaffTopBar } from "./top-bar";
 import { StaffBottomNav } from "./bottom-nav";
 import { StaffConnectivityBanner } from "./connectivity-banner";
@@ -93,56 +94,52 @@ export function StaffAppShell({
                 : "Staff";
 
   return (
-    <div
-      className={`${hideNav ? "min-h-full" : "min-h-dvh"} w-full bg-[#F7F3EB] text-[#1E293B] antialiased`}
-      style={{
-        // Define scoped CSS variables for child components
-        ["--pwa-bg" as string]: "#F7F3EB",
-        ["--pwa-forest" as string]: "#163A2B",
-        ["--pwa-gold" as string]: "#C8A96B",
-        ["--pwa-text" as string]: "#1E293B",
-      }}
-    >
-      {/* Top Bar */}
-      {!hideTopBar ? (
-        <StaffTopBar
-          isToday={isToday}
-          title={pageTitle}
-          backHref={backHref}
-          onBack={onBack}
-          userName={displayName}
-          userAvatarUrl={staff?.avatar_url}
-          roleChipLabel={roleLabel}
-          branchName={staff?.branch_name}
-          businessDateLabel={businessDateLabel}
-          unreadNoticeCount={unreadNoticeCount}
-        />
-      ) : null}
-
-      {/* Connectivity Banner */}
-      <StaffConnectivityBanner />
-
-      {/* Optional Install Promotion on Today surface */}
-      {isToday ? <StaffInstallPrompt /> : null}
-
-      {/* Main Content Region */}
-      <main
-        id="main-content"
-        tabIndex={-1}
-        className="mx-auto w-full max-w-md px-4 py-3 focus:outline-none"
+    <div className="staff-pwa-scope staff-pwa-frame antialiased">
+      <div
+        className={`${hideNav ? "min-h-full" : "min-h-dvh"} staff-app`}
         style={{
-          paddingBottom: hideNav
-            ? "calc(1.5rem + env(safe-area-inset-bottom, 0px))"
-            : "calc(5.5rem + env(safe-area-inset-bottom, 0px))",
+          ["--pwa-bg" as string]: "#F7F3EB",
+          ["--pwa-forest" as string]: "#163A2B",
+          ["--pwa-gold" as string]: "#C8A96B",
+          ["--pwa-text" as string]: "#1B2821",
         }}
       >
-        {children}
-      </main>
+        {!hideTopBar ? (
+          <StaffTopBar
+            isToday={isToday}
+            title={pageTitle}
+            backHref={backHref}
+            onBack={onBack}
+            userName={displayName}
+            userAvatarUrl={staff?.avatar_url}
+            roleChipLabel={roleLabel}
+            branchName={staff?.branch_name}
+            businessDateLabel={businessDateLabel}
+            unreadNoticeCount={unreadNoticeCount}
+          />
+        ) : null}
 
-      {/* Bottom Navigation */}
-      {!hideNav ? (
-        <StaffBottomNav items={navItems} activeKey={activeNavKey} onScanClick={onScanClick} />
-      ) : null}
+        <StaffConnectivityBanner />
+
+        {isToday ? <StaffInstallPrompt /> : null}
+
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="sp-page focus:outline-none"
+          style={{
+            paddingBottom: hideNav
+              ? "calc(1.75rem + env(safe-area-inset-bottom, 0px))"
+              : "calc(6.5rem + env(safe-area-inset-bottom, 0px))",
+          }}
+        >
+          {children}
+        </main>
+
+        {!hideNav ? (
+          <StaffBottomNav items={navItems} activeKey={activeNavKey} onScanClick={onScanClick} />
+        ) : null}
+      </div>
     </div>
   );
 }

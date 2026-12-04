@@ -12,7 +12,7 @@ export default async function StaffScanProcessPage({
   const { publicCode } = await params;
   const qrType = await classifyPublicQr(publicCode);
   return (
-    <main className="min-h-svh bg-[#f3f0ea] sm:grid sm:place-items-center sm:p-6">
+    <main className="staff-pwa-scope min-h-svh bg-[#F7F3EB] text-[#163A2B] sm:grid sm:place-items-center sm:p-6">
       <PublicScanProcessor
         mode="scan"
         publicCode={publicCode}
