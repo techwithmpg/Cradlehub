@@ -22,7 +22,6 @@ function statusLabel(item: UtilityRoomTurnoverItem) {
 
 export function UtilityMobileHome({ runtime }: { runtime: UtilityWorkspaceRuntime }) {
   const name = runtime.staff.nickname?.trim() || runtime.staff.full_name?.trim() || "Utility staff";
-  const firstName = name.split(" ")[0] ?? name;
   const waiting = runtime.turnoverItems.filter((item) => item.status === "open").length;
   const inProgress = runtime.turnoverItems.length - waiting;
   const recentReady = runtime.recentCompletedItems.length;
@@ -71,14 +70,15 @@ export function UtilityMobileHome({ runtime }: { runtime: UtilityWorkspaceRuntim
             imageUrl={runtime.staff.avatar_url}
             size="sm"
             className="size-9 border border-[#DEDFD5]"
+            fallbackClassName="bg-[#163A2B] text-xs text-[#EEE3CA]"
           />
         </div>
       </header>
 
       <section className="mb-5">
         <p className="sp-kicker">{dateLabel}</p>
-        <h1 className="font-display mt-1.5 text-[32px] font-normal leading-[1.08] tracking-[-0.02em] text-[#163A2B]">
-          Good day, {firstName}.
+        <h1 className="font-display mt-1.5 break-words text-[clamp(24px,6.5vw,31px)] font-normal leading-[1.12] tracking-[-0.02em] text-[#163A2B]">
+          Good day, {name}.
         </h1>
         <p className="mt-1.5 text-[13px] text-[#6B766E]">Room turnover at your branch</p>
       </section>

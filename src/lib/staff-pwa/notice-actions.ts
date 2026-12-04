@@ -1,7 +1,57 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { respondToAttendanceIssueAction } from "@/lib/notifications/queries";
-import { loadStaffNotices } from "./notices-runtime";
+import { getStaffNotices, loadStaffNotices, type StaffNotice } from "./notices-runtime";
+
+export async function getStaffNoticesAction(): Promise<{
+  items: StaffNotice[];
+  error: string | null;
+  unreadCount: number;
+}> {
+  const result = await getStaffNotices();
+  return {
+    items: result.items,
+    error: result.error,
+    unreadCount: result.items.filter((item) => item.status === "unread").length,
+  };
+}
+
+export async function markAllStaffNoticesReadAction(): Promise<{
+  ok: boolean;
+  updatedCount?: number;
+  error?: string;
+}> {
+  try {
+    const { db, staff, current } = await loadStaffNotices();
+    const unread = current.filter(
+      (row) =>
+        row.status === "unread" &&
+        row.branch_id &&
+        (row.recipient_staff_id === staff.id || !row.recipient_staff_id)
+    );
+    if (unread.length === 0) {
+      return { ok: true, updatedCount: 0 };
+    }
+    const nowIso = new Date().toISOString();
+    const ids = unread.map((row) => row.id);
+    const workspaces = [...new Set(unread.map((row) => row.target_workspace))];
+    const { error } = await db
+      .from("workspace_notifications")
+      .update({ status: "read", read_at: nowIso })
+      .in("id", ids)
+      .eq("branch_id", staff.branch_id)
+      .eq("status", "unread")
+      .in("target_workspace", workspaces)
+      .is("resolved_at", null);
+
+    if (error) return { ok: false, error: "Could not mark notifications as read." };
+    revalidatePath("/staff/notices");
+    revalidatePath("/staff/utility/notices");
+    return { ok: true, updatedCount: ids.length };
+  } catch {
+    return { ok: false, error: "Notification update unavailable." };
+  }
+}
 
 export async function markStaffNoticeRead(id: string): Promise<{ ok: boolean; error?: string }> {
   try {

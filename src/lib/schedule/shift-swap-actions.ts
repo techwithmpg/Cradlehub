@@ -32,6 +32,326 @@ export type PendingShiftSwapItem = {
   createdAt: string;
 };
 
+export type ShiftRequestHistoryItem = {
+  notificationId: string;
+  type: "shift_swap_request" | "shift_swap_accepted" | "shift_swap_declined";
+  title: string;
+  body: string | null;
+  status: string;
+  targetDate: string | null;
+  createdAt: string;
+  resolvedAt: string | null;
+};
+
+export type ShiftRequestsPortalDay = {
+  date: string;
+  isWorking: boolean;
+  isDayOff: boolean;
+  summary: string;
+  hasOverride: boolean;
+  hasPendingOutgoing: boolean;
+};
+
+export type ShiftRequestsPortalData =
+  | {
+      ok: true;
+      myStaffId: string;
+      myName: string;
+      branchId: string;
+      todayYmd: string;
+      days: ShiftRequestsPortalDay[];
+      colleagues: Array<{
+        id: string;
+        fullName: string;
+        staffType: string | null;
+        scheduleByDate: Record<string, { isWorking: boolean; summary: string }>;
+      }>;
+      incomingSwaps: PendingShiftSwapItem[];
+      outgoingSwaps: PendingShiftSwapItem[];
+      history: ShiftRequestHistoryItem[];
+    }
+  | { ok: false; error: string };
+
+export async function getStaffShiftRequestsPortalAction(): Promise<ShiftRequestsPortalData> {
+  const me = await getAuthenticatedStaff();
+  if (!me || !me.branch_id) {
+    return { ok: false, error: "Please sign in to your staff account." };
+  }
+
+  const todayYmd = new Intl.DateTimeFormat("en-CA", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    timeZone: "Asia/Manila",
+  }).format(new Date());
+
+  // Build 35-day horizon starting from Manila business today
+  const baseDate = new Date(`${todayYmd}T12:00:00+08:00`);
+  const horizonDates: string[] = [];
+  for (let offset = 0; offset < 35; offset += 1) {
+    const d = new Date(baseDate.getTime() + offset * 86400000);
+    horizonDates.push(
+      new Intl.DateTimeFormat("en-CA", {
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        timeZone: "Asia/Manila",
+      }).format(d)
+    );
+  }
+  const endDate = horizonDates[horizonDates.length - 1] ?? todayYmd;
+
+  const admin = createAdminClient();
+  const [peersResult, schedulesResult, overridesResult, notificationsResult] = await Promise.all([
+    admin
+      .from("staff")
+      .select("id, full_name, nickname, staff_type, system_role, is_active")
+      .eq("branch_id", me.branch_id)
+      .eq("is_active", true)
+      .order("full_name", { ascending: true }),
+    admin
+      .from("staff_schedules")
+      .select("id, staff_id, day_of_week, start_time, end_time, shift_type, is_active, window_order, ends_next_day")
+      .eq("is_active", true),
+    admin
+      .from("schedule_overrides")
+      .select("id, staff_id, override_date, is_day_off, start_time, end_time, shift_type, ends_next_day, reason")
+      .gte("override_date", todayYmd)
+      .lte("override_date", endDate),
+    admin
+      .from("workspace_notifications")
+      .select("id, type, title, body, recipient_staff_id, actor_staff_id, created_at, resolved_at, metadata, status")
+      .eq("branch_id", me.branch_id)
+      .in("type", ["shift_swap_request", "shift_swap_accepted", "shift_swap_declined"])
+      .order("created_at", { ascending: false })
+      .limit(60),
+  ]);
+
+  const schedulesByStaffAndDow = new Map<string, Map<number, typeof schedulesResult.data>>();
+  for (const row of schedulesResult.data ?? []) {
+    let byDow = schedulesByStaffAndDow.get(row.staff_id);
+    if (!byDow) {
+      byDow = new Map();
+      schedulesByStaffAndDow.set(row.staff_id, byDow);
+    }
+    const existing = byDow.get(row.day_of_week) ?? [];
+    existing.push(row);
+    byDow.set(row.day_of_week, existing);
+  }
+
+  const overridesByStaffAndDate = new Map<
+    string,
+    NonNullable<typeof overridesResult.data>[number]
+  >();
+  for (const row of overridesResult.data ?? []) {
+    overridesByStaffAndDate.set(`${row.staff_id}:${row.override_date}`, row);
+  }
+
+  const incomingSwaps: PendingShiftSwapItem[] = [];
+  const outgoingSwaps: PendingShiftSwapItem[] = [];
+  const pendingOutgoingDates = new Set<string>();
+  const history: ShiftRequestHistoryItem[] = [];
+
+  for (const row of notificationsResult.data ?? []) {
+    const meta =
+      row.metadata && typeof row.metadata === "object" && !Array.isArray(row.metadata)
+        ? (row.metadata as Record<string, unknown>)
+        : {};
+    const requesterStaffId = String(meta.requesterStaffId ?? row.actor_staff_id ?? "");
+    const colleagueStaffId = String(meta.colleagueStaffId ?? row.recipient_staff_id ?? "");
+    const isMine =
+      row.recipient_staff_id === me.id ||
+      row.actor_staff_id === me.id ||
+      requesterStaffId === me.id ||
+      colleagueStaffId === me.id;
+    if (!isMine) continue;
+
+    if (row.type === "shift_swap_request" && (row.status === "unread" || row.status === "read")) {
+      const targetDate = String(meta.targetDate ?? "");
+      const item: PendingShiftSwapItem = {
+        notificationId: row.id,
+        direction: colleagueStaffId === me.id ? "incoming" : "outgoing",
+        targetDate,
+        requesterStaffId,
+        requesterName: String(meta.requesterName ?? "Colleague"),
+        colleagueStaffId,
+        colleagueName: String(meta.colleagueName ?? "Colleague"),
+        requesterShiftSummary: String(meta.requesterShiftSummary ?? "Shift"),
+        colleagueShiftSummary: String(meta.colleagueShiftSummary ?? "Day Off"),
+        note: typeof meta.note === "string" ? meta.note : null,
+        createdAt: row.created_at,
+      };
+      if (item.direction === "incoming") {
+        incomingSwaps.push(item);
+      } else {
+        outgoingSwaps.push(item);
+        if (targetDate) pendingOutgoingDates.add(targetDate);
+      }
+    } else {
+      history.push({
+        notificationId: row.id,
+        type: row.type as ShiftRequestHistoryItem["type"],
+        title: row.title,
+        body: row.body,
+        status: row.status,
+        targetDate: typeof meta.targetDate === "string" ? meta.targetDate : null,
+        createdAt: row.created_at,
+        resolvedAt: row.resolved_at,
+      });
+    }
+  }
+
+  const days: ShiftRequestsPortalDay[] = horizonDates.map((date) => {
+    const dow = dayOfWeekFromDateString(date);
+    const override = overridesByStaffAndDate.get(`${me.id}:${date}`) ?? null;
+    const rows = schedulesByStaffAndDow.get(me.id)?.get(dow) ?? [];
+    const resolved = resolveScheduleForStaffDay({
+      override,
+      individualRows: rows,
+      staff: { system_role: me.system_role, staff_type: me.staff_type },
+    });
+    const summary = summarizeResolvedSchedule(resolved);
+    return {
+      date,
+      isWorking: summary.isWorking,
+      isDayOff: !summary.isWorking,
+      summary: summary.summary,
+      hasOverride: Boolean(override),
+      hasPendingOutgoing: pendingOutgoingDates.has(date),
+    };
+  });
+
+  const colleagues = (peersResult.data ?? [])
+    .filter((peer) => {
+      if (peer.id === me.id) return false;
+      const r = (peer.system_role || "").toLowerCase();
+      if (r === "owner" || r === "super_admin" || r === "manager") return false;
+      if (me.staff_type && peer.staff_type) {
+        return me.staff_type === peer.staff_type;
+      }
+      return peer.system_role === me.system_role;
+    })
+    .map((peer) => {
+      const scheduleByDate: Record<string, { isWorking: boolean; summary: string }> = {};
+      for (const date of horizonDates) {
+        const dow = dayOfWeekFromDateString(date);
+        const override = overridesByStaffAndDate.get(`${peer.id}:${date}`) ?? null;
+        const rows = schedulesByStaffAndDow.get(peer.id)?.get(dow) ?? [];
+        const resolved = resolveScheduleForStaffDay({
+          override,
+          individualRows: rows,
+          staff: { system_role: peer.system_role, staff_type: peer.staff_type },
+        });
+        const summary = summarizeResolvedSchedule(resolved);
+        scheduleByDate[date] = {
+          isWorking: summary.isWorking,
+          summary: summary.summary,
+        };
+      }
+      return {
+        id: peer.id,
+        fullName: peer.full_name,
+        staffType: peer.staff_type,
+        scheduleByDate,
+      };
+    });
+
+  return {
+    ok: true,
+    myStaffId: me.id,
+    myName: me.full_name,
+    branchId: me.branch_id,
+    todayYmd,
+    days,
+    colleagues,
+    incomingSwaps,
+    outgoingSwaps,
+    history: history.slice(0, 20),
+  };
+}
+
+export async function submitGroupedShiftRequestsAction(input: {
+  dates: string[];
+  colleagueStaffId: string;
+  requestKind: "swap" | "coverage";
+  reason?: string;
+}): Promise<{
+  ok: boolean;
+  submittedCount: number;
+  failedCount: number;
+  results: Array<{ date: string; ok: boolean; message: string }>;
+}> {
+  const uniqueDates = [...new Set(input.dates.map((d) => d.trim()).filter(Boolean))].sort();
+  if (uniqueDates.length === 0) {
+    return {
+      ok: false,
+      submittedCount: 0,
+      failedCount: 0,
+      results: [],
+    };
+  }
+  const todayYmd = new Intl.DateTimeFormat("en-CA", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    timeZone: "Asia/Manila",
+  }).format(new Date());
+
+  const kindPrefix = input.requestKind === "coverage" ? "[Coverage request]" : "[Shift swap]";
+  const cleanReason = input.reason?.trim() ? `${kindPrefix} ${input.reason.trim()}` : kindPrefix;
+
+  const results: Array<{ date: string; ok: boolean; message: string }> = [];
+  for (const date of uniqueDates) {
+    if (date < todayYmd) {
+      results.push({ date, ok: false, message: "Cannot request shifts for past dates." });
+      continue;
+    }
+    const ctx = await getShiftSwapContextAction(date);
+    if (!ctx.ok) {
+      results.push({ date, ok: false, message: ctx.error });
+      continue;
+    }
+    if (!ctx.myShift.isWorking && input.requestKind === "coverage") {
+      results.push({
+        date,
+        ok: false,
+        message: "Rest day — you do not have a scheduled shift to cover on this date.",
+      });
+      continue;
+    }
+    const alreadyPending = ctx.pendingSwaps.some(
+      (swap) => swap.targetDate === date && swap.direction === "outgoing"
+    );
+    if (alreadyPending) {
+      results.push({
+        date,
+        ok: false,
+        message: "You already have a pending shift request for this date.",
+      });
+      continue;
+    }
+    const res = await requestPeerShiftSwapAction({
+      targetDate: date,
+      colleagueStaffId: input.colleagueStaffId,
+      note: cleanReason,
+    });
+    results.push({ date, ok: res.ok, message: res.message });
+  }
+
+  const submittedCount = results.filter((r) => r.ok).length;
+  const failedCount = results.length - submittedCount;
+  revalidatePath("/staff/shift-requests");
+  revalidatePath("/staff/schedule");
+  revalidatePath("/staff-portal/schedule");
+
+  return {
+    ok: submittedCount > 0 && failedCount === 0,
+    submittedCount,
+    failedCount,
+    results,
+  };
+}
+
 export type ShiftSwapContextResult =
   | {
       ok: true;

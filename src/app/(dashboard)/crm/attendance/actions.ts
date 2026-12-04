@@ -31,6 +31,7 @@ import {
 } from "@/lib/attendance/attendance-correction-service";
 import { buildScanUrl, renderQrSvg } from "@/lib/attendance/qr-code";
 import { getRequestOrigin } from "@/lib/http/request-origin";
+import { formatStaffDateLabel, formatStaffTimeManila } from "@/lib/staff-pwa/notice-formatting";
 import type {
   AttendanceQrPoint,
   AttendanceSettings,
@@ -1129,10 +1130,13 @@ export async function sendScheduledClockInRemindersAction(input?: {
     }
 
     let sentCount = 0;
+    const dateLabel = formatStaffDateLabel(workspace.businessDate) ?? workspace.businessDate;
     for (const staffRow of unScannedScheduledStaff) {
+      const startText = staffRow.scheduledStart ? formatStaffTimeManila(staffRow.scheduledStart) : null;
+      const endText = staffRow.scheduledEnd ? formatStaffTimeManila(staffRow.scheduledEnd) : null;
       const scheduleLabel =
-        staffRow.scheduledStart && staffRow.scheduledEnd
-          ? ` (${staffRow.scheduledStart}–${staffRow.scheduledEnd})`
+        startText && endText
+          ? ` (${startText} – ${endText})`
           : "";
       const ok = await createOrUpdateNotification({
         branchId: context.ctx.branchId,
@@ -1141,7 +1145,7 @@ export async function sendScheduledClockInRemindersAction(input?: {
         actorStaffId: context.ctx.actorStaffId,
         type: "attendance_clock_in_reminder",
         title: "Reminder: Scan QR to Clock In",
-        body: `You are scheduled at ${context.ctx.branchName} today${scheduleLabel}, and we haven't received your attendance scan yet. Tap here to open the QR scanner.`,
+        body: `You are scheduled at ${context.ctx.branchName} on ${dateLabel}${scheduleLabel}, and we haven't received your attendance scan yet. Tap here to open the QR scanner.`,
         entityType: "attendance_checkin",
         entityId: staffRow.staffId,
         actionHref: "/staff/scan",

@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { StaffWorkList } from "@/components/features/staff-pwa/staff-work-list";
+import { StaffNoticesBellLink } from "@/components/features/staff-portal/staff-notices-bell-link";
+import { staffNotificationWorkspace } from "@/lib/staff-pwa/notice-policy";
 import type { StaffWorkResult } from "@/lib/staff-pwa/work-model";
 import {
   Activity,
-  Bell,
   ChevronRight,
   ClipboardList,
   Clock3,
@@ -154,6 +155,7 @@ export function GeneralStaffMobileHome({
     };
   const displayName = getStaffDisplayName(staff);
   const firstName = displayName.split(" ")[0] ?? displayName;
+  const noticeWorkspace = staffNotificationWorkspace(staff) ?? "staff";
 
   return (
     <div className="staff-pwa-scope bg-[#F7F3EB] text-[#163A2B]">
@@ -176,13 +178,13 @@ export function GeneralStaffMobileHome({
           </div>
 
           <div className="flex items-center gap-2">
-            <Link
+            <StaffNoticesBellLink
+              staffId={staff.id}
+              branchId={staff.branch_id}
+              workspace={noticeWorkspace}
               href={routes.noticesHref}
-              aria-label="Notices"
               className="grid size-10 place-items-center rounded-full border border-[#DEDFD5] bg-[#FFFDF8] text-[#163A2B]"
-            >
-              <Bell size={18} />
-            </Link>
+            />
 
             <Link
               href={routes.moreHref}
@@ -194,6 +196,7 @@ export function GeneralStaffMobileHome({
                 imageUrl={staff.avatar_url}
                 size="sm"
                 className="size-9 border border-[#DEDFD5]"
+                fallbackClassName="bg-[#163A2B] text-xs text-[#EEE3CA]"
               />
             </Link>
           </div>
@@ -201,10 +204,10 @@ export function GeneralStaffMobileHome({
       </header>
 
       <main className="mx-auto flex w-full max-w-[460px] flex-col gap-3.5 px-[18px] pb-4 pt-4">
-        <section className="flex items-center justify-between gap-3 px-0.5 py-1">
-          <div className="min-w-0">
-            <h1 className="font-display truncate text-[28px] font-normal leading-[1.1] tracking-[-0.02em] text-[#163A2B]">
-              Good day, {firstName}.
+        <section className="flex items-start justify-between gap-3 px-0.5 py-1">
+          <div className="min-w-0 flex-1">
+            <h1 className="font-display break-words text-[28px] font-normal leading-[1.12] tracking-[-0.02em] text-[#163A2B]">
+              Good day, {displayName || firstName}.
             </h1>
 
             <p className="mt-1 truncate text-[12px] text-[#6B766E]">

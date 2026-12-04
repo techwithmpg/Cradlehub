@@ -141,7 +141,7 @@ describe("Stage WEB-1 CrmMobileHome & StaffNoticesBellLink workspace routing", (
     });
     expect(realtimeState.channels[0]?.filter).toBe("branch_id=eq.branch-1");
     expect(realtimeState.queryOps).toContain("eq:target_workspace=crm");
-    expect(screen.getByRole("link", { name: "Notifications (2 unread)" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Notifications (2 unread)" })).toBeTruthy();
 
     realtimeState.channels = [];
     realtimeState.queryOps = [];

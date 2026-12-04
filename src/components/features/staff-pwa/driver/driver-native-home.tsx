@@ -8,6 +8,7 @@ import {
   StaffScreen,
 } from "@/components/features/staff-pwa/native-foundation";
 import { StaffSnapshotRecorder } from "@/components/features/staff-pwa/safe-memory";
+import { StaffNoticesBellLink } from "@/components/features/staff-portal/staff-notices-bell-link";
 import { DriverTripRow } from "./driver-trip-row";
 import { DriverTripAlerts } from "./driver-trip-alerts";
 import {
@@ -70,7 +71,7 @@ export function DriverNativeHome({
             Driver workspace · {items[0]?.branchName ?? journeys[0]?.branchName ?? "Your branch"}
           </div>
           <h1
-            className="text-[32px] font-medium leading-[1.08] tracking-[-0.035em] text-[#0E2B20]"
+            className="break-words text-[clamp(24px,6.5vw,31px)] font-medium leading-[1.12] tracking-[-0.025em] text-[#0E2B20]"
             style={{ fontFamily: "var(--font-playfair), 'Playfair Display', Georgia, serif" }}
           >
             Hello, {name.split(" ")[0]}
@@ -79,12 +80,21 @@ export function DriverNativeHome({
             Shift: {attendanceData?.currentClockState.replaceAll("_", " ") ?? "status unavailable"}
           </p>
         </div>
-        <Link
-          href="/staff/driver/more"
-          className="mt-1 inline-flex min-h-[38px] shrink-0 items-center rounded-full border border-[#DEDFD5] bg-[#FFFDF8] px-3.5 text-xs font-bold text-[#163A2B] transition active:scale-95"
-        >
-          Account
-        </Link>
+        <div className="mt-1 flex shrink-0 items-center gap-1.5">
+          <StaffNoticesBellLink
+            staffId={staff.id}
+            branchId={staff.branch_id}
+            workspace="driver"
+            href="/staff/notices"
+            className="grid size-10 place-items-center rounded-full border border-[#DEDFD5] bg-[#FFFDF8] text-[#163A2B] transition active:scale-95"
+          />
+          <Link
+            href="/staff/driver/more"
+            className="inline-flex min-h-[38px] shrink-0 items-center rounded-full border border-[#DEDFD5] bg-[#FFFDF8] px-3.5 text-xs font-bold text-[#163A2B] transition active:scale-95"
+          >
+            Account
+          </Link>
+        </div>
       </header>
 
       <DriverConnectivity verifiedAt={verifiedAt} />

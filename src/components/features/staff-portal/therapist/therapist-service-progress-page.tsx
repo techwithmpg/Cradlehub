@@ -51,7 +51,7 @@ export function TherapistServiceProgressPage({
       <div className="sp-eyebrow mb-2">Service record</div>
       <StaffScreenHeader
         title="Service Progress"
-        subtitle="Every timestamp comes back from the operational server."
+        subtitle="Track your active and completed services."
       />
       <StaffSegmentedControl
         label="Service progress"

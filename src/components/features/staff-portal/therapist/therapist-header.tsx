@@ -54,6 +54,7 @@ export function TherapistHeader({ staff }: TherapistHeaderProps) {
         <div className="flex items-center gap-1.5">
           <StaffNoticesBellLink
             staffId={staff.id}
+            branchId={staff.branch_id}
             workspace="staff"
             href={notificationsHref}
             className="grid size-11 place-items-center rounded-full text-[#163A2B] transition hover:bg-[#163A2B]/6 active:scale-95"
@@ -68,7 +69,8 @@ export function TherapistHeader({ staff }: TherapistHeaderProps) {
               name={displayName}
               imageUrl={staff.avatar_url}
               size="sm"
-              className="size-[38px] border border-[#C8A96B]/45 bg-[#163A2B] text-[#F7F3EB]"
+              className="size-[38px] border border-[#C8A96B]/55 bg-[#163A2B] text-[#EEE3CA]"
+              fallbackClassName="bg-[#163A2B] text-xs text-[#EEE3CA]"
             />
           </Link>
         </div>

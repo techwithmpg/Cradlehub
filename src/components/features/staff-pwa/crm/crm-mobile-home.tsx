@@ -31,7 +31,6 @@ export function CrmMobileHome({
   attendance: StaffAttendanceData | null;
 }) {
   const name = getStaffDisplayName(staff);
-  const firstName = name.split(" ")[0] || name;
   const counts =
     runtime && !runtime.bookingError ? crmBookingCounts(runtime.bookings, runtime.date) : null;
   const noticeWorkspace = staffNotificationWorkspace(staff) ?? "staff";
@@ -82,14 +81,15 @@ export function CrmMobileHome({
             imageUrl={staff.avatar_url}
             size="sm"
             className="size-9 border border-[#DEDFD5]"
+            fallbackClassName="bg-[#163A2B] text-xs text-[#EEE3CA]"
           />
         </div>
       </header>
 
       <section className="mb-5">
         <p className="sp-kicker">{dateLabel}</p>
-        <h1 className="font-display mt-1.5 text-[32px] font-normal leading-[1.08] tracking-[-0.02em] text-[#163A2B]">
-          Good day, {firstName}.
+        <h1 className="font-display mt-1.5 break-words text-[clamp(24px,6.5vw,31px)] font-normal leading-[1.12] tracking-[-0.02em] text-[#163A2B]">
+          Good day, {name}.
         </h1>
         <p className="mt-1.5 text-[13px] text-[#6B766E]">Your branch at a glance</p>
       </section>

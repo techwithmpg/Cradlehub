@@ -1,11 +1,11 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Bell } from "lucide-react";
 import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
+import { StaffNotificationCenter } from "@/components/features/staff-pwa/staff-notification-center";
 
 type StaffNoticesBellLinkProps = {
   staffId: string;
@@ -35,6 +35,7 @@ export function StaffNoticesBellLink({
 }: StaffNoticesBellLinkProps) {
   const router = useRouter();
   const [unreadCount, setUnreadCount] = useState(0);
+  const [open, setOpen] = useState(false);
 
   useEffect(() => {
     if (!staffId) return;
@@ -131,20 +132,34 @@ export function StaffNoticesBellLink({
   }, [staffId, branchId, workspace, href, router]);
 
   return (
-    <Link
-      href={href}
-      aria-label={unreadCount > 0 ? `Notifications (${unreadCount} unread)` : "Notifications"}
-      className={`relative ${className ?? ""}`}
-    >
-      <Bell size={iconSize} strokeWidth={iconStrokeWidth} aria-hidden="true" />
-      {unreadCount > 0 ? (
-        <span
-          aria-hidden="true"
-          className={`absolute right-1.5 top-1.5 flex min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-bold leading-4 shadow-xs ${badgeClassName}`}
-        >
-          {unreadCount > 9 ? "9+" : unreadCount}
-        </span>
-      ) : null}
-    </Link>
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-label={unreadCount > 0 ? `Notifications (${unreadCount} unread)` : "Notifications"}
+        className={`relative ${className ?? ""}`}
+      >
+        <Bell size={iconSize} strokeWidth={iconStrokeWidth} aria-hidden="true" />
+        {unreadCount > 0 ? (
+          <span
+            aria-hidden="true"
+            className={`absolute right-1.5 top-1.5 flex min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-bold leading-4 shadow-xs ${badgeClassName}`}
+          >
+            {unreadCount > 9 ? "9+" : unreadCount}
+          </span>
+        ) : null}
+      </button>
+
+      <StaffNotificationCenter
+        open={open}
+        onClose={() => setOpen(false)}
+        fallbackHref={href}
+        unreadCount={unreadCount}
+        onUnreadCountChange={setUnreadCount}
+        workspace={workspace}
+      />
+    </>
   );
 }

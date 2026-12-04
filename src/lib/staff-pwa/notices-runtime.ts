@@ -8,7 +8,16 @@ import { getStaffPwaContext } from "./staff-context";
 import { noticeMatchesStaff, staffNotificationWorkspace, staffNoticeHref, safeAttendanceNoticeCopy } from "./notice-policy";
 
 export type StaffNotice = {
-  id: string; title: string; body: string | null; status: string; createdAt: string; href: string; responseRequired: boolean;
+  id: string;
+  title: string;
+  body: string | null;
+  status: string;
+  createdAt: string;
+  href: string;
+  responseRequired: boolean;
+  requiresAction?: boolean;
+  isExpiredHistorical?: boolean;
+  historicalDateLabel?: string | null;
 };
 
 export async function loadStaffNotices() {
@@ -122,11 +131,21 @@ export async function loadStaffNotices() {
     seen.add(key);
     return true;
   });
-  return { db, staff, current, items: current.map((notice): StaffNotice => ({
-    id: notice.id, ...safeAttendanceNoticeCopy(notice), status: notice.status, createdAt: notice.created_at,
-    href: staffNoticeHref(notice, workspace),
-    responseRequired: notice.type === "attendance_issue_question" && notice.requires_action && notice.recipient_staff_id === staff.id,
-  })) };
+  return { db, staff, current, items: current.map((notice): StaffNotice => {
+    const copy = safeAttendanceNoticeCopy(notice);
+    return {
+      id: notice.id,
+      title: copy.title,
+      body: copy.body,
+      status: notice.status,
+      createdAt: notice.created_at,
+      href: copy.isExpiredHistorical && notice.type === "attendance_clock_in_reminder" ? "/staff/attendance" : staffNoticeHref(notice, workspace),
+      responseRequired: !copy.isExpiredHistorical && notice.type === "attendance_issue_question" && notice.requires_action && notice.recipient_staff_id === staff.id,
+      requiresAction: Boolean(notice.requires_action) && !copy.isExpiredHistorical,
+      isExpiredHistorical: copy.isExpiredHistorical,
+      historicalDateLabel: copy.historicalDateLabel,
+    };
+  }) };
 }
 
 export async function getStaffNotices(): Promise<{ items: StaffNotice[]; error: string | null }> {

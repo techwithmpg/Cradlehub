@@ -136,10 +136,14 @@ function AttendanceStrip({
 
   const clockText =
     attendanceData.currentClockState === "clocked_in"
-      ? "Attendance confirmed"
+      ? "Clocked in"
       : attendanceData.currentClockState === "clocked_out"
-        ? "Checked out today"
-        : "Ready for your shift?";
+        ? "Clocked out"
+        : shift.kind === "day_off"
+          ? "Day off today"
+          : shift.kind === "none"
+            ? "No shift scheduled"
+            : "Not clocked in yet";
 
   const latestTime =
     attendanceData.currentClockState === "clocked_out"
@@ -151,26 +155,30 @@ function AttendanceStrip({
       ? `${formatTime(shift.startTime)}–${formatTime(shift.endTime)}`
       : shift.kind === "day_off"
         ? "Day off"
-        : "Check schedule";
+        : "Unscheduled";
+
+  const subText = clocked && latestTime !== "—"
+    ? `Branch QR · ${latestTime}`
+    : shift.kind === "day_off" || shift.kind === "none"
+      ? "Attendance records available"
+      : `${shiftLabel} · Scan at branch`;
 
   return (
-    <div className="mt-4 flex items-center gap-3 border-y border-[#DEDFD5] py-3.5">
+    <div className="mt-3 flex items-center gap-3 border-y border-[#DEDFD5] py-3">
       <div className="grid size-9 shrink-0 place-items-center rounded-full border border-[#CDD5CA] text-[#163A2B]">
         {clocked ? <Check size={16} /> : <QrCode size={16} />}
       </div>
       <div className="min-w-0 flex-1">
         <div className="text-xs font-bold text-[#1B2821]">{clockText}</div>
         <div className="mt-0.5 truncate text-[11px] text-[#6C746D]">
-          {clocked && latestTime !== "—"
-            ? `Branch · ${latestTime}`
-            : `${shiftLabel} · Scan at branch`}
+          {subText}
         </div>
       </div>
       <Link
-        href={clocked ? "/staff/attendance" : "/staff/scan"}
+        href={clocked || shift.kind !== "shift" ? "/staff/attendance" : "/staff/scan"}
         className="shrink-0 py-1.5 text-xs font-bold text-[#163A2B] underline-offset-4 hover:underline"
       >
-        {clocked ? "View" : "Scan"}
+        {clocked || shift.kind !== "shift" ? "View" : "Scan"}
       </Link>
     </div>
   );
@@ -301,24 +309,24 @@ function PrimaryServiceCard({ work }: { work: ProviderPrimaryWork }) {
 
   if (!work.booking) {
     return (
-      <section className="mt-5 rounded-[20px] border border-[#DEDFD5] bg-[#FFFDF8]/70 px-5 py-8 text-center">
-        <div className="mx-auto mb-3 grid size-12 place-items-center rounded-full bg-[#E9EDE4] text-[#163A2B]">
-          <Check size={22} />
+      <section className="mt-4 rounded-[20px] border border-[#DEDFD5] bg-[#FFFDF8]/85 px-5 py-5 text-center">
+        <div className="mx-auto mb-2.5 grid size-10 place-items-center rounded-full bg-[#DFE8DF] text-[#163A2B]">
+          <Check size={18} />
         </div>
         <h2
-          className="text-[22px] font-medium text-[#163A2B]"
+          className="text-[20px] font-medium text-[#163A2B]"
           style={{ fontFamily: "var(--font-playfair), 'Playfair Display', Georgia, serif" }}
         >
-          Your next service is clear
+          No services waiting
         </h2>
-        <p className="mx-auto mt-1.5 max-w-[260px] text-xs leading-relaxed text-[#6C746D]">
-          No assigned services need your attention right now. Your schedule remains available below.
+        <p className="mx-auto mt-1 max-w-[260px] text-xs leading-relaxed text-[#6C746D]">
+          Assigned treatments appear here automatically.
         </p>
         <Link
           href="/staff/schedule"
-          className="mt-4 inline-flex min-h-[42px] items-center justify-center rounded-[13px] border border-[#CBD2C7] bg-[#FFFDF8] px-5 text-xs font-bold text-[#163A2B] transition active:scale-95"
+          className="mt-3.5 inline-flex min-h-[40px] items-center justify-center rounded-full border border-[#CBD2C7] bg-[#FFFDF8] px-5 text-xs font-bold text-[#163A2B] transition active:scale-95"
         >
-          Open my week
+          View schedule
         </Link>
       </section>
     );
@@ -363,7 +371,6 @@ export function TherapistMobileHome({
     : null;
 
   const displayName = getStaffDisplayName(currentStaff);
-  const firstName = displayName.split(" ")[0] ?? displayName;
   const status = getTherapistShiftStatus(currentBookings, currentSchedule, currentOverride);
 
   return (
@@ -386,18 +393,20 @@ export function TherapistMobileHome({
 
       <main className="mx-auto flex w-full max-w-[460px] flex-col px-5 pb-6 pt-3">
         <section className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <div className="sp-eyebrow mb-1.5">{businessDateLabel ?? "Today's shift"}</div>
             <h1
-              className="truncate text-[32px] font-medium leading-[1.08] tracking-[-0.035em] text-[#0E2B20]"
+              className="break-words text-[clamp(24px,6.5vw,31px)] font-medium leading-[1.12] tracking-[-0.025em] text-[#0E2B20]"
               style={{ fontFamily: "var(--font-playfair), 'Playfair Display', Georgia, serif" }}
             >
-              {getGreeting()}, {firstName}.
+              {getGreeting()}, {displayName}.
             </h1>
             <p className="mt-1.5 text-[13px] text-[#6C746D]">
               {shift.kind === "shift"
-                ? `${formatTime(shift.startTime)}–${formatTime(shift.endTime)} · ${shift.label}`
-                : "Cradle Wellness Living"}
+                ? `Scheduled shift: ${formatTime(shift.startTime)}–${formatTime(shift.endTime)} · ${shift.label}`
+                : shift.kind === "day_off"
+                  ? "Rest day on schedule"
+                  : "No shift scheduled"}
             </p>
           </div>
 

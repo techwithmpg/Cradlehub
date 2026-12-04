@@ -59,8 +59,8 @@
 
 .staff-pwa-scope .sp-page-title {
   margin: 0;
-  font: 500 32px/1.08 var(--sp-font-serif);
-  letter-spacing: -0.035em;
+  font: 500 clamp(25px, 6.8vw, 31px)/1.12 var(--sp-font-serif);
+  letter-spacing: -0.03em;
   color: var(--forest-deep);
 }
 

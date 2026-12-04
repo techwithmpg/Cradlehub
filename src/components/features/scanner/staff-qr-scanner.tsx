@@ -48,15 +48,15 @@ function CornerReticle({
           : "rounded-br-2xl border-b-[3px] border-r-[3px]";
 
   const colorClass = error
-    ? "border-red-400 shadow-[0_0_16px_rgba(248,113,113,0.5)]"
+    ? "border-[#A44B3F]"
     : locked
-      ? "border-emerald-400 scale-95 shadow-[0_0_24px_rgba(52,211,153,0.85)]"
-      : "border-[#E8C781] shadow-[0_0_14px_rgba(232,199,129,0.45)]";
+      ? "border-emerald-400 scale-95"
+      : "border-[#C8A96B]";
 
   return (
     <span
       aria-hidden="true"
-      className={`pointer-events-none absolute h-9 w-9 transition-all duration-300 ${v} ${h} ${rounded} ${colorClass}`}
+      className={`pointer-events-none absolute h-8 w-8 transition-colors duration-200 ${v} ${h} ${rounded} ${colorClass}`}
     />
   );
 }
@@ -64,41 +64,40 @@ function CornerReticle({
 function IdleOverlay({ state }: { state: ScannerState }) {
   if (state === "permission_request") {
     return (
-      <div className="flex flex-col items-center gap-3.5">
-        <div className="relative flex h-20 w-20 items-center justify-center rounded-3xl border border-[#E8C781]/30 bg-white/10 backdrop-blur-md">
-          <span className="absolute inset-0 animate-ping rounded-3xl bg-[#E8C781]/15" />
-          <Camera size={36} className="text-[#E8C781]" aria-hidden="true" />
+      <div className="flex flex-col items-center gap-3">
+        <div className="flex h-16 w-16 items-center justify-center rounded-2xl border border-[#C8A96B]/40 bg-white/10">
+          <Camera size={30} className="text-[#EEE3CA]" aria-hidden="true" />
         </div>
-        <span className="px-4 text-center text-xs font-semibold tracking-wide text-white/90">
-          Opening camera lens…
+        <span className="px-4 text-center text-xs font-medium text-white/85">
+          Starting camera…
         </span>
       </div>
     );
   }
-  if (state === "permission_denied") {
+  if (state === "permission_denied" || state === "insecure_context") {
     return (
-      <span className="flex h-20 w-20 items-center justify-center rounded-3xl border border-red-400/30 bg-red-500/15 backdrop-blur-md">
-        <CameraOff size={38} className="text-red-300" aria-hidden="true" />
+      <span className="flex h-16 w-16 items-center justify-center rounded-2xl border border-amber-300/35 bg-amber-500/15">
+        <ShieldAlert size={32} className="text-[#EEE3CA]" aria-hidden="true" />
       </span>
     );
   }
   if (state === "camera_unavailable") {
     return (
-      <span className="flex h-20 w-20 items-center justify-center rounded-3xl border border-amber-400/30 bg-amber-500/15 backdrop-blur-md">
-        <CameraOff size={38} className="text-amber-300" aria-hidden="true" />
+      <span className="flex h-16 w-16 items-center justify-center rounded-2xl border border-amber-300/35 bg-amber-500/15">
+        <CameraOff size={32} className="text-[#EEE3CA]" aria-hidden="true" />
       </span>
     );
   }
   if (state === "invalid" || state === "rejected") {
     return (
-      <span className="flex h-20 w-20 items-center justify-center rounded-3xl border border-red-400/40 bg-red-500/20 backdrop-blur-md">
-        <XCircle size={44} className="text-red-300" aria-hidden="true" />
+      <span className="flex h-16 w-16 items-center justify-center rounded-2xl border border-red-400/40 bg-red-500/20">
+        <XCircle size={34} className="text-red-300" aria-hidden="true" />
       </span>
     );
   }
   return (
-    <span className="flex h-20 w-20 items-center justify-center rounded-3xl border border-[#E8C781]/30 bg-white/10 backdrop-blur-md">
-      <QrCode size={38} className="text-[#E8C781]" aria-hidden="true" />
+    <span className="flex h-16 w-16 items-center justify-center rounded-2xl border border-[#C8A96B]/40 bg-white/10">
+      <QrCode size={32} className="text-[#EEE3CA]" aria-hidden="true" />
     </span>
   );
 }
@@ -124,35 +123,38 @@ function Viewfinder({
   const isLive = liveStates.includes(state);
   const isLocked = state === "code_detected" || state === "processing";
   const isError = state === "invalid" || state === "rejected";
+  const isScanning = state === "scanning";
 
   const borderColor = isError
-    ? "border-[#A44B3F] shadow-[0_20px_50px_rgba(164,75,63,0.28)]"
+    ? "border-[#A44B3F]"
     : isLocked
-      ? "border-emerald-400 shadow-[0_20px_50px_rgba(16,185,129,0.32)]"
-      : "border-[#C8A96B]/80 shadow-[0_20px_50px_rgba(7,18,14,0.45)]";
+      ? "border-emerald-400"
+      : "border-[#C8A96B]/75";
 
   return (
     <div
-      className={`relative mx-auto flex h-[min(54dvh,420px)] w-full max-w-[360px] items-center justify-center overflow-hidden rounded-[32px] border-2 bg-[radial-gradient(circle_at_center,#183629,#07120E_78%)] ${borderColor} transition-all duration-300`}
+      className={`relative mx-auto flex h-[min(48dvh,360px)] w-full max-w-[340px] items-center justify-center overflow-hidden rounded-[28px] border-2 bg-[#0B1F17] ${borderColor} transition-colors duration-200`}
       role="img"
       aria-label="QR code viewfinder"
     >
-      {/* Inline Keyframes for Smooth HUD Laser & Target Pulse */}
       <style>{`
         @keyframes chLaserSweep {
-          0% { top: 12%; opacity: 0.35; }
-          50% { top: 86%; opacity: 1; }
-          100% { top: 12%; opacity: 0.35; }
+          0% { top: 14%; opacity: 0.45; }
+          50% { top: 84%; opacity: 0.95; }
+          100% { top: 14%; opacity: 0.45; }
         }
-        @keyframes chReticlePulse {
-          0%, 100% { transform: scale(1); opacity: 0.55; }
-          50% { transform: scale(1.03); opacity: 0.9; }
+        @media (prefers-reduced-motion: reduce) {
+          .ch-scan-laser {
+            animation: none !important;
+            top: 50% !important;
+            opacity: 0.75 !important;
+          }
         }
       `}</style>
 
       <video
         ref={videoRef}
-        className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-300 ${
+        className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-200 ${
           isLive ? "opacity-100" : "opacity-0"
         }`}
         playsInline
@@ -167,89 +169,86 @@ function Viewfinder({
         aria-hidden="true"
       />
 
-      {/* Subtle Vignette + Cyber Grid Overlay when scanning */}
       {isLive && (
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_center,transparent_48%,rgba(6,20,14,0.62)_100%)]"
+          className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_center,transparent_52%,rgba(7,18,14,0.55)_100%)]"
         />
       )}
 
-      {/* Top HUD Live Pill & Camera Controls */}
-      {isLive && (
-        <div className="absolute top-3.5 inset-x-4 z-10 flex items-center justify-between">
-          <div className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-black/45 px-3 py-1 text-[11px] font-semibold text-white backdrop-blur-md">
-            <span
-              className={`h-2 w-2 rounded-full ${
-                isLocked ? "bg-emerald-400 animate-ping" : "bg-[#E8C781] animate-pulse"
-              }`}
-            />
-            {isLocked ? "QR Locked" : "HD Scanner Active"}
-          </div>
-          <div className="flex items-center gap-1.5">
-            {torchSupported && (
-              <button
-                type="button"
-                onClick={onToggleTorch}
-                aria-label={torchOn ? "Turn off flashlight" : "Turn on flashlight"}
-                className={`flex h-8 w-8 items-center justify-center rounded-full border backdrop-blur-md transition ${
-                  torchOn
-                    ? "border-[#E8C781] bg-[#E8C781] text-[#10271e]"
-                    : "border-white/20 bg-black/45 text-white hover:bg-black/65"
-                }`}
-              >
-                <Flashlight size={15} />
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={onFlipCamera}
-              aria-label="Switch camera"
-              className="flex h-8 w-8 items-center justify-center rounded-full border border-white/20 bg-black/45 text-white backdrop-blur-md transition hover:bg-black/65"
-            >
-              <SwitchCamera size={15} />
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Inner Target Box with Breathing Reticle */}
+      {/* Centered Target Reticle */}
       <div
         aria-hidden="true"
-        className={`pointer-events-none relative h-[68%] w-[72%] rounded-2xl border transition-all duration-300 ${
+        className={`pointer-events-none relative h-[66%] w-[70%] rounded-2xl border transition-colors duration-200 ${
           isLocked
-            ? "scale-95 border-emerald-400/80 bg-emerald-400/10"
-            : "border-white/15 bg-white/[0.02]"
+            ? "border-emerald-400/80 bg-emerald-400/10"
+            : "border-white/15 bg-transparent"
         }`}
-        style={state === "scanning" ? { animation: "chReticlePulse 2.4s ease-in-out infinite" } : undefined}
       >
         <CornerReticle vertical="top" horizontal="left" locked={isLocked} error={isError} />
         <CornerReticle vertical="top" horizontal="right" locked={isLocked} error={isError} />
         <CornerReticle vertical="bottom" horizontal="left" locked={isLocked} error={isError} />
         <CornerReticle vertical="bottom" horizontal="right" locked={isLocked} error={isError} />
 
-        {/* Sweeping Laser Line + Glow Trail */}
-        {state === "scanning" && (
+        {isScanning && (
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-x-3 h-0.5 rounded-full bg-gradient-to-r from-transparent via-[#E8C781] to-transparent shadow-[0_0_18px_3px_rgba(232,199,129,0.85)]"
-            style={{ animation: "chLaserSweep 2.2s ease-in-out infinite" }}
+            className="ch-scan-laser pointer-events-none absolute inset-x-4 h-0.5 rounded-full bg-[#C8A96B]"
+            style={{ animation: "chLaserSweep 2.4s ease-in-out infinite" }}
           />
         )}
       </div>
 
+      {/* Camera HUD Controls — Accessible & Clear */}
+      {isLive && (
+        <div className="absolute inset-x-3.5 bottom-3 z-10 flex items-center justify-between gap-2">
+          <div className="inline-flex items-center gap-1.5 rounded-full bg-black/55 px-3 py-1 text-[11px] font-semibold text-white backdrop-blur-sm">
+            <span
+              className={`h-2 w-2 rounded-full ${
+                isLocked ? "bg-emerald-400" : "bg-[#C8A96B]"
+              }`}
+            />
+            {isLocked ? "QR locked" : "Scanning"}
+          </div>
+          <div className="flex items-center gap-2">
+            {torchSupported && (
+              <button
+                type="button"
+                onClick={onToggleTorch}
+                aria-label={torchOn ? "Turn off flashlight" : "Turn on flashlight"}
+                className={`flex h-10 w-10 items-center justify-center rounded-full border transition ${
+                  torchOn
+                    ? "border-[#C8A96B] bg-[#C8A96B] text-[#0E2B20]"
+                    : "border-white/25 bg-black/55 text-white hover:bg-black/75"
+                }`}
+              >
+                <Flashlight size={17} />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onFlipCamera}
+              aria-label="Switch camera"
+              className="flex h-10 w-10 items-center justify-center rounded-full border border-white/25 bg-black/55 text-white transition hover:bg-black/75"
+            >
+              <SwitchCamera size={17} />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Lock-On / Processing Overlay */}
       {isLocked && (
-        <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-2.5 bg-emerald-950/45 backdrop-blur-[2px] transition-opacity duration-200">
-          <div className="flex h-16 w-16 items-center justify-center rounded-full border-2 border-emerald-300 bg-emerald-500/25 shadow-[0_0_30px_rgba(16,185,129,0.6)]">
+        <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-2.5 bg-[#0E2B20]/70 backdrop-blur-[2px]">
+          <div className="flex h-14 w-14 items-center justify-center rounded-full border border-emerald-300 bg-emerald-500/20">
             {state === "code_detected" ? (
-              <CheckCircle2 size={36} className="text-emerald-300 animate-bounce" aria-hidden="true" />
+              <CheckCircle2 size={30} className="text-emerald-300" aria-hidden="true" />
             ) : (
-              <Loader2 size={34} className="animate-spin text-emerald-200" aria-hidden="true" />
+              <Loader2 size={28} className="animate-spin text-emerald-200" aria-hidden="true" />
             )}
           </div>
-          <span className="rounded-full bg-black/55 px-3.5 py-1 text-xs font-bold tracking-wide text-emerald-200 backdrop-blur-md">
-            {state === "code_detected" ? "QR Code Locked!" : "Verifying Pass…"}
+          <span className="rounded-full bg-black/55 px-3.5 py-1 text-xs font-semibold text-emerald-100">
+            {state === "code_detected" ? "QR Code Locked!" : "Verifying…"}
           </span>
         </div>
       )}
@@ -312,6 +311,23 @@ function StatusMessage({ state }: { state: ScannerState }) {
             <p className="mt-1 text-xs leading-relaxed text-[#6C746D]">
               Tap the lock or camera icon in your browser address bar, set Camera to{" "}
               <strong>Allow</strong>, then tap <strong>Open Camera</strong> below.
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+  if (state === "insecure_context") {
+    return (
+      <div className="rounded-[17px] bg-[#F1E8D6] p-4" role="alert">
+        <div className="flex items-start gap-2.5">
+          <ShieldAlert size={18} className="mt-0.5 shrink-0 text-[#785925]" aria-hidden="true" />
+          <div>
+            <p className="text-sm font-bold text-[#1B2821]">Secure HTTPS connection required</p>
+            <p className="mt-1 text-xs leading-relaxed text-[#6C746D]">
+              Mobile browsers allow camera scanning only over a verified{" "}
+              <strong>https://</strong> address (or localhost). Open CradleHub from your secure
+              app link to scan QR codes.
             </p>
           </div>
         </div>
@@ -396,7 +412,10 @@ function Actions({
         className="flex min-h-[50px] w-full items-center justify-center gap-2 rounded-[15px] bg-[#163A2B] text-sm font-bold text-[#FFFDF8] transition hover:bg-[#0E2B20] active:scale-[0.98]"
       >
         <RefreshCw size={16} aria-hidden="true" />
-        {state === "permission_denied" || state === "camera_unavailable" || state === "permission_request"
+        {state === "permission_denied" ||
+        state === "camera_unavailable" ||
+        state === "insecure_context" ||
+        state === "permission_request"
           ? "Open Camera"
           : state === "paused"
             ? "Resume Camera"
@@ -476,7 +495,10 @@ export function StaffQrScanner({ returnHref, locationRequired = false }: StaffQr
   }, [setState]);
 
   return (
-    <div className="flex flex-col gap-5 py-3">
+    <div
+      className="flex flex-col gap-4 py-2"
+      style={{ paddingBottom: "max(16px, env(safe-area-inset-bottom, 0px))" }}
+    >
       <Viewfinder
         state={state}
         videoRef={videoRef}
@@ -488,8 +510,8 @@ export function StaffQrScanner({ returnHref, locationRequired = false }: StaffQr
       />
       <StatusMessage state={state} />
       <Actions state={state} onScanAgain={scanAgain} returnHref={returnHref} />
-      <p className="mt-auto text-center text-[11px] text-[#64748B]">
-        🔒 Camera active only while scanning · Images are never stored
+      <p className="mt-auto text-center text-[11px] text-[#6B766E]">
+        Camera active only while scanning · Images are never stored
       </p>
     </div>
   );

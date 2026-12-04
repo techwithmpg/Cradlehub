@@ -2,15 +2,15 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import type { ElementType } from "react";
 import {
+  ArrowLeftRight,
+  BarChart3,
   Bell,
   BookOpen,
-  CalendarDays,
   ChevronRight,
   ClipboardCheck,
   Clock,
   HelpCircle,
   History,
-  Info,
   LogOut,
   MapPin,
   QrCode,
@@ -23,12 +23,16 @@ import { UserAvatar } from "@/components/shared/user-avatar";
 import { getStaffDisplayName } from "@/lib/staff/display-name";
 import { STAFF_TYPE_LABELS } from "@/constants/staff";
 import type { StaffPortalStaff } from "@/components/features/staff-portal/types";
+import type { StaffAttendanceData } from "@/lib/staff-portal/attendance";
 import {
   StaffCard,
   StaffScreen,
   StaffScreenHeader,
-  StaffStatusChip,
 } from "@/components/features/staff-pwa/native-foundation";
+import {
+  StaffMorePreferencesRows,
+  StaffMoreRemoteClockOutSection,
+} from "@/components/features/staff-pwa/staff-more-controls";
 
 async function therapistLogoutAction(formData: FormData) {
   "use server";
@@ -41,15 +45,14 @@ async function therapistLogoutAction(formData: FormData) {
 type TherapistMoreMenuProps = {
   isCanonical?: boolean;
   staff?: StaffPortalStaff | null;
+  attendance?: StaffAttendanceData | null;
 };
 
 type MenuItem = {
   label: string;
   description: string;
-  href?: string;
+  href: string;
   icon: ElementType;
-  status?: string;
-  disabled?: boolean;
 };
 
 type TherapistMoreLinkRow = {
@@ -174,31 +177,35 @@ export function getTherapistMoreSections(isCanonical: boolean): TherapistMoreSec
   ];
 }
 
-export function TherapistMoreMenu({ isCanonical = false, staff = null }: TherapistMoreMenuProps) {
+export function TherapistMoreMenu({
+  isCanonical = false,
+  staff = null,
+  attendance = null,
+}: TherapistMoreMenuProps) {
   const displayName = staff ? getStaffDisplayName(staff) : "Staff Member";
 
   const roleLabel = staff?.staff_type
     ? (STAFF_TYPE_LABELS[staff.staff_type as keyof typeof STAFF_TYPE_LABELS] ?? "Therapist")
     : "Therapist";
 
-  const items: MenuItem[] = [
+  const workItems: MenuItem[] = [
     {
-      label: "My Profile",
-      description: "Personal information",
-      href: isCanonical ? "/staff/profile" : "/staff-portal/profile",
-      icon: User,
-    },
-    {
-      label: "Attendance",
-      description: "Clock history and review status",
+      label: "My Attendance",
+      description: "Clock records, shift rules and attendance status",
       href: isCanonical ? "/staff/attendance" : "/staff-portal/attendance",
       icon: ClipboardCheck,
     },
     {
-      label: "My Schedule",
-      description: "Shifts and assigned services",
-      href: isCanonical ? "/staff/schedule" : "/staff-portal/schedule",
-      icon: CalendarDays,
+      label: "Shift Requests",
+      description: "Request coverage or swap shifts on working dates",
+      href: "/staff/shift-requests",
+      icon: ArrowLeftRight,
+    },
+    {
+      label: "My Statistics",
+      description: "Monthly service volume and completion rate",
+      href: isCanonical ? "/staff/stats" : "/staff-portal/stats",
+      icon: BarChart3,
     },
     {
       label: "Service History",
@@ -206,115 +213,144 @@ export function TherapistMoreMenu({ isCanonical = false, staff = null }: Therapi
       href: isCanonical ? "/staff/progress" : "/staff-portal/service-progress",
       icon: History,
     },
+  ];
+
+  const accountItems: MenuItem[] = [
     {
-      label: "Device / Scan Status",
-      description: "Device and scanner information",
+      label: "My Profile",
+      description: "Personal information and profile photo",
+      href: isCanonical ? "/staff/profile" : "/staff-portal/profile",
+      icon: User,
+    },
+    {
+      label: "Device & Scanner Status",
+      description: "Trusted attendance browser & QR setup",
+      href: isCanonical ? "/staff/profile#attendance-phone" : "/staff-portal/profile#attendance-phone",
       icon: QrCode,
-      disabled: true,
-      status: "Managed",
-    },
-    {
-      label: "Help & Support",
-      description: "Support resources",
-      icon: HelpCircle,
-      disabled: true,
-      status: "Soon",
-    },
-    {
-      label: "About CradleHub",
-      description: "Staff workspace information",
-      icon: Info,
-      disabled: true,
-      status: "Soon",
     },
   ];
+
+  const noticesHref = isCanonical ? "/staff/notices" : "/staff-portal/notifications";
 
   return (
     <div className="staff-pwa-scope bg-[#F7F3EB]">
       <StaffScreen>
-        <StaffScreenHeader title="More" subtitle="Your profile and workspace" />
+        <StaffScreenHeader title="More" subtitle="Work records, account and preferences" />
 
-        <section className="sp-hero-service">
+        <Link
+          href={isCanonical ? "/staff/profile" : "/staff-portal/profile"}
+          className="sp-hero-service block transition active:scale-[0.99]"
+        >
           <div className="relative flex items-center gap-4">
             <UserAvatar
               name={displayName}
               imageUrl={staff?.avatar_url}
               size="sm"
               className="size-16 border-2 border-[#C8A96B]/70"
+              fallbackClassName="bg-[#0E2B20] text-base text-[#EEE3CA]"
             />
 
-            <div className="min-w-0">
-              <div className="font-display truncate text-[22px] font-normal leading-tight text-[#FFFDF8]">{displayName}</div>
+            <div className="min-w-0 flex-1">
+              <div className="font-display truncate text-[22px] font-normal leading-tight text-[#FFFDF8]">
+                {displayName}
+              </div>
               <div className="mt-0.5 text-[13px] text-white/80">{roleLabel}</div>
               <span className="mt-2 inline-flex rounded-full border border-[#C8A96B]/30 bg-[#C8A96B]/18 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-[#EEE3CA]">
                 Staff Workspace
               </span>
             </div>
+            <ChevronRight size={18} className="shrink-0 text-[#C8A96B]" aria-hidden="true" />
+          </div>
+        </Link>
+
+        {/* Section 1: Work and records */}
+        <section className="mt-5" aria-label="Work and records">
+          <h2 className="sp-eyebrow mb-2 px-1">Work and records</h2>
+          <StaffCard className="overflow-hidden">
+            {workItems.map((item, index) => {
+              const Icon = item.icon;
+              return (
+                <div key={item.label}>
+                  {index > 0 ? <div className="ml-16 h-px bg-[#DEDFD5]/75" /> : null}
+                  <Link
+                    href={item.href}
+                    className="flex min-h-[58px] items-center gap-3 px-4 transition active:bg-[#F7F3EB]"
+                  >
+                    <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-[#EDF0E7] text-[#163A2B]">
+                      <Icon size={17} aria-hidden="true" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[13.5px] font-semibold text-[#163A2B]">{item.label}</div>
+                      <div className="mt-0.5 truncate text-[10.5px] text-[#6B766E]">
+                        {item.description}
+                      </div>
+                    </div>
+                    <ChevronRight size={17} className="shrink-0 text-[#8F733D]" aria-hidden="true" />
+                  </Link>
+                </div>
+              );
+            })}
+          </StaffCard>
+
+          <div className="mt-3">
+            <StaffMoreRemoteClockOutSection
+              clockState={attendance?.currentClockState}
+              portalClockOut={attendance?.portalClockOut}
+              timezone={attendance?.todayState.timezone}
+            />
           </div>
         </section>
 
-        <StaffCard className="mt-4 overflow-hidden">
-          {items.map((item, index) => {
-            const Icon = item.icon;
-
-            const content = (
-              <div
-                className={
-                  item.disabled
-                    ? "flex min-h-[58px] items-center gap-3 px-4 opacity-55"
-                    : "flex min-h-[58px] items-center gap-3 px-4 transition active:bg-[#F7F3EB]"
-                }
-              >
-                <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-[#EDF0E7] text-[#163A2B]">
-                  <Icon size={17} />
-                </div>
-
-                <div className="min-w-0 flex-1">
-                  <div className="text-[13.5px] font-semibold text-[#163A2B]">{item.label}</div>
-                  <div className="mt-0.5 truncate text-[10.5px] text-[#6B766E]">
-                    {item.description}
-                  </div>
-                </div>
-
-                {item.status ? <StaffStatusChip>{item.status}</StaffStatusChip> : null}
-
-                {!item.disabled ? (
-                  <ChevronRight size={17} className="shrink-0 text-[#8F733D]" />
-                ) : null}
-              </div>
-            );
-
-            return (
-              <div key={item.label}>
-                {index > 0 ? <div className="ml-16 h-px bg-[#DEDFD5]/75" /> : null}
-
-                {item.href && !item.disabled ? (
-                  <Link href={item.href} className="block">
-                    {content}
+        {/* Section 2: Account and preferences */}
+        <section className="mt-5" aria-label="Account and preferences">
+          <h2 className="sp-eyebrow mb-2 px-1">Account and preferences</h2>
+          <StaffCard className="overflow-hidden">
+            {accountItems.map((item, index) => {
+              const Icon = item.icon;
+              return (
+                <div key={item.label}>
+                  {index > 0 ? <div className="ml-16 h-px bg-[#DEDFD5]/75" /> : null}
+                  <Link
+                    href={item.href}
+                    className="flex min-h-[58px] items-center gap-3 px-4 transition active:bg-[#F7F3EB]"
+                  >
+                    <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-[#EDF0E7] text-[#163A2B]">
+                      <Icon size={17} aria-hidden="true" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[13.5px] font-semibold text-[#163A2B]">{item.label}</div>
+                      <div className="mt-0.5 truncate text-[10.5px] text-[#6B766E]">
+                        {item.description}
+                      </div>
+                    </div>
+                    <ChevronRight size={17} className="shrink-0 text-[#8F733D]" aria-hidden="true" />
                   </Link>
-                ) : (
-                  <div aria-disabled={item.disabled}>{content}</div>
-                )}
-              </div>
-            );
-          })}
-        </StaffCard>
+                </div>
+              );
+            })}
+            <div className="ml-16 h-px bg-[#DEDFD5]/75" />
+            <StaffMorePreferencesRows noticesHref={noticesHref} role="staff" />
+          </StaffCard>
+        </section>
 
-        <form action={therapistLogoutAction} className="mt-4">
-          {isCanonical ? <input type="hidden" name="staffPwa" value="1" /> : null}
-          <button
-            type="submit"
-            className="flex min-h-13 w-full items-center justify-center gap-2 rounded-full border border-[#DFC2BD] bg-[#FAF0EE] text-[14px] font-semibold text-[#A44B3F] transition active:scale-[0.99]"
-          >
-            <LogOut size={18} />
-            Logout
-          </button>
-        </form>
+        {/* Section 3: Application */}
+        <section className="mt-5" aria-label="Application">
+          <h2 className="sp-eyebrow mb-2 px-1">Application</h2>
+          <form action={therapistLogoutAction}>
+            {isCanonical ? <input type="hidden" name="staffPwa" value="1" /> : null}
+            <button
+              type="submit"
+              className="flex min-h-13 w-full items-center justify-center gap-2 rounded-full border border-[#DFC2BD] bg-[#FAF0EE] text-[14px] font-semibold text-[#A44B3F] transition active:scale-[0.99]"
+            >
+              <LogOut size={18} aria-hidden="true" />
+              Sign out
+            </button>
+          </form>
 
-        <div className="mt-4 rounded-[20px] border border-[#DEDFD5] bg-[#DFE8DF]/70 px-4 py-4 text-center">
-          <div className="font-display text-[15px] text-[#163A2B]">Care people. Better days.</div>
-          <div className="mt-1 text-[11px] text-[#4A554E]">Simple tools for a focused workday.</div>
-        </div>
+          <p className="mt-3 text-center text-[11px] text-[#6B766E]">
+            Signing out ends your app session. Clocking out of attendance uses QR or authorized Remote Clock-out.
+          </p>
+        </section>
       </StaffScreen>
     </div>
   );
