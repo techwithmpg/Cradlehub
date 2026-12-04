@@ -46,7 +46,9 @@ type StaffNotificationCenterProps = {
 
 function readSafeAreaPixels(propertyName: string): number {
   if (typeof document === "undefined") return 0;
-  const raw = getComputedStyle(document.documentElement).getPropertyValue(propertyName);
+  const target =
+    document.querySelector(".staff-pwa-scope") ?? document.documentElement;
+  const raw = getComputedStyle(target).getPropertyValue(propertyName);
   const parsed = Number.parseFloat(raw);
   return Number.isFinite(parsed) ? parsed : 0;
 }
@@ -74,6 +76,11 @@ export function StaffNotificationCenter({
     width: 344,
     maxHeight: 440,
   });
+
+  const handleClose = useCallback(() => {
+    setView("feed");
+    onClose();
+  }, [onClose]);
 
   const updatePopoverPosition = useCallback(() => {
     if (typeof window === "undefined") return;
@@ -136,10 +143,7 @@ export function StaffNotificationCenter({
   }, [open, updatePopoverPosition]);
 
   useEffect(() => {
-    if (!open) {
-      setView("feed");
-      return;
-    }
+    if (!open) return;
     let cancelled = false;
     void Promise.resolve().then(() => {
       if (!cancelled) void loadNotices();
@@ -152,14 +156,14 @@ export function StaffNotificationCenter({
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") handleClose();
     };
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target as Node | null;
       if (!target) return;
       if (popoverRef.current?.contains(target)) return;
       if (anchorRef?.current?.contains(target)) return;
-      onClose();
+      handleClose();
     };
     window.addEventListener("keydown", onKeyDown);
     document.addEventListener("pointerdown", onPointerDown, true);
@@ -167,7 +171,7 @@ export function StaffNotificationCenter({
       window.removeEventListener("keydown", onKeyDown);
       document.removeEventListener("pointerdown", onPointerDown, true);
     };
-  }, [open, onClose, anchorRef]);
+  }, [open, handleClose, anchorRef]);
 
   if (!open || typeof document === "undefined") return null;
 
@@ -307,7 +311,7 @@ export function StaffNotificationCenter({
           </button>
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleClose}
             aria-label="Close notifications"
             className="grid size-8 place-items-center rounded-full border border-[#DEDFD5] bg-[#FFFDF8] text-[#163A2B] transition hover:bg-[#EDF0E7]"
           >
@@ -335,7 +339,7 @@ export function StaffNotificationCenter({
             </button>
             <Link
               href={fallbackHref}
-              onClick={onClose}
+              onClick={handleClose}
               className="inline-flex items-center gap-0.5 text-[11.5px] font-semibold text-[#8F733D] hover:underline"
             >
               Full history
@@ -377,7 +381,7 @@ export function StaffNotificationCenter({
               </button>
               <Link
                 href={fallbackHref}
-                onClick={onClose}
+                onClick={handleClose}
                 className="inline-flex min-h-7 items-center gap-0.5 text-[11px] font-semibold text-[#8F733D] hover:underline"
               >
                 History
@@ -497,7 +501,7 @@ export function StaffNotificationCenter({
                       <div className="mt-2 flex items-center justify-between gap-2 border-t border-[#DEDFD5]/60 pt-1.5">
                         <Link
                           href={item.href}
-                          onClick={onClose}
+                          onClick={handleClose}
                           className="inline-flex min-h-7 items-center gap-0.5 text-[11.5px] font-semibold text-[#163A2B] underline underline-offset-2"
                         >
                           {item.isExpiredHistorical ? "View history" : "Open"}

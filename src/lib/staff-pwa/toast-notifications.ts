@@ -159,21 +159,29 @@ export function classifyStaffToastNotification(
     metadata: input.metadata,
   });
 
-  const computedHref =
-    safeInternalHref(input.actionHref) ??
-    (input.type || input.entityType
-      ? safeInternalHref(
-          staffNoticeHref(
-            {
-              type,
-              entity_type: input.entityType ?? null,
-              entity_id: input.entityId ?? null,
-              action_href: input.actionHref ?? null,
-            },
-            input.workspace ?? "staff"
+  const canonicalActionHref = safeInternalHref(input.actionHref);
+  const resolvedHref =
+    canonicalActionHref &&
+    (canonicalActionHref.startsWith("/staff/") ||
+      canonicalActionHref === "/staff" ||
+      (input.workspace === "crm" && canonicalActionHref.startsWith("/crm")))
+      ? canonicalActionHref
+      : input.type || input.entityType
+        ? safeInternalHref(
+            staffNoticeHref(
+              {
+                type,
+                entity_type: input.entityType ?? null,
+                entity_id: input.entityId ?? null,
+                action_href: input.actionHref ?? null,
+              },
+              input.workspace ?? "staff"
+            )
           )
-        )
-      : null) ??
+        : canonicalActionHref;
+
+  const computedHref =
+    resolvedHref ??
     safeInternalHref(input.fallbackHref) ??
     "/staff/notices";
 
@@ -332,16 +340,18 @@ export class StaffNotificationToastController {
     const existing = this.queue[this.queue.length - 1]!;
     const totalWaiting = existing.consolidatedCount + 1;
     const fallbackHref = safeInternalHref(input.fallbackHref) ?? "/staff/notices";
+    const mergedImportance: StaffToastImportance =
+      existing.item.importance === "critical" || item.importance === "critical"
+        ? "critical"
+        : "actionable";
     this.queue[this.queue.length - 1] = {
       toastKey: `consolidated:${Date.now()}`,
       consolidatedCount: totalWaiting,
       item: {
         dedupeIds: [`consolidated:${Date.now()}`],
-        category: "announcement",
-        importance: existing.item.importance === "critical" || item.importance === "critical"
-          ? "critical"
-          : "actionable",
-        duration: 8000,
+        category: mergedImportance === "critical" ? "error" : "announcement",
+        importance: mergedImportance,
+        duration: mergedImportance === "critical" ? Infinity : 8000,
         title: `${totalWaiting} new notifications`,
         body: `Latest: ${item.title}`,
         actionHref: fallbackHref,

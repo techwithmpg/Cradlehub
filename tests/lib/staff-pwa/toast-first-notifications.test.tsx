@@ -132,20 +132,43 @@ describe("Toast-first Staff PWA notification system", () => {
       type: "attendance_closing_escalation",
       priority: "critical",
       title: "Closing intervention required",
+      actionHref: "/staff-portal/attendance",
       workspace: "staff",
     });
     expect(criticalToast.category).toBe("error");
     expect(criticalToast.importance).toBe("critical");
     expect(criticalToast.duration).toBe(Infinity);
+    expect(criticalToast.actionHref).toBe("/staff/attendance");
+
+    const legacyRedirectToast = classifyStaffToastNotification({
+      id: "n-4",
+      type: "booking_assigned",
+      entityType: "booking",
+      entityId: "b-2",
+      actionHref: "/staff-portal/service-progress?bookingId=b-2",
+      title: "New booking",
+      workspace: "staff",
+    });
+    expect(legacyRedirectToast.actionHref).toBe("/staff/progress");
   });
 
   it("enforces max 2 simultaneous banners, consolidates overflow, deduplicates, and persists across refresh", () => {
-    const shown: Array<{ title: string; onDismiss: () => void; consolidatedCount?: number }> = [];
+    const shown: Array<{
+      title: string;
+      duration: number;
+      onDismiss: () => void;
+      consolidatedCount?: number;
+    }> = [];
     const controller = new StaffNotificationToastController({
       staffId: "staff-1",
       adapter: {
         show: (item, { onDismiss, consolidatedCount }) => {
-          shown.push({ title: item.title, onDismiss, consolidatedCount });
+          shown.push({
+            title: item.title,
+            duration: item.duration,
+            onDismiss,
+            consolidatedCount,
+          });
           return shown.length;
         },
       },
@@ -157,7 +180,13 @@ describe("Toast-first Staff PWA notification system", () => {
     expect(controller.getActiveCount()).toBe(MAX_SIMULTANEOUS_STAFF_TOASTS);
 
     expect(controller.enqueue({ id: "c", title: "Third update" })).toBe("queued");
-    expect(controller.enqueue({ id: "d", title: "Fourth update" })).toBe("consolidated");
+    expect(
+      controller.enqueue({
+        id: "d",
+        title: "Urgent intervention",
+        priority: "critical",
+      })
+    ).toBe("consolidated");
     expect(shown).toHaveLength(2);
 
     // Dismissing slot 1 promotes consolidated summary without altering read state
@@ -165,6 +194,7 @@ describe("Toast-first Staff PWA notification system", () => {
     expect(shown).toHaveLength(3);
     expect(shown[2]?.title).toBe("2 new notifications");
     expect(shown[2]?.consolidatedCount).toBe(2);
+    expect(shown[2]?.duration).toBe(Infinity);
 
     // Simulated page refresh with a fresh controller still suppresses previously shown IDs
     const reloaded = new StaffNotificationToastController({

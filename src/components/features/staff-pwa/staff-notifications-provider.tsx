@@ -101,8 +101,10 @@ export function StaffNotificationsProvider({
   }, [staffId]);
 
   useEffect(() => {
-    controllerRef.current?.clearActive();
-    controllerRef.current = null;
+    return () => {
+      controllerRef.current?.clearActive();
+      controllerRef.current = null;
+    };
   }, [staffId]);
 
   const presentNotificationToast = useCallback(
