@@ -96,22 +96,7 @@ export function StaffTopBar({
             rightAction
           ) : isToday ? (
             <>
-              {noticeHref ? (
-                <Link
-                  href={noticeHref}
-                  aria-label={
-                    unreadNoticeCount > 0 ? `${unreadNoticeCount} unread notices` : "Notices"
-                  }
-                  className="relative flex h-11 w-11 items-center justify-center rounded-full text-[#163A2B] transition hover:bg-[#163A2B]/6 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#163A2B]"
-                >
-                  <Bell size={19} aria-hidden="true" />
-                  {unreadNoticeCount > 0 ? (
-                    <span className="absolute right-2 top-2 grid min-h-[16px] min-w-[16px] place-items-center rounded-full bg-[#A44B3F] px-1 text-[9px] font-bold leading-none text-[#FFFDF8]">
-                      {unreadNoticeCount > 99 ? "99+" : unreadNoticeCount}
-                    </span>
-                  ) : null}
-                </Link>
-              ) : onNoticeClick ? (
+              {onNoticeClick ? (
                 <button
                   type="button"
                   onClick={onNoticeClick}
@@ -127,6 +112,21 @@ export function StaffTopBar({
                     </span>
                   ) : null}
                 </button>
+              ) : noticeHref ? (
+                <Link
+                  href={noticeHref}
+                  aria-label={
+                    unreadNoticeCount > 0 ? `${unreadNoticeCount} unread notices` : "Notices"
+                  }
+                  className="relative flex h-11 w-11 items-center justify-center rounded-full text-[#163A2B] transition hover:bg-[#163A2B]/6 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#163A2B]"
+                >
+                  <Bell size={19} aria-hidden="true" />
+                  {unreadNoticeCount > 0 ? (
+                    <span className="absolute right-2 top-2 grid min-h-[16px] min-w-[16px] place-items-center rounded-full bg-[#A44B3F] px-1 text-[9px] font-bold leading-none text-[#FFFDF8]">
+                      {unreadNoticeCount > 99 ? "99+" : unreadNoticeCount}
+                    </span>
+                  ) : null}
+                </Link>
               ) : null}
 
               <Link

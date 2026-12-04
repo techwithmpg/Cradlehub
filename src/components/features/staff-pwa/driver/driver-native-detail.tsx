@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, CheckCircle2, Navigation } from "lucide-react";
+import { toast } from "sonner";
 import {
   StaffButton,
   StaffCard,
@@ -57,17 +58,22 @@ export function DriverNativeDetail({ job }: { job: RealDispatchItem }) {
         const result = await updateBookingProgressAction({ bookingId: job.id, nextStatus: next });
         if (!result.ok) {
           setError(result.message);
+          toast.error(result.message);
           return;
         }
         setProgress(next);
         if (next === "travel_started") setTravelStartedAt(result.timestamp);
         else setArrivedAt(result.timestamp);
-        setFeedback(next === "arrived" ? "Arrival confirmed." : "Travel started.");
+        const msg = next === "arrived" ? "Arrival confirmed." : "Travel started.";
+        setFeedback(msg);
+        toast.success(msg);
         invalidateStaffSafeMemory(["driverToday", "driverTrips", "driverMap"]);
         router.refresh();
         if (next === "travel_started") router.push(inAppRoute);
       } catch {
-        setError("Trip update could not be confirmed. Refresh before retrying.");
+        const msg = "Trip update could not be confirmed. Refresh before retrying.";
+        setError(msg);
+        toast.error(msg);
       }
     });
   }

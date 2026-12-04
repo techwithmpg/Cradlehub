@@ -28,8 +28,10 @@ import {
 import { StaffConnectivityBanner } from "@/components/features/staff-pwa/connectivity-banner";
 import { StaffInstallPrompt } from "@/components/features/staff-pwa/install-prompt";
 import { StaffServiceWorkerRegistration } from "@/components/features/staff-pwa/staff-service-worker-registration";
+import { StaffNotificationsProvider } from "@/components/features/staff-pwa/staff-notifications-provider";
 import { attendanceGeofenceMode } from "@/lib/attendance/geofence-server";
 import { AttendanceLocationRefresh } from "@/components/features/staff-pwa/attendance-location-refresh";
+import { staffNotificationWorkspace } from "@/lib/staff-pwa/notice-policy";
 import "@/components/features/staff-pwa/staff-redesign.css";
 
 export const metadata: Metadata = {
@@ -121,7 +123,16 @@ export default async function StaffLayout({ children }: { children: ReactNode })
     }
   }
 
-  return (
+  const notificationWorkspace = staff
+    ? staffNotificationWorkspace({
+        system_role: staff.system_role,
+        staff_type: staff.staff_type,
+      })
+    : null;
+  const noticesFallbackHref =
+    notificationWorkspace === "utility" ? "/staff/utility/notices" : "/staff/notices";
+
+  const shellTree = (
     <div className="staff-pwa-scope min-h-full bg-[#F7F3EB] text-[#163A2B]">
       {prefetchConfig ? <WorkspaceRoutePrefetcher config={prefetchConfig} /> : null}
       <StaffConnectivityBanner />
@@ -131,5 +142,20 @@ export default async function StaffLayout({ children }: { children: ReactNode })
       {content}
     </div>
   );
+
+  if (staff && notificationWorkspace) {
+    return (
+      <StaffNotificationsProvider
+        staffId={staff.id}
+        branchId={staff.branch_id}
+        workspace={notificationWorkspace}
+        defaultNoticesHref={noticesFallbackHref}
+      >
+        {shellTree}
+      </StaffNotificationsProvider>
+    );
+  }
+
+  return shellTree;
 }
 

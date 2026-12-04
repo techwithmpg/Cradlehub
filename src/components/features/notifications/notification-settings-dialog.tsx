@@ -68,9 +68,14 @@ async function readApiError(response: Response, fallback: string) {
   }
 }
 
-export function NotificationSettingsDialog({ role }: { role: string }) {
+export function NotificationSettingsPanel({
+  role,
+  compact = false,
+}: {
+  role: string;
+  compact?: boolean;
+}) {
   const canonicalRole = canonicalizeSystemRole(role);
-  const [open, setOpen] = useState(false);
   const [permission, setPermission] = useState<PermissionState>("unsupported");
   const [subscription, setSubscription] = useState<PushSubscription | null>(null);
   const [configured, setConfigured] = useState(true);
@@ -125,12 +130,11 @@ export function NotificationSettingsDialog({ role }: { role: string }) {
   }, [canonicalRole]);
 
   useEffect(() => {
-    if (!open) return;
     const timeoutId = window.setTimeout(() => {
       void loadState();
     }, 0);
     return () => window.clearTimeout(timeoutId);
-  }, [loadState, open]);
+  }, [loadState]);
 
   async function enablePush() {
     if (!supportsBrowserPush()) return;
@@ -250,6 +254,144 @@ export function NotificationSettingsDialog({ role }: { role: string }) {
   }
 
   return (
+    <div className={compact ? "space-y-2.5" : "space-y-4"}>
+      <section
+        className={
+          compact
+            ? "rounded-2xl border border-[#DEDFD5] bg-[#FFFDF8] p-3"
+            : "rounded-xl border border-[var(--cs-border-soft)] p-3"
+        }
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex min-w-0 gap-2.5">
+            <Volume2
+              className={compact ? "mt-0.5 size-4 shrink-0 text-[#8F733D]" : "mt-0.5 size-4 shrink-0 text-[var(--cs-sand-dark)]"}
+            />
+            <div>
+              <p className={compact ? "text-[13px] font-semibold text-[#163A2B]" : "text-sm font-semibold"}>
+                Booking sound
+              </p>
+              <p className={compact ? "mt-0.5 text-[11px] leading-snug text-[#6C746D]" : "mt-0.5 text-xs text-[var(--cs-text-muted)]"}>
+                Play the chime once for a new visible booking alert.
+              </p>
+            </div>
+          </div>
+          <Switch
+            aria-label="Booking sound"
+            checked={soundEnabled}
+            onCheckedChange={(checked) => {
+              setSoundEnabled(checked);
+              setNotificationSoundEnabled(checked);
+            }}
+          />
+        </div>
+      </section>
+
+      <section
+        className={
+          compact
+            ? "rounded-2xl border border-[#DEDFD5] bg-[#FFFDF8] p-3"
+            : "rounded-xl border border-[var(--cs-border-soft)] p-3"
+        }
+      >
+        <div className="flex gap-2.5">
+          <BellRing
+            className={compact ? "mt-0.5 size-4 shrink-0 text-[#8F733D]" : "mt-0.5 size-4 shrink-0 text-[var(--cs-sand-dark)]"}
+          />
+          <div className="min-w-0 flex-1">
+            <p className={compact ? "text-[13px] font-semibold text-[#163A2B]" : "text-sm font-semibold"}>
+              Browser push
+            </p>
+            {permission === "unsupported" ? (
+              <p className={compact ? "mt-1 text-[11px] text-[#6C746D]" : "mt-1 text-xs text-[var(--cs-text-muted)]"}>
+                Browser notifications are not supported on this device.
+              </p>
+            ) : permission === "denied" ? (
+              <p className={compact ? "mt-1 text-[11px] text-[#785925]" : "mt-1 text-xs text-[var(--cs-warning-text)]"}>
+                Notifications are blocked in browser settings. Open this site&apos;s
+                permissions, allow Notifications, then reopen these settings.
+              </p>
+            ) : subscription ? (
+              <div className="mt-1 space-y-2.5">
+                <p className={compact ? "flex items-center gap-1.5 text-[11px] font-semibold text-[#163A2B]" : "flex items-center gap-1.5 text-xs text-[var(--cs-success-text)]"}>
+                  <CheckCircle2 className="size-3.5 text-[#163A2B]" />
+                  Browser notifications enabled
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <Button size="xs" onClick={sendTest} disabled={busy || loading}>
+                    Send test notification
+                  </Button>
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    onClick={disablePush}
+                    disabled={busy || loading}
+                  >
+                    Disable
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <div className="mt-2 space-y-2">
+                {!configured ? (
+                  <p className={compact ? "text-[11px] text-[#785925]" : "text-xs text-[var(--cs-warning-text)]"}>
+                    Browser notifications are not configured by the operator.
+                  </p>
+                ) : null}
+                <Button
+                  size="sm"
+                  onClick={enablePush}
+                  disabled={busy || loading || !configured}
+                >
+                  Enable browser notifications
+                </Button>
+              </div>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {canonicalRole === "owner" ? (
+        <section
+          className={
+            compact
+              ? "rounded-2xl border border-[#DEDFD5] bg-[#FFFDF8] p-3"
+              : "rounded-xl border border-[var(--cs-border-soft)] p-3"
+          }
+        >
+          <p className={compact ? "text-[13px] font-semibold text-[#163A2B]" : "text-sm font-semibold"}>
+            Owner booking alerts
+          </p>
+          <p className={compact ? "mt-0.5 text-[11px] text-[#6C746D]" : "mt-0.5 text-xs text-[var(--cs-text-muted)]"}>
+            Applies to native push delivery across branches.
+          </p>
+          <Select
+            value={ownerPreference}
+            onValueChange={(value) =>
+              void updateOwnerPreference(value as OwnerBookingPreference)
+            }
+          >
+            <SelectTrigger className="mt-2.5 w-full">
+              <SelectValue>{OWNER_PREFERENCE_LABELS[ownerPreference]}</SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {Object.entries(OWNER_PREFERENCE_LABELS).map(([value, label]) => (
+                <SelectItem key={value} value={value}>
+                  {label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </section>
+      ) : null}
+    </div>
+  );
+}
+
+export function NotificationSettingsDialog({ role }: { role: string }) {
+  const [open, setOpen] = useState(false);
+
+  return (
     <>
       <button
         type="button"
@@ -269,109 +411,7 @@ export function NotificationSettingsDialog({ role }: { role: string }) {
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-4">
-            <section className="rounded-xl border border-[var(--cs-border-soft)] p-3">
-              <div className="flex items-start justify-between gap-4">
-                <div className="flex min-w-0 gap-2.5">
-                  <Volume2 className="mt-0.5 size-4 shrink-0 text-[var(--cs-sand-dark)]" />
-                  <div>
-                    <p className="text-sm font-semibold">Booking sound</p>
-                    <p className="mt-0.5 text-xs text-[var(--cs-text-muted)]">
-                      Play the existing chime once for a new visible booking alert.
-                    </p>
-                  </div>
-                </div>
-                <Switch
-                  aria-label="Booking sound"
-                  checked={soundEnabled}
-                  onCheckedChange={(checked) => {
-                    setSoundEnabled(checked);
-                    setNotificationSoundEnabled(checked);
-                  }}
-                />
-              </div>
-            </section>
-
-            <section className="rounded-xl border border-[var(--cs-border-soft)] p-3">
-              <div className="flex gap-2.5">
-                <BellRing className="mt-0.5 size-4 shrink-0 text-[var(--cs-sand-dark)]" />
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-semibold">Browser push</p>
-                  {permission === "unsupported" ? (
-                    <p className="mt-1 text-xs text-[var(--cs-text-muted)]">
-                      Browser notifications are not supported on this device.
-                    </p>
-                  ) : permission === "denied" ? (
-                    <p className="mt-1 text-xs text-[var(--cs-warning-text)]">
-                      Notifications are blocked in browser settings. Open this site&apos;s
-                      permissions, allow Notifications, then reopen these settings.
-                    </p>
-                  ) : subscription ? (
-                    <div className="mt-1 space-y-3">
-                      <p className="flex items-center gap-1.5 text-xs text-[var(--cs-success-text)]">
-                        <CheckCircle2 className="size-3.5" />
-                        Browser notifications enabled
-                      </p>
-                      <div className="flex flex-wrap gap-2">
-                        <Button size="xs" onClick={sendTest} disabled={busy || loading}>
-                          Send test notification
-                        </Button>
-                        <Button
-                          size="xs"
-                          variant="outline"
-                          onClick={disablePush}
-                          disabled={busy || loading}
-                        >
-                          Disable
-                        </Button>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="mt-2 space-y-2">
-                      {!configured ? (
-                        <p className="text-xs text-[var(--cs-warning-text)]">
-                          Browser notifications are not configured by the operator.
-                        </p>
-                      ) : null}
-                      <Button
-                        size="sm"
-                        onClick={enablePush}
-                        disabled={busy || loading || !configured}
-                      >
-                        Enable browser notifications
-                      </Button>
-                    </div>
-                  )}
-                </div>
-              </div>
-            </section>
-
-            {canonicalRole === "owner" ? (
-              <section className="rounded-xl border border-[var(--cs-border-soft)] p-3">
-                <p className="text-sm font-semibold">Owner booking alerts</p>
-                <p className="mt-0.5 text-xs text-[var(--cs-text-muted)]">
-                  Applies to native push delivery across branches.
-                </p>
-                <Select
-                  value={ownerPreference}
-                  onValueChange={(value) =>
-                    void updateOwnerPreference(value as OwnerBookingPreference)
-                  }
-                >
-                  <SelectTrigger className="mt-3 w-full">
-                    <SelectValue>{OWNER_PREFERENCE_LABELS[ownerPreference]}</SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    {Object.entries(OWNER_PREFERENCE_LABELS).map(([value, label]) => (
-                      <SelectItem key={value} value={value}>
-                        {label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </section>
-            ) : null}
-          </div>
+          {open ? <NotificationSettingsPanel role={role} /> : null}
         </DialogContent>
       </Dialog>
     </>
