@@ -2,6 +2,7 @@
 
 import { getBranchBusinessDate } from "@/lib/engine/slot-time";
 import { getFrontDeskContext } from "@/lib/queries/crm-context";
+import { createClient } from "@/lib/supabase/server";
 import { CashFlowRequiredDataError } from "./cash-flow-errors";
 import { getCashFlowData } from "./cash-flow-queries";
 import type { CashFlowWorkspaceData } from "./cash-flow-types";
@@ -17,11 +18,28 @@ export type FinancialEntryContext = Pick<
   | "cashSessions"
 >;
 
-export async function loadFinancialEntryContextAction(): Promise<
+export async function loadFinancialEntryContextAction(options?: {
+  branchId?: string;
+}): Promise<
   | { ok: true; data: FinancialEntryContext }
   | { ok: false; error: string }
 > {
-  const { branchId, branchName } = await getFrontDeskContext();
+  const ctx = await getFrontDeskContext();
+  let branchId = ctx.branchId;
+  let branchName = ctx.branchName;
+  if (options?.branchId && options.branchId !== ctx.branchId && ctx.role === "owner") {
+    const supabase = await createClient();
+    const { data: branch } = await supabase
+      .from("branches")
+      .select("id, name")
+      .eq("id", options.branchId)
+      .maybeSingle();
+    if (!branch) {
+      return { ok: false, error: "Selected branch could not be resolved for Cash Flow." };
+    }
+    branchId = branch.id;
+    branchName = branch.name;
+  }
   const businessDate = getBranchBusinessDate();
 
   try {

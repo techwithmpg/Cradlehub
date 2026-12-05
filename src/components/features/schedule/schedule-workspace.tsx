@@ -521,6 +521,7 @@ export function ScheduleWorkspace({
           <SheetContent side="right" showCloseButton={false}>
             <ScheduleDetailsPanel
               booking={selectedBookingWithStaff?.booking ?? null}
+              branchId={branchId}
               staffName={selectedBookingWithStaff?.staff.staff_name ?? ""}
               branchResources={branchResources}
               date={date}

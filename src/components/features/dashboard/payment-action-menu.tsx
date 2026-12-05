@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { Loader2 } from "lucide-react";
@@ -8,12 +9,22 @@ import { updateBookingPaymentAction } from "@/app/(dashboard)/manager/bookings/a
 import { PAYMENT_METHOD_LABELS, type PaymentMethod } from "@/lib/validations/booking";
 import { notifyBookingsChanged } from "@/lib/bookings/bookings-client-events";
 
+const CradleFlowFinancialEntry = dynamic(
+  () =>
+    import("@/components/features/crm/today/cradle-flow-financial-entry").then(
+      (mod) => mod.CradleFlowFinancialEntry
+    ),
+  { ssr: false }
+);
+
 const QUICK_METHODS: PaymentMethod[] = ["cash", "gcash", "maya", "card"];
 
 type PaymentAction = (input: unknown) => Promise<{ success: boolean; error?: string }>;
 
 type Props = {
   bookingId:        string;
+  orderId?:         string | null;
+  branchId?:        string | null;
   paymentStatus:    string;
   paymentMethod:    string;
   amountPaid:       number;
@@ -31,6 +42,8 @@ type ViewState = "idle" | "quickPay" | "editForm" | "confirmUnpaid";
 
 export function PaymentActionMenu({
   bookingId,
+  orderId,
+  branchId,
   paymentStatus,
   paymentMethod,
   amountPaid,
@@ -46,6 +59,7 @@ export function PaymentActionMenu({
   const callPaymentAction = paymentAction ?? updateBookingPaymentAction;
   const [isPending, startTransition] = useTransition();
   const [view, setView] = useState<ViewState>("idle");
+  const [orderPaymentOpen, setOrderPaymentOpen] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
 
   // Edit form state
@@ -297,17 +311,41 @@ export function PaymentActionMenu({
 
       <button
         type="button"
-        onClick={() => setView(view === "quickPay" ? "idle" : "quickPay")}
+        onClick={() => {
+          if (orderId) {
+            setOrderPaymentOpen(true);
+            return;
+          }
+          setView(view === "quickPay" ? "idle" : "quickPay");
+        }}
         disabled={isPending}
         style={triggerStyle}
-        aria-haspopup="menu"
-        aria-expanded={view === "quickPay"}
+        aria-haspopup={orderId ? "dialog" : "menu"}
+        aria-expanded={orderId ? orderPaymentOpen : view === "quickPay"}
         aria-label={triggerAriaLabel}
       >
         {isPending
           ? <Loader2 className="animate-spin" style={{ width: 12, height: 12, display: "inline" }} />
           : triggerText}
       </button>
+
+      {orderId && orderPaymentOpen ? (
+        <CradleFlowFinancialEntry
+          request={{
+            mode: "customer_payment",
+            orderId,
+            branchId: branchId ?? undefined,
+            allowLegacyCheckout: false,
+          }}
+          onClose={() => setOrderPaymentOpen(false)}
+          onLegacyCheckout={() => setOrderPaymentOpen(false)}
+          onSuccess={() => {
+            setOrderPaymentOpen(false);
+            onUpdate?.();
+            notifyBookingsChanged();
+          }}
+        />
+      ) : null}
 
       {view === "quickPay" && (
         <>

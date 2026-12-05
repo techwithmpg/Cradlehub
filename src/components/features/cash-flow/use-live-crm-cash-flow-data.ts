@@ -3,11 +3,62 @@
 import { useCallback } from "react";
 import { refreshCrmCashFlowWorkspaceAction } from "@/lib/actions/crm-cash-flow-data-actions";
 import { useGenerationAwareWorkspaceSWR } from "@/components/features/dashboard/use-workspace-generation";
-import { useWorkspaceEntityDelta } from "@/lib/workspace/entity-delta-bus";
+import {
+  useWorkspaceEntityDelta,
+  type WorkspaceEntityDelta,
+} from "@/lib/workspace/entity-delta-bus";
 import {
   crmCashFlowRequestKey,
   type CrmCashFlowWorkspacePayload,
 } from "./crm-cash-flow-workspace-data";
+
+export function patchCrmCashFlowDataFromDelta(
+  current: CrmCashFlowWorkspacePayload,
+  delta: WorkspaceEntityDelta
+): CrmCashFlowWorkspacePayload {
+  if (delta.kind !== "booking.status_patched" && delta.kind !== "booking.upserted") {
+    // Financial payment deltas change KPI totals, ledger rows, accounts, and cash drawers;
+    // leave crm-cash-flow dirty so activation reconciles canonical server data.
+    return current;
+  }
+
+  const b = delta.booking;
+  const isCompleted =
+    b.status === "completed" || b.bookingProgressStatus === "completed";
+  if (!isCompleted) return current;
+
+  const matchesOrder = (order: (typeof current.data.payableOrders)[number]) =>
+    Boolean(
+      (b.orderId && order.id === b.orderId) ||
+        order.id === b.id ||
+        order.payableItems?.some((item) => item.bookingId === b.id)
+    );
+
+  const matchingOrders = current.data.payableOrders.filter(matchesOrder);
+  if (matchingOrders.length === 0) return current;
+
+  // For group orders containing sibling bookings, one completed booking does not guarantee
+  // all children are completed; keep dirty until authoritative Cash Flow refresh.
+  const hasSiblingChildren = matchingOrders.some((order) =>
+    order.payableItems?.some((item) => item.bookingId && item.bookingId !== b.id)
+  );
+  if (hasSiblingChildren) return current;
+
+  return {
+    ...current,
+    data: {
+      ...current.data,
+      payableOrders: current.data.payableOrders.map((order) =>
+        matchesOrder(order)
+          ? {
+              ...order,
+              readyForCheckout: true,
+            }
+          : order
+      ),
+    },
+  };
+}
 
 export function useLiveCrmCashFlowData(fallback: CrmCashFlowWorkspacePayload) {
   const request = fallback.request;
@@ -27,74 +78,9 @@ export function useLiveCrmCashFlowData(fallback: CrmCashFlowWorkspacePayload) {
 
   const { patchData } = live;
 
-  // Surgically patch Cash Flow when a service completes or a payment is recorded
   useWorkspaceEntityDelta(fallback.data.branchId, (delta) => {
     if (delta.kind === "booking.status_patched" || delta.kind === "booking.upserted") {
-      const b = delta.booking;
-      const isCompleted =
-        b.status === "completed" || b.bookingProgressStatus === "completed";
-      if (!isCompleted) return;
-
-      patchData((current) => {
-        const matchesOrder = (order: (typeof current.data.payableOrders)[number]) =>
-          Boolean(
-            (b.orderId && order.id === b.orderId) ||
-              order.id === b.id ||
-              order.payableItems?.some((item) => item.bookingId === b.id)
-          );
-
-        const orderMatches = current.data.payableOrders.some(matchesOrder);
-        if (!orderMatches) return current;
-
-        return {
-          ...current,
-          data: {
-            ...current.data,
-            payableOrders: current.data.payableOrders.map((order) =>
-              matchesOrder(order)
-                ? {
-                    ...order,
-                    readyForCheckout: true,
-                  }
-                : order
-            ),
-          },
-        };
-      });
-    } else if (delta.kind === "financial.payment_recorded") {
-      const p = delta.payment;
-      patchData((current) => {
-        const updatedPayable = current.data.payableOrders
-          .map((order) => {
-            const matchesPayment = Boolean(
-              (p.orderId && order.id === p.orderId) ||
-                (p.bookingId &&
-                  (order.id === p.bookingId ||
-                    order.payableItems?.some((item) => item.bookingId === p.bookingId)))
-            );
-            if (matchesPayment) {
-              const nextBalance = Math.max(0, order.remainingBalance - p.amount);
-              return {
-                ...order,
-                amountPaid: order.amountPaid + p.amount,
-                remainingBalance: nextBalance,
-                paymentStatus: (nextBalance <= 0 ? "paid" : "partially_paid") as
-                  | "paid"
-                  | "partially_paid",
-              };
-            }
-            return order;
-          })
-          .filter((order) => order.remainingBalance > 0);
-
-        return {
-          ...current,
-          data: {
-            ...current.data,
-            payableOrders: updatedPayable,
-          },
-        };
-      });
+      patchData((current) => patchCrmCashFlowDataFromDelta(current, delta));
     }
   });
 

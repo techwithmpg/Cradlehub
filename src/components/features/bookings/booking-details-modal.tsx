@@ -269,11 +269,12 @@ export function BookingDetailsModal({
         )}
       </DialogContent>
       </Dialog>
-      {orderPaymentOpen && group?.orderId ? (
+      {orderPaymentOpen && (group?.orderId ?? line?.order_id) ? (
         <CradleFlowFinancialEntry
           request={{
             mode: "customer_payment",
-            orderId: group.orderId,
+            orderId: (group?.orderId ?? line?.order_id)!,
+            branchId: line?.branch_id ?? undefined,
             allowLegacyCheckout: false,
           }}
           onClose={() => setOrderPaymentOpen(false)}

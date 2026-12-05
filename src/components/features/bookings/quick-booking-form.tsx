@@ -1785,6 +1785,7 @@ export function QuickBookingForm({
           baseline.notes = trimmedNotes;
         }
 
+        notifyBookingsChanged();
         if (onSuccess) {
           onSuccess({
             bookingId: rescheduleBookingId,
@@ -1797,7 +1798,6 @@ export function QuickBookingForm({
           toast.success("Booking updated successfully", {
             description: "The booking schedule has been updated.",
           });
-          notifyBookingsChanged();
           if (onCancel) {
             onCancel();
           } else if (successBehavior === "redirect") {
@@ -1866,6 +1866,7 @@ export function QuickBookingForm({
 
       submissionKey.current = null;
       setUnresolvedSubmission(null);
+      notifyBookingsChanged();
       if (onSuccess) {
         onSuccess({
           bookingId: result.bookingId,
@@ -1879,7 +1880,6 @@ export function QuickBookingForm({
         toast.success("Booking saved", {
           description: result.warning ?? "The booking is now in the CRM workspace.",
         });
-        notifyBookingsChanged();
         if (successBehavior === "redirect") {
           const params = new URLSearchParams({
             date,

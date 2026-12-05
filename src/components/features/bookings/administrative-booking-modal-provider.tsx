@@ -12,7 +12,6 @@ import {
 } from "react";
 import { CalendarPlus, Loader2 } from "lucide-react";
 import { toast } from "sonner";
-import { notifyBookingsChanged } from "@/lib/bookings/bookings-client-events";
 import {
   AdminDialog,
   AdminOverlayBody,
@@ -307,7 +306,6 @@ export function AdministrativeBookingModalProvider({
               onCancel={requestClose}
               onSuccess={(result) => {
                 closeBookingModal();
-                notifyBookingsChanged();
                 toast.success(
                   request?.rescheduleBookingId ? "Booking rescheduled successfully." : "Booking created",
                   {

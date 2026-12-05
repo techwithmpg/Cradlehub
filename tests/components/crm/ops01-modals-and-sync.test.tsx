@@ -158,7 +158,14 @@ import { QuickBookingForm } from "@/components/features/bookings/quick-booking-f
 import { RoomAssignmentModal } from "@/components/features/bookings/room-assignment-modal";
 import { patchCrmBookingsDataFromDelta } from "@/components/features/bookings/crm-bookings-view";
 import { BookingsTable } from "@/components/features/bookings/bookings-table";
+import { PaymentActionMenu } from "@/components/features/dashboard/payment-action-menu";
+import { ScheduleDetailsPanel } from "@/components/features/schedule/schedule-details-panel";
+import { ControlBookingCard } from "@/components/features/control-console/control-booking-card";
+import { patchCrmTodayDataFromDelta } from "@/components/features/crm/today/crm-today-shell";
+import { patchCrmCashFlowDataFromDelta } from "@/components/features/cash-flow/use-live-crm-cash-flow-data";
 import type { CrmBookingsOperationalData } from "@/lib/queries/crm-bookings-operational";
+import type { CrmTodayOperationalData } from "@/lib/queries/crm-today-operational";
+import type { CrmCashFlowWorkspacePayload } from "@/components/features/cash-flow/crm-cash-flow-workspace-data";
 import type { CrmBookingGroup } from "@/lib/bookings/crm-booking-groups";
 import type { WorkspaceBookingRow } from "@/components/features/bookings/booking-workspace-types";
 import type { CradleFlowBooking } from "@/lib/crm/cradle-flow";
@@ -713,7 +720,7 @@ describe("OPS01 Pass 1 Modal, Sync & Settlement Regression Suite", () => {
 
     expect(onSuccess).toHaveBeenCalledTimes(1);
     expect(mocks.toastSuccess).not.toHaveBeenCalled();
-    expect(mocks.notifyBookingsChanged).not.toHaveBeenCalled();
+    expect(mocks.notifyBookingsChanged).toHaveBeenCalledTimes(1);
   });
 
   it("OPS01-D16b & OPS01-D16d: surfaces turnoverWarning on completion and re-keys RoomAssignmentModal when timeslot changes", async () => {
@@ -1002,5 +1009,312 @@ describe("OPS01 Pass 1 Modal, Sync & Settlement Regression Suite", () => {
         { description: "Turnover sync failed for Suite 1." }
       );
     });
+  });
+
+  it("OPS01 Release Gate: PaymentActionMenu, BookingsTable, ScheduleDetailsPanel, and ControlBookingCard route order-backed bookings through Cash Flow without calling legacy paymentAction", async () => {
+    const legacyPayFn = vi.fn().mockResolvedValue({ success: true });
+
+    // 1. Direct PaymentActionMenu with orderId opens CradleFlowFinancialEntry and never calls legacyPayFn
+    render(
+      <PaymentActionMenu
+        bookingId={BOOKING_ID}
+        orderId={ORDER_ID}
+        branchId={BRANCH_ID}
+        paymentStatus="unpaid"
+        paymentMethod="pay_on_site"
+        amountPaid={0}
+        pricePaid={1000}
+        paymentAction={legacyPayFn}
+        triggerLabel="Manage"
+      />
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Manage/i }));
+    await waitFor(() => {
+      const entry = screen.getByTestId("financial-entry-mock");
+      expect(entry.getAttribute("data-order-id")).toBe(ORDER_ID);
+    });
+    expect(legacyPayFn).not.toHaveBeenCalled();
+
+    cleanup();
+
+    // 2. PaymentActionMenu WITHOUT orderId preserves standalone legacy payment menu
+    render(
+      <PaymentActionMenu
+        bookingId={BOOKING_ID}
+        orderId={null}
+        paymentStatus="unpaid"
+        paymentMethod="pay_on_site"
+        amountPaid={0}
+        pricePaid={1000}
+        paymentAction={legacyPayFn}
+        triggerLabel="LegacyPay"
+      />
+    );
+    fireEvent.click(screen.getByRole("button", { name: /LegacyPay/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Cash" }));
+    await waitFor(() => {
+      expect(legacyPayFn).toHaveBeenCalledWith({
+        bookingId: BOOKING_ID,
+        paymentMethod: "cash",
+        paymentStatus: "paid",
+        amountPaid: 1000,
+        paymentReference: undefined,
+      });
+    });
+
+    cleanup();
+    legacyPayFn.mockClear();
+
+    // 3. BookingsTable (used in /manager/bookings, /owner/bookings, /crm/bookings) routes order-backed row through Cash Flow
+    const orderRow = makeWorkspaceRow({
+      order_id: ORDER_ID,
+      status: "confirmed",
+      booking_progress_status: "waiting",
+      payment_status: "unpaid",
+    });
+    render(
+      <BookingsTable
+        bookings={[orderRow]}
+        allBookings={[orderRow]}
+        viewerRole="manager"
+        dispatchHref="/crm/dispatch"
+        search=""
+        initialSelectedId={BOOKING_ID}
+        paymentAction={legacyPayFn}
+        onBookingsChanged={vi.fn()}
+      />
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Manage/i }));
+    await waitFor(() => {
+      expect(screen.getByTestId("financial-entry-mock").getAttribute("data-order-id")).toBe(ORDER_ID);
+    });
+    expect(legacyPayFn).not.toHaveBeenCalled();
+
+    cleanup();
+
+    // 4. ScheduleDetailsPanel (/manager/schedule, /owner/schedule) routes order-backed booking through Cash Flow
+    render(
+      <ScheduleDetailsPanel
+        booking={{
+          id: BOOKING_ID,
+          order_id: ORDER_ID,
+          start_time: "14:00:00",
+          end_time: "15:00:00",
+          service: "Massage",
+          customer: "Guest One",
+          status: "confirmed",
+          type: "walkin",
+          resource_id: null,
+          resource_name: null,
+          payment_method: "pay_on_site",
+          payment_status: "unpaid",
+          amount_paid: 0,
+        }}
+        branchId={BRANCH_ID}
+        staffName="Ana Therapist"
+        branchResources={[]}
+        date="2026-12-20"
+        viewerRole="owner"
+        paymentAction={legacyPayFn}
+        onClose={vi.fn()}
+      />
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Take Payment/i }));
+    await waitFor(() => {
+      expect(screen.getByTestId("financial-entry-mock").getAttribute("data-order-id")).toBe(ORDER_ID);
+    });
+    expect(legacyPayFn).not.toHaveBeenCalled();
+
+    cleanup();
+
+    // 5. ControlBookingCard (/manager/control) routes order-backed booking through Cash Flow
+    render(
+      <ControlBookingCard
+        booking={{
+          id: BOOKING_ID,
+          order_id: ORDER_ID,
+          start_time: "14:00:00",
+          end_time: "15:00:00",
+          status: "confirmed",
+          type: "walkin",
+          travel_buffer_mins: null,
+          payment_status: "unpaid",
+          payment_method: "pay_on_site",
+          amount_paid: 0,
+          price_paid: 1000,
+          customer_name: "Guest One",
+          service_name: "Massage",
+          service_duration: 60,
+          staff_name: "Ana Therapist",
+          resource_name: "Suite 1",
+        }}
+        viewerRole="manager"
+        paymentAction={legacyPayFn}
+      />
+    );
+    fireEvent.click(screen.getByRole("button", { name: /^Pay\s*▾?$/i }));
+    await waitFor(() => {
+      expect(screen.getByTestId("financial-entry-mock").getAttribute("data-order-id")).toBe(ORDER_ID);
+    });
+    expect(legacyPayFn).not.toHaveBeenCalled();
+  });
+
+  it("OPS01 Release Gate: incomplete workspace deltas remain dirty across Today, Bookings, and Cash Flow", () => {
+    const todayBase = {
+      queueData: [
+        {
+          id: BOOKING_ID,
+          order_id: ORDER_ID,
+          booking_date: "2026-12-20",
+          start_time: "14:00:00",
+          end_time: "15:00:00",
+          status: "confirmed",
+          staff_id: STAFF_ID,
+          staff_name: "Ana Therapist",
+          resource_id: ROOM_ID,
+          resource_name: "Suite 1",
+          amount_paid: 0,
+          order_amount_paid: 0,
+          order_total_amount: 1000,
+          order_payment_status: "unpaid",
+          payment_status: "unpaid",
+          payment_method: "pay_on_site",
+        },
+      ],
+    } as unknown as CrmTodayOperationalData;
+
+    const bookingsBase = {
+      branchId: BRANCH_ID,
+      date: "2026-12-20",
+      bookings: [makeWorkspaceRow({ resource_id: ROOM_ID, branch_resources: { id: ROOM_ID, name: "Suite 1" } })],
+    } as unknown as CrmBookingsOperationalData;
+
+    const cashFlowBase = {
+      request: { date: "2026-12-20", page: 1 },
+      data: {
+        branchId: BRANCH_ID,
+        payableOrders: [
+          {
+            id: ORDER_ID,
+            readyForCheckout: false,
+            amountPaid: 0,
+            remainingBalance: 1000,
+            payableItems: [
+              { id: "pi-1", bookingId: BOOKING_ID, description: "Massage", amount: 500, itemType: "service" },
+              { id: "pi-2", bookingId: "550e8400-e29b-41d4-a716-446655440039", description: "Guest 2", amount: 500, itemType: "service" },
+            ],
+          },
+        ],
+      },
+    } as unknown as CrmCashFlowWorkspacePayload;
+
+    // 1. Changed date keeps Today and Bookings dirty
+    expect(
+      patchCrmTodayDataFromDelta(todayBase, {
+        kind: "booking.status_patched",
+        branchId: BRANCH_ID,
+        timestamp: 1,
+        booking: { id: BOOKING_ID, branchId: BRANCH_ID, bookingDate: "2026-12-25" },
+      })
+    ).toBe(todayBase);
+    expect(
+      patchCrmBookingsDataFromDelta(bookingsBase, { id: BOOKING_ID, bookingDate: "2026-12-25" })
+    ).toBe(bookingsBase);
+
+    // 2. Incomplete time (startTime without endTime) keeps dirty
+    expect(
+      patchCrmTodayDataFromDelta(todayBase, {
+        kind: "booking.status_patched",
+        branchId: BRANCH_ID,
+        timestamp: 1,
+        booking: { id: BOOKING_ID, branchId: BRANCH_ID, startTime: "16:00:00" },
+      })
+    ).toBe(todayBase);
+    expect(
+      patchCrmBookingsDataFromDelta(bookingsBase, { id: BOOKING_ID, startTime: "16:00:00" })
+    ).toBe(bookingsBase);
+
+    // 3. Staff & room reassignment without joined names (undefined or null) keeps dirty
+    expect(
+      patchCrmTodayDataFromDelta(todayBase, {
+        kind: "booking.status_patched",
+        branchId: BRANCH_ID,
+        timestamp: 1,
+        booking: { id: BOOKING_ID, branchId: BRANCH_ID, staffId: STAFF_2_ID, staffName: null },
+      })
+    ).toBe(todayBase);
+    expect(
+      patchCrmTodayDataFromDelta(todayBase, {
+        kind: "booking.status_patched",
+        branchId: BRANCH_ID,
+        timestamp: 1,
+        booking: { id: BOOKING_ID, branchId: BRANCH_ID, resourceId: "room-new" },
+      })
+    ).toBe(todayBase);
+
+    // 4. Newly inserted booking (!existing) keeps dirty
+    expect(
+      patchCrmTodayDataFromDelta(todayBase, {
+        kind: "booking.upserted",
+        branchId: BRANCH_ID,
+        timestamp: 1,
+        booking: { id: "new-booking-id", branchId: BRANCH_ID, status: "confirmed" },
+      })
+    ).toBe(todayBase);
+    expect(
+      patchCrmBookingsDataFromDelta(bookingsBase, { id: "new-booking-id", status: "confirmed" })
+    ).toBe(bookingsBase);
+
+    // 5. Financial payment delta keeps Today and Cash Flow dirty (never fabricates snapshot totals)
+    expect(
+      patchCrmTodayDataFromDelta(todayBase, {
+        kind: "financial.payment_recorded",
+        branchId: BRANCH_ID,
+        timestamp: 1,
+        payment: {
+          branchId: BRANCH_ID,
+          businessDate: "2026-12-20",
+          transactionId: "txn-1",
+          orderId: ORDER_ID,
+          amount: 1000,
+          paymentMethod: "cash",
+          occurredAt: "2026-12-20T08:00:00Z",
+        },
+      })
+    ).toBe(todayBase);
+    expect(
+      patchCrmCashFlowDataFromDelta(cashFlowBase, {
+        kind: "financial.payment_recorded",
+        branchId: BRANCH_ID,
+        timestamp: 1,
+        payment: {
+          branchId: BRANCH_ID,
+          businessDate: "2026-12-20",
+          transactionId: "txn-1",
+          orderId: ORDER_ID,
+          amount: 1000,
+          paymentMethod: "cash",
+          occurredAt: "2026-12-20T08:00:00Z",
+        },
+      })
+    ).toBe(cashFlowBase);
+
+    // 6. Cancellation / completion: patches valid single-row state cleanly, keeps multi-child Cash Flow order dirty
+    const cancelledToday = patchCrmTodayDataFromDelta(todayBase, {
+      kind: "booking.status_patched",
+      branchId: BRANCH_ID,
+      timestamp: 1,
+      booking: { id: BOOKING_ID, branchId: BRANCH_ID, status: "cancelled" },
+    });
+    expect(cancelledToday.queueData[0]?.status).toBe("cancelled");
+
+    expect(
+      patchCrmCashFlowDataFromDelta(cashFlowBase, {
+        kind: "booking.status_patched",
+        branchId: BRANCH_ID,
+        timestamp: 1,
+        booking: { id: BOOKING_ID, orderId: ORDER_ID, branchId: BRANCH_ID, status: "completed" },
+      })
+    ).toBe(cashFlowBase);
   });
 });

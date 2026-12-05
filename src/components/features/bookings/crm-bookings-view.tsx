@@ -87,6 +87,15 @@ export function patchCrmBookingsDataFromDelta(
 ): CrmBookingsOperationalData {
   const existing = current.bookings.find((row) => row.id === b.id);
   if (!existing) return current;
+  if (b.bookingDate !== undefined && b.bookingDate !== existing.booking_date) {
+    return current;
+  }
+  const incompleteTimeChange =
+    (b.startTime !== undefined && b.startTime !== existing.start_time && b.endTime === undefined) ||
+    (b.endTime !== undefined && b.endTime !== existing.end_time && b.startTime === undefined);
+  if (incompleteTimeChange) {
+    return current;
+  }
   const staffChangedMissingName =
     b.staffId !== undefined &&
     b.staffId !== null &&

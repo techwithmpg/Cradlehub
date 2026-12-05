@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   resolveStaffScheduleExceptionSignals: vi.fn().mockResolvedValue(undefined),
   recordBookingPaymentChange: vi.fn(),
   getBookingPaymentGate: vi.fn().mockReturnValue({ allowed: true }),
+  logError: vi.fn(),
   getBranchBookingRulesOrDefault: vi.fn().mockResolvedValue({
     inSpaStartTime: "09:00",
     inSpaEndTime: "21:00",
@@ -103,7 +104,7 @@ vi.mock("@/lib/bookings/staff-schedule-exception-signals", () => ({
   resolveStaffScheduleExceptionSignals: mocks.resolveStaffScheduleExceptionSignals,
 }));
 vi.mock("@/lib/logger", () => ({
-  logError: vi.fn(),
+  logError: mocks.logError,
   logBusinessEvent: vi.fn(),
 }));
 vi.mock("@/lib/bookings/payment-transaction", () => ({
@@ -129,6 +130,8 @@ import {
   shouldNotifyBookingStaff,
   updateBookingNotes,
 } from "@/lib/bookings/crm-booking-operations";
+import { assignBookingRoomAction } from "@/app/(dashboard)/crm/bookings/actions";
+import { recordLegacyBookingPaymentAction } from "@/lib/cash-flow/cash-flow-actions";
 import { updateBookingPaymentAction } from "@/app/(dashboard)/manager/bookings/actions";
 import { ownerUpdateBookingPaymentAction } from "@/app/(dashboard)/owner/bookings/actions";
 import { commitSessionExtensionAction } from "@/lib/bookings/session-extension-actions";
@@ -1045,5 +1048,288 @@ describe("OPS01-D01 getAvailableSlotsMulti slot & room self-exclusion", () => {
     });
     expect(withExclude.find((s) => s.slot_time === "14:00:00")?.available).toBe(true);
     expect(withExclude.find((s) => s.slot_time === "16:00:00")?.available).toBe(false);
+  });
+});
+
+describe("OPS01 Release Gate: Legacy payment guard & transactional integrity scenarios", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.authGetUser.mockResolvedValue({ data: { user: { id: "auth-crm-1" } } });
+    mocks.recordBookingPaymentChange.mockResolvedValue({
+      ok: true,
+      booking: { id: BOOKING_ID, branch_id: BRANCH_ID },
+      transactionId: "txn-legacy-1",
+      paymentDelta: 1000,
+      reconciliationWarning: null,
+      isIdempotentReplay: false,
+    });
+  });
+
+  it("recordLegacyBookingPaymentAction rejects order-backed bookings with SOURCE_MISMATCH and allows standalone rows", async () => {
+    mocks.serverFrom.mockImplementationOnce(() =>
+      createQueryChain({
+        data: {
+          id: BOOKING_ID,
+          branch_id: BRANCH_ID,
+          order_id: ORDER_ID,
+          amount_paid: 0,
+          payment_status: "unpaid",
+          status: "completed",
+          metadata: { price_paid: 1000 },
+        },
+        error: null,
+      })
+    );
+
+    const rejected = await recordLegacyBookingPaymentAction({
+      bookingId: BOOKING_ID,
+      branchId: BRANCH_ID,
+      expectedAmountPaid: 0,
+      idempotencyKey: "idem-order-1",
+      payments: [
+        {
+          amount: 1000,
+          paymentMethod: "cash",
+          financialAccountId: "550e8400-e29b-41d4-a716-446655440090",
+        },
+      ],
+      businessDate: "2026-12-20",
+    });
+    expect(rejected.ok).toBe(false);
+    if (!rejected.ok) expect(rejected.code).toBe("SOURCE_MISMATCH");
+
+    mocks.serverFrom.mockImplementationOnce(() =>
+      createQueryChain({
+        data: {
+          id: BOOKING_ID,
+          branch_id: BRANCH_ID,
+          order_id: null,
+          amount_paid: 0,
+          payment_status: "unpaid",
+          status: "completed",
+          metadata: { price_paid: 1000 },
+        },
+        error: null,
+      })
+    );
+
+    const allowed = await recordLegacyBookingPaymentAction({
+      bookingId: BOOKING_ID,
+      branchId: BRANCH_ID,
+      expectedAmountPaid: 0,
+      idempotencyKey: "idem-legacy-1",
+      payments: [
+        {
+          amount: 1000,
+          paymentMethod: "cash",
+          financialAccountId: "550e8400-e29b-41d4-a716-446655440090",
+        },
+      ],
+      businessDate: "2026-12-20",
+    });
+    expect(allowed.ok).toBe(true);
+  });
+
+  it("maps concurrent assignBookingRoomAction 23P01 room constraint errors to SLOT_CONFLICT message", async () => {
+    const bookingRow = {
+      id: BOOKING_ID,
+      branch_id: BRANCH_ID,
+      booking_date: "2026-12-20",
+      start_time: "14:00:00",
+      end_time: "15:00:00",
+      status: "confirmed",
+      delivery_type: "in_spa",
+      type: "walkin",
+      metadata: null,
+    };
+    mocks.serverFrom.mockImplementation((table: string) => {
+      if (table === "staff") {
+        return createQueryChain({
+          data: { id: CRM_STAFF_ID, branch_id: BRANCH_ID, system_role: "crm", is_active: true },
+          error: null,
+        });
+      }
+      if (table === "bookings") {
+        return createQueryChain({ data: bookingRow, error: null });
+      }
+      return createQueryChain({ data: null, error: null });
+    });
+    mocks.isResourceAvailable.mockResolvedValueOnce(true);
+    mocks.adminFrom.mockImplementation((table: string) => {
+      if (table === "bookings") {
+        return {
+          select: vi.fn(() => createQueryChain({ data: bookingRow, error: null })),
+          update: vi.fn(() =>
+            createQueryChain({
+              data: null,
+              error: { code: "23P01", message: "BOOKING_RESOURCE_TIME_CONFLICT: race" },
+            })
+          ),
+        };
+      }
+      if (table === "branch_resources") {
+        return createQueryChain({
+          data: { id: ROOM_NEW, name: "Suite B", branch_id: BRANCH_ID, is_active: true, capacity: 1 },
+          error: null,
+        });
+      }
+      return createQueryChain({ data: null, error: null });
+    });
+
+    const res = await assignBookingRoomAction({
+      bookingId: BOOKING_ID,
+      resourceId: ROOM_NEW,
+    });
+
+    expect(res.success).toBe(false);
+    expect(res.error).toContain("selected room");
+  });
+
+  it("tests deposit-followed-by-extension, multiple sequential extensions, duplicate concurrent rejection, and failed compensating rollback disclosure", async () => {
+    let bookingState = {
+      id: BOOKING_ID,
+      order_id: ORDER_ID,
+      branch_id: BRANCH_ID,
+      booking_date: "2099-12-20",
+      start_time: "14:00:00",
+      end_time: "15:00:00",
+      status: "in_progress",
+      booking_progress_status: "session_started",
+      staff_id: STAFF_OLD,
+      service_id: SERVICE_ID,
+      session_started_at: "2099-12-20T06:00:00.000Z",
+      session_due_at: "2099-12-20T07:00:00.000Z",
+      payment_status: "partial",
+      amount_paid: 300,
+      metadata: { duration_minutes: 60, price_paid: 1000 },
+      services: {
+        id: SERVICE_ID,
+        name: "Massage",
+        duration_minutes: 60,
+        price: 1000,
+        duration_policy: "extendable",
+      },
+      customers: { full_name: "Guest One" },
+    };
+    let orderMeta = { total_amount: 1000, subtotal_amount: 1000, payment_received: false };
+    const payableRows: Array<Record<string, unknown>> = [{ id: "pi-1", sequence: 1 }];
+    let forceConcurrentEmptyBookingUpdate = false;
+    let forcePayableInsertFailure = false;
+    let forceBookingRollbackFailure = false;
+
+    mocks.adminFrom.mockImplementation((table: string) => {
+      switch (table) {
+        case "staff":
+          return createQueryChain({
+            data: { id: CRM_STAFF_ID, branch_id: BRANCH_ID, system_role: "crm", is_active: true },
+            error: null,
+          });
+        case "staff_services":
+          return createQueryChain({ data: [{ staff_id: STAFF_OLD, service_id: SERVICE_ID }], error: null });
+        case "services":
+          return createQueryChain({
+            data: [
+              {
+                id: SERVICE_ID,
+                name: "Massage",
+                duration_minutes: 60,
+                buffer_before: 0,
+                buffer_after: 0,
+                service_categories: { name: "Massage" },
+              },
+            ],
+            error: null,
+          });
+        case "branch_services":
+          return createQueryChain({ data: [{ service_id: SERVICE_ID, custom_duration_minutes: null }], error: null });
+        case "staff_shift_checkins":
+        case "staff_schedules":
+        case "schedule_overrides":
+          return createQueryChain({ data: [], error: null });
+        case "bookings":
+          return {
+            select: vi.fn((cols: string) => {
+              if (cols.includes("session_due_at")) {
+                return createQueryChain({ data: bookingState, error: null });
+              }
+              return createQueryChain({ data: [], error: null });
+            }),
+            update: vi.fn((payload: Record<string, unknown>) => {
+              // Compensating rollback writes original session_extensions/end_time ("16:00:00" when rolling back step 4)
+              if (forceBookingRollbackFailure && payload.end_time === "16:00:00") {
+                return createQueryChain({ data: null, error: { message: "network timeout during rollback" } });
+              }
+              // Concurrent optimistic guard check when extending
+              if (forceConcurrentEmptyBookingUpdate && payload.end_time !== bookingState.end_time) {
+                return createQueryChain({ data: [], error: null });
+              }
+              if (payload.end_time) {
+                bookingState = {
+                  ...bookingState,
+                  end_time: String(payload.end_time),
+                  ...(payload.session_due_at ? { session_due_at: String(payload.session_due_at) } : {}),
+                  ...(payload.payment_status ? { payment_status: String(payload.payment_status) } : {}),
+                  ...(payload.metadata ? { metadata: payload.metadata as typeof bookingState.metadata } : {}),
+                };
+              }
+              return createQueryChain({ data: [{ id: BOOKING_ID }], error: null });
+            }),
+          };
+        case "booking_orders":
+          return {
+            select: vi.fn(() => createQueryChain({ data: { id: ORDER_ID, metadata: orderMeta }, error: null })),
+            update: vi.fn((payload: { metadata: typeof orderMeta }) => {
+              orderMeta = payload.metadata;
+              return createQueryChain({ data: [{ id: ORDER_ID }], error: null });
+            }),
+          };
+        case "order_payable_items":
+          return {
+            select: vi.fn(() => createQueryChain({ data: payableRows, error: null })),
+            insert: vi.fn(async (row: Record<string, unknown>) => {
+              if (forcePayableInsertFailure) {
+                return { error: { message: "insert failed" } };
+              }
+              payableRows.push({ id: `pi-${payableRows.length + 1}`, ...row });
+              return { error: null };
+            }),
+          };
+        default:
+          return createQueryChain({ data: [], error: null });
+      }
+    });
+
+    // 1. Deposit (300 paid) followed by +30m extension -> total becomes 1500, sequence 2 appended
+    const ext1 = await commitSessionExtensionAction({ bookingId: BOOKING_ID, extraMinutes: 30 });
+    expect(ext1.ok).toBe(true);
+    expect(orderMeta.total_amount).toBe(1500);
+    expect(payableRows).toHaveLength(2);
+    expect(bookingState.end_time).toBe("15:30:00");
+
+    // 2. Second sequential +30m extension -> total becomes 2000, sequence 3 appended
+    const ext2 = await commitSessionExtensionAction({ bookingId: BOOKING_ID, extraMinutes: 30 });
+    expect(ext2.ok).toBe(true);
+    expect(orderMeta.total_amount).toBe(2000);
+    expect(payableRows).toHaveLength(3);
+    expect(bookingState.end_time).toBe("16:00:00");
+
+    // 3. Duplicate / concurrent extension fails optimistic guard without adding payables
+    forceConcurrentEmptyBookingUpdate = true;
+    const dupRes = await commitSessionExtensionAction({ bookingId: BOOKING_ID, extraMinutes: 30 });
+    expect(dupRes.ok).toBe(false);
+    expect(dupRes.message).toContain("changed concurrently");
+    expect(payableRows).toHaveLength(3);
+    forceConcurrentEmptyBookingUpdate = false;
+
+    // 4. Payable insert failure + compensating booking rollback failure logs critical error & discloses risk
+    forcePayableInsertFailure = true;
+    forceBookingRollbackFailure = true;
+    const rbFailRes = await commitSessionExtensionAction({ bookingId: BOOKING_ID, extraMinutes: 30 });
+    expect(rbFailRes.ok).toBe(false);
+    expect(rbFailRes.message).toContain("compensating rollback failed");
+    expect(mocks.logError).toHaveBeenCalledWith(
+      "session_extension_rollback_booking_failed",
+      expect.objectContaining({ bookingId: BOOKING_ID, orderId: ORDER_ID })
+    );
   });
 });
