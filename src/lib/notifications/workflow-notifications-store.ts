@@ -124,6 +124,26 @@ export async function createNotificationOnce(input: CreateNotificationInput): Pr
   return true;
 }
 
+/** Dispatches background Web Push for notification rows inserted inside transactional SQL RPCs. */
+export async function dispatchPushForNotificationIds(ids: readonly (string | null | undefined)[]): Promise<void> {
+  const uniqueIds = [...new Set(ids.filter((id): id is string => typeof id === "string" && id.trim().length > 0))];
+  if (uniqueIds.length === 0) return;
+
+  try {
+    const admin = createAdminClient();
+    const { data, error } = await admin
+      .from("workspace_notifications")
+      .select("*")
+      .in("id", uniqueIds);
+    if (error || !Array.isArray(data)) return;
+    await Promise.allSettled(
+      data.map((row) => Promise.resolve(deliverWorkspaceNotificationPush(row)))
+    );
+  } catch {
+    // Non-fatal: notification persistence and Realtime remain intact even if push dispatch fails
+  }
+}
+
 export async function markNotificationResolved(input: MarkNotificationResolvedInput): Promise<void> {
   const admin = createAdminClient();
   let query = admin

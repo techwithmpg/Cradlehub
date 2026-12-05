@@ -3,7 +3,10 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { createOrUpdateNotification } from "@/lib/notifications/workflow-notifications-store";
+import {
+  createOrUpdateNotification,
+  dispatchPushForNotificationIds,
+} from "@/lib/notifications/workflow-notifications-store";
 import {
   dayOfWeekFromDateString,
   resolveScheduleForStaffDay,
@@ -960,7 +963,13 @@ export async function createSingleShiftCoordinationRequest(params: {
         };
       }
 
-      const payload = (rpcData ?? {}) as { ok?: boolean; code?: string; message?: string; request_id?: string };
+      const payload = (rpcData ?? {}) as {
+        ok?: boolean;
+        code?: string;
+        message?: string;
+        request_id?: string;
+        notification_id?: string | null;
+      };
       if (!payload.ok) {
         return {
           ok: false,
@@ -969,6 +978,10 @@ export async function createSingleShiftCoordinationRequest(params: {
               ? `${staffLabel(resolved.requester)} already has a pending shift request for ${formatManilaDateLabel(params.targetDate)}.`
               : payload.message || "Could not create shift request.",
         };
+      }
+
+      if (payload.notification_id && typeof dispatchPushForNotificationIds === "function") {
+        void dispatchPushForNotificationIds([payload.notification_id]).catch(() => undefined);
       }
 
       revalidateShiftCoordinationPaths();
@@ -1466,9 +1479,21 @@ export async function respondToShiftCoordinationRequest(params: {
         };
       }
 
-      const payload = (rpcData ?? {}) as { ok?: boolean; code?: string; message?: string };
+      const payload = (rpcData ?? {}) as {
+        ok?: boolean;
+        code?: string;
+        message?: string;
+        requester_notification_id?: string | null;
+        crm_notification_id?: string | null;
+      };
       if (payload.ok) {
         completedAtomicallyViaRpc = true;
+        if (typeof dispatchPushForNotificationIds === "function") {
+          void dispatchPushForNotificationIds([
+            payload.requester_notification_id,
+            payload.crm_notification_id,
+          ]).catch(() => undefined);
+        }
       } else if (payload.code !== "NOT_FOUND") {
         // Authoritative conflict / expired / race rejection — never fall back to legacy path
         return {

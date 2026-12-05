@@ -148,6 +148,7 @@ vi.mock("@/lib/supabase/admin", () => ({
 }));
 vi.mock("@/lib/notifications/workflow-notifications-store", () => ({
   createOrUpdateNotification: createOrUpdateNotificationMock,
+  dispatchPushForNotificationIds: vi.fn(async () => undefined),
 }));
 vi.mock("@/lib/optimization/auto-reevaluate", () => ({
   scheduleBranchOptimizationReevaluation: vi.fn(),

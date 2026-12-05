@@ -286,6 +286,8 @@ DECLARE
   v_fits_midnight boolean;
   v_superseded_ids uuid[];
   v_superseded_notif_ids uuid[];
+  v_requester_notification_id uuid;
+  v_crm_notification_id uuid;
 BEGIN
   IF p_actor_staff_id IS NULL OR (p_request_id IS NULL AND p_notification_id IS NULL) THEN
     RETURN jsonb_build_object('ok', false, 'code', 'INVALID_INPUT', 'message', 'Missing acceptance identifiers.');
@@ -555,7 +557,8 @@ BEGIN
       v_now
     )
     ON CONFLICT (dedupe_key) WHERE (dedupe_key IS NOT NULL AND status IN ('unread', 'read'))
-    DO NOTHING;
+    DO NOTHING
+    RETURNING id INTO v_requester_notification_id;
   END IF;
 
   IF p_crm_notification IS NOT NULL AND jsonb_typeof(p_crm_notification) = 'object' THEN
@@ -582,13 +585,16 @@ BEGIN
       v_now
     )
     ON CONFLICT (dedupe_key) WHERE (dedupe_key IS NOT NULL AND status IN ('unread', 'read'))
-    DO NOTHING;
+    DO NOTHING
+    RETURNING id INTO v_crm_notification_id;
   END IF;
 
   RETURN jsonb_build_object(
     'ok', true,
     'request_id', v_req.id,
-    'superseded_count', COALESCE(cardinality(v_superseded_ids), 0)
+    'superseded_count', COALESCE(cardinality(v_superseded_ids), 0),
+    'requester_notification_id', v_requester_notification_id,
+    'crm_notification_id', v_crm_notification_id
   );
 END;
 $$;
