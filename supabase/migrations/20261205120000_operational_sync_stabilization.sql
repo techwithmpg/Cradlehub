@@ -537,7 +537,17 @@ CREATE POLICY "push_subscriptions_update_own_scope"
     )
   );
 
--- ─── 5. WORKFLOW TASKS REALTIME RLS (TURNOVERS FOR UTILITY & CRM/MANAGER) ─────
+-- ─── 5. WORKFLOW TASKS REALTIME RLS & ACTION HREF CONSTRAINTS (/staff ROUTES) ─
+ALTER TABLE public.workspace_notifications DROP CONSTRAINT IF EXISTS workspace_notifications_action_href_check;
+ALTER TABLE public.workspace_notifications
+  ADD CONSTRAINT workspace_notifications_action_href_check
+  CHECK ((action_href IS NULL) OR (action_href ~ '^/(owner|manager|crm|staff|staff-portal|driver|utility)(/|$)'::text));
+
+ALTER TABLE public.workflow_tasks DROP CONSTRAINT IF EXISTS workflow_tasks_action_href_check;
+ALTER TABLE public.workflow_tasks
+  ADD CONSTRAINT workflow_tasks_action_href_check
+  CHECK ((action_href IS NULL) OR (action_href ~ '^/(owner|manager|crm|staff|staff-portal|driver|utility)(/|$)'::text));
+
 DROP POLICY IF EXISTS "workflow_select_unified" ON public.workflow_tasks;
 CREATE POLICY "workflow_select_unified" ON public.workflow_tasks
   AS PERMISSIVE FOR SELECT TO authenticated

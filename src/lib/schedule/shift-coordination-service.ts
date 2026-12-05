@@ -233,6 +233,16 @@ function revalidateShiftCoordinationPaths() {
   revalidatePath("/crm/bookings");
 }
 
+type ShiftCoordinationRpcFn = (
+  fn: string,
+  params: Record<string, unknown>
+) => Promise<{ data: unknown; error: { message?: string; code?: string } | null }>;
+
+function getShiftCoordinationRpc(admin: ReturnType<typeof createAdminClient>): ShiftCoordinationRpcFn | null {
+  const candidate = (admin as unknown as { rpc?: unknown }).rpc;
+  return typeof candidate === "function" ? (candidate as ShiftCoordinationRpcFn).bind(admin) : null;
+}
+
 export async function getPortalDataForStaff(me: StaffMemberRow): Promise<ShiftRequestsPortalData> {
   if (!me.branch_id) {
     return { ok: false, error: "Staff branch assignment is missing." };
@@ -895,6 +905,84 @@ export async function createSingleShiftCoordinationRequest(params: {
     note: cleanedNote,
   };
 
+  const admin = createAdminClient();
+  const dedupeKey = `shift-swap-req:${params.targetDate}:${resolved.requester.id}:${resolved.colleague.id}`;
+  const shiftRpc = getShiftCoordinationRpc(admin);
+
+  if (shiftRpc) {
+    const { data: rpcData, error: rpcError } = await shiftRpc(
+      "create_shift_coordination_request_atomic",
+      {
+        p_branch_id: params.branchId,
+        p_target_date: params.targetDate,
+        p_request_kind: params.requestKind,
+        p_initiator_mode: params.initiatorMode,
+        p_requester_staff_id: resolved.requester.id,
+        p_colleague_staff_id: resolved.colleague.id,
+        p_actor_staff_id: params.actorStaffId ?? resolved.requester.id,
+        p_crm_coordinator_name: params.crmCoordinatorName ?? null,
+        p_requester_shift_snapshot: resolved.requesterShift,
+        p_colleague_shift_snapshot: resolved.colleagueShift,
+        p_note: cleanedNote,
+        p_metadata: metadata,
+        p_notification: {
+          targetWorkspace: target.targetWorkspace,
+          title,
+          body,
+          actionHref: target.actionHref,
+          priority: "high",
+          dedupeKey,
+          metadata,
+        },
+        p_request_id: requestId,
+      }
+    );
+
+    const errCode = (rpcError as { code?: string } | null)?.code;
+    const isMissingFn =
+      errCode === "PGRST202" ||
+      errCode === "42883" ||
+      Boolean(rpcError?.message?.includes("create_shift_coordination_request_atomic"));
+
+    if (!isMissingFn) {
+      if (rpcError) {
+        logError("shift_coordination.create_rpc_failed", {
+          branchId: params.branchId,
+          targetDate: params.targetDate,
+          error: rpcError,
+        });
+        return {
+          ok: false,
+          message:
+            params.requestKind === "coverage"
+              ? "Could not send coverage request. Please try again."
+              : "Could not send shift swap request. Please try again.",
+        };
+      }
+
+      const payload = (rpcData ?? {}) as { ok?: boolean; code?: string; message?: string; request_id?: string };
+      if (!payload.ok) {
+        return {
+          ok: false,
+          message:
+            payload.code === "DUPLICATE_PENDING"
+              ? `${staffLabel(resolved.requester)} already has a pending shift request for ${formatManilaDateLabel(params.targetDate)}.`
+              : payload.message || "Could not create shift request.",
+        };
+      }
+
+      revalidateShiftCoordinationPaths();
+      return {
+        ok: true,
+        requestId: payload.request_id ?? requestId,
+        message:
+          params.requestKind === "coverage"
+            ? `Coverage request sent to ${colleagueName}. They will receive an instant notification to accept or decline.`
+            : `Shift swap request sent to ${colleagueName}. They will receive an instant notification to accept or decline.`,
+      };
+    }
+  }
+
   const sent = await createOrUpdateNotification({
     branchId: params.branchId,
     targetWorkspace: target.targetWorkspace,
@@ -908,7 +996,7 @@ export async function createSingleShiftCoordinationRequest(params: {
     actionHref: target.actionHref,
     priority: "high",
     requiresAction: true,
-    dedupeKey: `shift-swap-req:${params.targetDate}:${resolved.requester.id}:${resolved.colleague.id}`,
+    dedupeKey,
     metadata,
   });
 
@@ -1080,27 +1168,63 @@ export async function respondToShiftCoordinationRequest(params: {
     const isCancel = requesterStaffId === actor.id;
     const outcome = isCancel ? "cancelled" : "declined";
     const nowIso = new Date().toISOString();
+    const shiftRpc = getShiftCoordinationRpc(admin);
+    let resolvedViaRpc = false;
 
-    const { data: resolvedRow } = await admin
-      .from("workspace_notifications")
-      .update({
-        status: "resolved",
-        resolved_at: nowIso,
-        requires_action: false,
-        metadata: {
-          ...meta,
-          outcome,
-          respondedByStaffId: actor.id,
-          respondedAt: nowIso,
-        },
-      })
-      .eq("id", notification.id)
-      .in("status", ["unread", "read"])
-      .select("id")
-      .maybeSingle();
+    if (shiftRpc) {
+      const { data: rpcData, error: rpcError } = await shiftRpc(
+        "resolve_shift_coordination_request_atomic",
+        {
+          p_actor_staff_id: actor.id,
+          p_resolution: outcome,
+          p_request_id: requestId,
+          p_notification_id: notification.id,
+          p_branch_id: actor.branch_id,
+          p_metadata_patch: {
+            respondedByStaffId: actor.id,
+            respondedAt: nowIso,
+          },
+        }
+      );
 
-    if (!resolvedRow) {
-      return { ok: false, message: "This shift request was already updated." };
+      const errCode = (rpcError as { code?: string } | null)?.code;
+      const isMissingFn =
+        errCode === "PGRST202" ||
+        errCode === "42883" ||
+        Boolean(rpcError?.message?.includes("resolve_shift_coordination_request_atomic"));
+      const payload = (rpcData ?? {}) as { ok?: boolean; code?: string; message?: string };
+
+      if (!isMissingFn && !rpcError) {
+        if (payload.ok) {
+          resolvedViaRpc = true;
+        } else if (payload.code !== "NOT_FOUND") {
+          return { ok: false, message: payload.message || "This shift request was already updated." };
+        }
+      }
+    }
+
+    if (!resolvedViaRpc) {
+      const { data: resolvedRow } = await admin
+        .from("workspace_notifications")
+        .update({
+          status: "resolved",
+          resolved_at: nowIso,
+          requires_action: false,
+          metadata: {
+            ...meta,
+            outcome,
+            respondedByStaffId: actor.id,
+            respondedAt: nowIso,
+          },
+        })
+        .eq("id", notification.id)
+        .in("status", ["unread", "read"])
+        .select("id")
+        .maybeSingle();
+
+      if (!resolvedRow) {
+        return { ok: false, message: "This shift request was already updated." };
+      }
     }
 
     const peerIds = [requesterStaffId, colleagueStaffId].filter(Boolean);
@@ -1262,156 +1386,228 @@ export async function respondToShiftCoordinationRequest(params: {
     };
   }
 
-  // Atomically claim the pending notification BEFORE mutating schedule_overrides
-  const nowIso = new Date().toISOString();
-  const previousStatus = notification.status as "unread" | "read";
-  const { data: claimed, error: claimError } = await admin
-    .from("workspace_notifications")
-    .update({
-      status: "resolved",
-      resolved_at: nowIso,
-      requires_action: false,
-      metadata: {
-        ...meta,
-        requestId,
-        requestKind,
-        outcome: "accepted",
-        acceptedByStaffId: actor.id,
-        acceptedAt: nowIso,
-      },
-    })
-    .eq("id", notification.id)
-    .in("status", ["unread", "read"])
-    .select("id")
-    .maybeSingle();
-
-  if (claimError || !claimed) {
-    return {
-      ok: false,
-      message: "This shift request was already handled by another action.",
-    };
-  }
-
-  // Single-statement atomic batch upsert on UNIQUE(staff_id, override_date) — NO delete-before-insert!
-  const { error: upsertError } = await admin
-    .from("schedule_overrides")
-    .upsert(overrideUpserts, { onConflict: "staff_id,override_date" });
-
-  if (upsertError) {
-    // Compensate by restoring notification to open state so no request is lost
-    await admin
-      .from("workspace_notifications")
-      .update({
-        status: previousStatus,
-        resolved_at: null,
-        requires_action: true,
-        metadata: notification.metadata,
-      })
-      .eq("id", notification.id);
-
-    logError("shift_coordination.override_upsert_failed", {
-      notificationId: notification.id,
-      targetDate,
-      error: upsertError,
-    });
-    return {
-      ok: false,
-      message: "Could not update schedule overrides cleanly. No shifts were changed. Please try again.",
-    };
-  }
-
-  // Supersede any other open shift_swap_request notifications on targetDate involving either accepted participant
-  try {
-    const { data: otherOpen } = await admin
-      .from("workspace_notifications")
-      .select("id, metadata, actor_staff_id, recipient_staff_id")
-      .eq("branch_id", actor.branch_id)
-      .eq("type", "shift_swap_request")
-      .in("status", ["unread", "read"])
-      .neq("id", notification.id);
-
-    const supersedeIds: string[] = [];
-    for (const candidate of otherOpen ?? []) {
-      const cm = asMeta(candidate.metadata);
-      if (String(cm.targetDate ?? "") !== targetDate) continue;
-      const cReq = String(cm.requesterStaffId ?? candidate.actor_staff_id ?? "");
-      const cCol = String(cm.colleagueStaffId ?? candidate.recipient_staff_id ?? "");
-      if (
-        cReq === requesterStaffId ||
-        cReq === colleagueStaffId ||
-        cCol === requesterStaffId ||
-        cCol === colleagueStaffId
-      ) {
-        supersedeIds.push(candidate.id);
-      }
-    }
-    if (supersedeIds.length > 0) {
-      await admin
-        .from("workspace_notifications")
-        .update({
-          status: "resolved",
-          resolved_at: nowIso,
-          requires_action: false,
-        })
-        .in("id", supersedeIds);
-    }
-  } catch {
-    // Non-fatal cleanup
-  }
-
-  // 1. Notify Requester in their exact workspace
   const requesterTarget = resolveNotificationWorkspaceAndHref(live.requester, targetDate);
   const newRequesterScheduleText =
     requestKind === "coverage"
       ? `Day Off (Covered by ${colleagueName})`
       : live.colleagueShift.summary;
-  await createOrUpdateNotification({
-    branchId: actor.branch_id,
-    targetWorkspace: requesterTarget.targetWorkspace,
-    recipientStaffId: requesterStaffId,
-    actorStaffId: actor.id,
-    type: "shift_swap_accepted",
-    title: `${requestKind === "coverage" ? "Coverage" : "Shift Swap"} Confirmed for ${dateLabel}!`,
-    body: `${colleagueName} accepted your ${requestKind === "coverage" ? "coverage" : "shift swap"} request for ${dateLabel}. Your schedule is now: ${newRequesterScheduleText}.`,
-    entityType: "schedule",
-    entityId: requestId,
-    actionHref: requesterTarget.actionHref,
-    priority: "high",
-    requiresAction: false,
-    dedupeKey: `shift-swap-accepted:${requestId}:${requesterStaffId}`,
-    metadata: { ...meta, requestId, requestKind, outcome: "accepted" },
-  });
+  const requesterNotifTitle = `${requestKind === "coverage" ? "Coverage" : "Shift Swap"} Confirmed for ${dateLabel}!`;
+  const requesterNotifBody = `${colleagueName} accepted your ${requestKind === "coverage" ? "coverage" : "shift swap"} request for ${dateLabel}. Your schedule is now: ${newRequesterScheduleText}.`;
+  const requesterNotifDedupeKey = `shift-swap-accepted:${requestId}:${requesterStaffId}`;
+  const crmNotifTitle = `Temporary ${requestKind === "coverage" ? "Coverage" : "Shift Swap"} — ${dateLabel}`;
+  const crmNotifBody =
+    requestKind === "coverage"
+      ? `${colleagueName} is covering ${requesterName}'s ${live.requesterShift.summary} shift on ${dateLabel}.`
+      : `${colleagueName} (${live.requesterShift.summary}) and ${requesterName} (${live.colleagueShift.summary}) swapped shifts for ${dateLabel}.`;
+  const crmNotifDedupeKey = `crm-shift-swap-log:${requestId}`;
+  const crmNotifMeta = {
+    notificationKind: "crm_shift_audit",
+    requestId,
+    requestKind,
+    coordinationKind: requestKind,
+    targetDate,
+    requesterStaffId,
+    requesterName,
+    colleagueStaffId,
+    colleagueName,
+    outcome: "accepted",
+  };
 
-  // 2. Notify CRM informational log on Schedule Coordination tab
-  await createOrUpdateNotification({
-    branchId: actor.branch_id,
-    targetWorkspace: "crm",
-    actorStaffId: actor.id,
-    type: "schedule_suggestion_approved",
-    title: `Temporary ${requestKind === "coverage" ? "Coverage" : "Shift Swap"} — ${dateLabel}`,
-    body:
-      requestKind === "coverage"
-        ? `${colleagueName} is covering ${requesterName}'s ${live.requesterShift.summary} shift on ${dateLabel}.`
-        : `${colleagueName} (${live.requesterShift.summary}) and ${requesterName} (${live.colleagueShift.summary}) swapped shifts for ${dateLabel}.`,
-    entityType: "schedule",
-    entityId: requestId,
-    actionHref: "/crm/schedule?tab=assistance",
-    priority: "normal",
-    requiresAction: false,
-    dedupeKey: `crm-shift-swap-log:${requestId}`,
-    metadata: {
-      notificationKind: "crm_shift_audit",
-      requestId,
-      requestKind,
-      coordinationKind: requestKind,
-      targetDate,
-      requesterStaffId,
-      requesterName,
-      colleagueStaffId,
-      colleagueName,
-      outcome: "accepted",
-    },
-  });
+  // Prefer single-transaction DB RPC (`accept_shift_coordination_request`) when deployed
+  const requesterOverrideRow = overrideUpserts.find((r) => r.staff_id === requesterStaffId) ?? overrideUpserts[0]!;
+  const colleagueOverrideRow = overrideUpserts.find((r) => r.staff_id === colleagueStaffId) ?? overrideUpserts[1]!;
+  const shiftRpc = getShiftCoordinationRpc(admin);
+  let completedAtomicallyViaRpc = false;
+
+  if (shiftRpc) {
+    const { data: rpcData, error: rpcError } = await shiftRpc(
+      "accept_shift_coordination_request",
+      {
+        p_actor_staff_id: actor.id,
+        p_requester_override: requesterOverrideRow,
+        p_colleague_override: colleagueOverrideRow,
+        p_request_id: requestId,
+        p_notification_id: notification.id,
+        p_requester_notification: {
+          targetWorkspace: requesterTarget.targetWorkspace,
+          title: requesterNotifTitle,
+          body: requesterNotifBody,
+          actionHref: requesterTarget.actionHref,
+          dedupeKey: requesterNotifDedupeKey,
+          metadata: { ...meta, requestId, requestKind, outcome: "accepted" },
+        },
+        p_crm_notification: {
+          title: crmNotifTitle,
+          body: crmNotifBody,
+          actionHref: "/crm/schedule?tab=assistance",
+          dedupeKey: crmNotifDedupeKey,
+          metadata: crmNotifMeta,
+        },
+      }
+    );
+
+    const errCode = (rpcError as { code?: string } | null)?.code;
+    const isMissingFn =
+      errCode === "PGRST202" ||
+      errCode === "42883" ||
+      Boolean(rpcError?.message?.includes("accept_shift_coordination_request"));
+
+    if (!isMissingFn) {
+      if (rpcError) {
+        logError("shift_coordination.accept_rpc_failed", {
+          notificationId: notification.id,
+          requestId,
+          targetDate,
+          error: rpcError,
+        });
+        return {
+          ok: false,
+          message: "Could not update schedule overrides cleanly. No shifts were changed. Please try again.",
+        };
+      }
+
+      const payload = (rpcData ?? {}) as { ok?: boolean; code?: string; message?: string };
+      if (payload.ok) {
+        completedAtomicallyViaRpc = true;
+      } else if (payload.code !== "NOT_FOUND") {
+        // Authoritative conflict / expired / race rejection — never fall back to legacy path
+        return {
+          ok: false,
+          message: payload.message || "This shift request was already handled by another action.",
+        };
+      }
+    }
+  }
+
+  if (!completedAtomicallyViaRpc) {
+    // Fallback compatibility path (un-migrated DB / unit-test mocks without `.rpc`)
+    const nowIso = new Date().toISOString();
+    const previousStatus = notification.status as "unread" | "read";
+    const { data: claimed, error: claimError } = await admin
+      .from("workspace_notifications")
+      .update({
+        status: "resolved",
+        resolved_at: nowIso,
+        requires_action: false,
+        metadata: {
+          ...meta,
+          requestId,
+          requestKind,
+          outcome: "accepted",
+          acceptedByStaffId: actor.id,
+          acceptedAt: nowIso,
+        },
+      })
+      .eq("id", notification.id)
+      .in("status", ["unread", "read"])
+      .select("id")
+      .maybeSingle();
+
+    if (claimError || !claimed) {
+      return {
+        ok: false,
+        message: "This shift request was already handled by another action.",
+      };
+    }
+
+    // Single-statement atomic batch upsert on UNIQUE(staff_id, override_date) — NO delete-before-insert!
+    const { error: upsertError } = await admin
+      .from("schedule_overrides")
+      .upsert(overrideUpserts, { onConflict: "staff_id,override_date" });
+
+    if (upsertError) {
+      await admin
+        .from("workspace_notifications")
+        .update({
+          status: previousStatus,
+          resolved_at: null,
+          requires_action: true,
+          metadata: notification.metadata,
+        })
+        .eq("id", notification.id);
+
+      logError("shift_coordination.override_upsert_failed", {
+        notificationId: notification.id,
+        targetDate,
+        error: upsertError,
+      });
+      return {
+        ok: false,
+        message: "Could not update schedule overrides cleanly. No shifts were changed. Please try again.",
+      };
+    }
+
+    try {
+      const { data: otherOpen } = await admin
+        .from("workspace_notifications")
+        .select("id, metadata, actor_staff_id, recipient_staff_id")
+        .eq("branch_id", actor.branch_id)
+        .eq("type", "shift_swap_request")
+        .in("status", ["unread", "read"])
+        .neq("id", notification.id);
+
+      const supersedeIds: string[] = [];
+      for (const candidate of otherOpen ?? []) {
+        const cm = asMeta(candidate.metadata);
+        if (String(cm.targetDate ?? "") !== targetDate) continue;
+        const cReq = String(cm.requesterStaffId ?? candidate.actor_staff_id ?? "");
+        const cCol = String(cm.colleagueStaffId ?? candidate.recipient_staff_id ?? "");
+        if (
+          cReq === requesterStaffId ||
+          cReq === colleagueStaffId ||
+          cCol === requesterStaffId ||
+          cCol === colleagueStaffId
+        ) {
+          supersedeIds.push(candidate.id);
+        }
+      }
+      if (supersedeIds.length > 0) {
+        await admin
+          .from("workspace_notifications")
+          .update({
+            status: "resolved",
+            resolved_at: nowIso,
+            requires_action: false,
+          })
+          .in("id", supersedeIds);
+      }
+    } catch {
+      // Non-fatal cleanup
+    }
+
+    await createOrUpdateNotification({
+      branchId: actor.branch_id,
+      targetWorkspace: requesterTarget.targetWorkspace,
+      recipientStaffId: requesterStaffId,
+      actorStaffId: actor.id,
+      type: "shift_swap_accepted",
+      title: requesterNotifTitle,
+      body: requesterNotifBody,
+      entityType: "schedule",
+      entityId: requestId,
+      actionHref: requesterTarget.actionHref,
+      priority: "high",
+      requiresAction: false,
+      dedupeKey: requesterNotifDedupeKey,
+      metadata: { ...meta, requestId, requestKind, outcome: "accepted" },
+    });
+
+    await createOrUpdateNotification({
+      branchId: actor.branch_id,
+      targetWorkspace: "crm",
+      actorStaffId: actor.id,
+      type: "schedule_suggestion_approved",
+      title: crmNotifTitle,
+      body: crmNotifBody,
+      entityType: "schedule",
+      entityId: requestId,
+      actionHref: "/crm/schedule?tab=assistance",
+      priority: "normal",
+      requiresAction: false,
+      dedupeKey: crmNotifDedupeKey,
+      metadata: crmNotifMeta,
+    });
+  }
 
   scheduleBranchOptimizationReevaluation({
     branchId: actor.branch_id,
@@ -1561,29 +1757,68 @@ export async function cancelShiftRequestAsCrm(params: {
   );
   const requestId = extractRequestUuid(notification, meta);
   const nowIso = new Date().toISOString();
+  const shiftRpc = getShiftCoordinationRpc(admin);
+  let resolvedViaRpc = false;
 
-  const { data: updated } = await admin
-    .from("workspace_notifications")
-    .update({
-      status: "resolved",
-      resolved_at: nowIso,
-      requires_action: false,
-      metadata: {
-        ...meta,
-        outcome: "cancelled",
-        cancelledByCrm: true,
-        cancelledByName: params.actorName,
-        cancelReason: params.reason?.trim() || null,
-        resolvedAt: nowIso,
-      },
-    })
-    .eq("id", notification.id)
-    .in("status", ["unread", "read"])
-    .select("id")
-    .maybeSingle();
+  if (shiftRpc) {
+    const { data: rpcData, error: rpcError } = await shiftRpc(
+      "resolve_shift_coordination_request_atomic",
+      {
+        p_actor_staff_id: params.actorStaffId,
+        p_resolution: "cancelled",
+        p_request_id: requestId,
+        p_notification_id: notification.id,
+        p_branch_id: params.branchId,
+        p_cancel_reason: params.reason?.trim() || null,
+        p_metadata_patch: {
+          cancelledByCrm: true,
+          cancelledByName: params.actorName,
+          cancelReason: params.reason?.trim() || null,
+          resolvedAt: nowIso,
+        },
+      }
+    );
 
-  if (!updated) {
-    return { ok: false, message: "This shift request was already updated." };
+    const errCode = (rpcError as { code?: string } | null)?.code;
+    const isMissingFn =
+      errCode === "PGRST202" ||
+      errCode === "42883" ||
+      Boolean(rpcError?.message?.includes("resolve_shift_coordination_request_atomic"));
+    const payload = (rpcData ?? {}) as { ok?: boolean; code?: string; message?: string };
+
+    if (!isMissingFn && !rpcError) {
+      if (payload.ok) {
+        resolvedViaRpc = true;
+      } else if (payload.code !== "NOT_FOUND") {
+        return { ok: false, message: payload.message || "This shift request was already updated." };
+      }
+    }
+  }
+
+  if (!resolvedViaRpc) {
+    const { data: updated } = await admin
+      .from("workspace_notifications")
+      .update({
+        status: "resolved",
+        resolved_at: nowIso,
+        requires_action: false,
+        metadata: {
+          ...meta,
+          outcome: "cancelled",
+          cancelledByCrm: true,
+          cancelledByName: params.actorName,
+          cancelReason: params.reason?.trim() || null,
+          resolvedAt: nowIso,
+        },
+      })
+      .eq("id", notification.id)
+      .in("status", ["unread", "read"])
+      .select("id")
+      .maybeSingle();
+
+    if (!updated) {
+      return { ok: false, message: "This shift request was already updated." };
+    }
   }
 
   const peerIds = [requesterStaffId, colleagueStaffId].filter(Boolean);

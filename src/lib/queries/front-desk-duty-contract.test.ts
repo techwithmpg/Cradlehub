@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { dutyWindowAt, shouldRemindHandover } from "./front-desk-duty-contract";
+import {
+  dutyWindowAt,
+  evaluateLiveHandoverSignal,
+  shouldRemindHandover,
+} from "./front-desk-duty-contract";
 import type { ResolvedStaffSchedule } from "@/lib/schedule/resolve-staff-schedule";
+
+const opening = {
+  status: "resolved",
+  windows: [{ shiftType: "opening", startTime: "09:00", endTime: "15:00" }],
+} as ResolvedStaffSchedule;
 
 const closing = {
   status: "resolved",
@@ -30,5 +39,78 @@ describe("Front Desk handover evidence", () => {
     expect(shouldRemindHandover({ ...input, sessionBranchId: "other" })).toBe(false);
     expect(shouldRemindHandover({ ...input, staffBranchId: "other" })).toBe(false);
     expect(shouldRemindHandover({ ...input, custodianId: "incoming" })).toBe(false);
+  });
+
+  it("detects incoming clock-in, overlapping shifts, late incoming CSR, approved swap, and shift-end open drawer without auto-transferring custody", () => {
+    const session = {
+      id: "sess-1",
+      branchId: "branch-1",
+      custodianId: "csr-open",
+      custodianName: "Open CSR",
+    };
+
+    // 1. Overlapping / closing CRM clocked in via QR while opening stays open
+    const incomingClocked = evaluateLiveHandoverSignal({
+      nowMinute: 13 * 60 + 50,
+      currentStaffId: "csr-open",
+      viewedBranchId: "branch-1",
+      activeCashSession: session,
+      crmOperators: [
+        { staffId: "csr-open", fullName: "Open CSR", systemRole: "crm", schedule: opening, isCheckedIn: true },
+        {
+          staffId: "csr-close",
+          fullName: "Close CSR",
+          systemRole: "crm",
+          schedule: closing,
+          isCheckedIn: true,
+          checkedInAt: "2026-12-05T05:50:00Z",
+          hasOverride: true, // approved shift swap replacement
+        },
+      ],
+    });
+    expect(incomingClocked.recommendedAlert?.kind).toBe("incoming_clocked_in");
+    expect(incomingClocked.recommendedAlert?.requiresManualHandover).toBe(true);
+    expect(incomingClocked.scheduledIncomingCandidate?.hasOverride).toBe(true);
+
+    // 2. Incoming CRM is late (>10m past scheduled start and not clocked in)
+    const lateIncoming = evaluateLiveHandoverSignal({
+      nowMinute: 14 * 60 + 12,
+      currentStaffId: "csr-open",
+      viewedBranchId: "branch-1",
+      activeCashSession: session,
+      crmOperators: [
+        { staffId: "csr-open", fullName: "Open CSR", systemRole: "crm", schedule: opening, isCheckedIn: true },
+        { staffId: "csr-close", fullName: "Close CSR", systemRole: "crm", schedule: closing, isCheckedIn: false },
+      ],
+    });
+    expect(lateIncoming.recommendedAlert?.kind).toBe("incoming_late");
+    expect(lateIncoming.scheduledIncomingCandidate?.minutesLate).toBe(12);
+    expect(lateIncoming.recommendedAlert?.requiresManualHandover).toBe(true);
+
+    // 3. Outgoing shift ended while cash drawer custody is still under outgoing CSR
+    const shiftEndedDrawerOpen = evaluateLiveHandoverSignal({
+      nowMinute: 15 * 60 + 20,
+      currentStaffId: "csr-open",
+      viewedBranchId: "branch-1",
+      activeCashSession: session,
+      crmOperators: [
+        { staffId: "csr-open", fullName: "Open CSR", systemRole: "crm", schedule: opening, isCheckedIn: true },
+      ],
+    });
+    expect(shiftEndedDrawerOpen.outgoingShiftEndedWithDrawer).toBe(true);
+    expect(shiftEndedDrawerOpen.recommendedAlert?.kind).toBe("shift_ended_open_drawer");
+
+    // 4. Dual-workstation sync: once cashier custody transfers to Close CSR, alert clears for Close CSR
+    const custodyTransferred = evaluateLiveHandoverSignal({
+      nowMinute: 15 * 60 + 25,
+      currentStaffId: "csr-open",
+      viewedBranchId: "branch-1",
+      activeCashSession: { ...session, custodianId: "csr-close", custodianName: "Close CSR" },
+      crmOperators: [
+        { staffId: "csr-open", fullName: "Open CSR", systemRole: "crm", schedule: opening, isCheckedIn: true },
+        { staffId: "csr-close", fullName: "Close CSR", systemRole: "crm", schedule: closing, isCheckedIn: true },
+      ],
+    });
+    expect(custodyTransferred.recommendedAlert).toBeNull();
   });
 });

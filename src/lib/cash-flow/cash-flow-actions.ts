@@ -288,7 +288,6 @@ export async function recordOrderPaymentWithBoutiqueAction(
 
   if (result.ok) {
     revalidatePath('/crm/boutique');
-    revalidatePath('/crm/cash-flow');
     revalidatePath('/owner/cash-flow');
     revalidatePath('/owner/reports');
     revalidatePath('/products');

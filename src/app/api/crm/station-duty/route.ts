@@ -1,0 +1,167 @@
+import { NextRequest, NextResponse } from "next/server";
+import { canonicalizeSystemRole } from "@/constants/staff";
+import { BRANCH_TIMEZONE, getBranchBusinessDate, getBranchTime } from "@/lib/engine/slot-time";
+import { getFrontDeskContext } from "@/lib/queries/crm-context";
+import {
+  evaluateLiveHandoverSignal,
+  type LiveHandoverSignal,
+} from "@/lib/queries/front-desk-duty-contract";
+import { getResolvedStaffSchedulesForDate } from "@/lib/queries/resolved-staff-schedules";
+import { getLayoutStaffContext } from "@/lib/queries/staff-context";
+import { createClient } from "@/lib/supabase/server";
+
+export const dynamic = "force-dynamic";
+
+export type LiveStationDutySignalsResponse = {
+  ok: true;
+  branchId: string;
+  businessDate: string;
+  activeCashSession: {
+    id: string;
+    custodianId: string | null;
+    custodianName: string | null;
+  } | null;
+  signal: LiveHandoverSignal;
+};
+
+export async function GET(request: NextRequest) {
+  try {
+    const requestedBranchId = request.nextUrl.searchParams.get("branchId") ?? "";
+    const [context, staffCtx, supabase] = await Promise.all([
+      getFrontDeskContext(),
+      getLayoutStaffContext().catch(() => null),
+      createClient(),
+    ]);
+
+    const branchId = requestedBranchId || context.branchId;
+    if (!branchId || (context.role !== "owner" && context.branchId !== branchId)) {
+      return NextResponse.json({ ok: false, error: "Unauthorized branch context." }, { status: 403 });
+    }
+
+    const businessDate = getBranchBusinessDate();
+    const nowMinute = getBranchTime(new Date(), BRANCH_TIMEZONE).minutesIntoDay;
+
+    type CashSessionRow = {
+      id: string;
+      branch_id: string;
+      opened_by: string | null;
+      current_custodian_id: string | null;
+      opened_at: string | null;
+    };
+    const cashSessionTable = (supabase as unknown as {
+      from: (table: string) => {
+        select: (cols: string) => {
+          eq: (col: string, val: string) => {
+            eq: (col: string, val: string) => {
+              order: (col: string, opts: { ascending: boolean }) => {
+                limit: (n: number) => Promise<{ data: CashSessionRow[] | null; error: unknown }>;
+              };
+            };
+          };
+        };
+      };
+    }).from("cash_sessions");
+
+    const [staffRes, sessionsRes, checkinsRes, overridesRes] = await Promise.all([
+      supabase
+        .from("staff")
+        .select("id, full_name, nickname, system_role, staff_type, is_active")
+        .eq("branch_id", branchId)
+        .eq("is_active", true),
+      cashSessionTable
+        .select("id, branch_id, opened_by, current_custodian_id, opened_at")
+        .eq("branch_id", branchId)
+        .eq("status", "open")
+        .order("opened_at", { ascending: false })
+        .limit(1),
+      supabase
+        .from("staff_shift_checkins")
+        .select("staff_id, checked_in_at, status, checked_out_at, is_test")
+        .eq("branch_id", branchId)
+        .eq("shift_date", businessDate)
+        .eq("status", "checked_in")
+        .is("checked_out_at", null)
+        .eq("is_test", false),
+      supabase
+        .from("schedule_overrides")
+        .select("staff_id")
+        .eq("override_date", businessDate),
+    ]);
+
+    const crmStaff = (staffRes.data ?? []).filter((s) =>
+      ["crm", "manager", "store_manager", "assistant_manager"].includes(
+        canonicalizeSystemRole(String(s.system_role ?? ""))
+      )
+    );
+
+    const schedules = await getResolvedStaffSchedulesForDate({
+      supabase,
+      branchId,
+      date: businessDate,
+      staff: crmStaff.map((s) => ({
+        id: s.id,
+        staff_type: s.staff_type,
+        system_role: s.system_role,
+      })),
+    });
+
+    const checkinByStaff = new Map<string, string | null>();
+    for (const row of checkinsRes.data ?? []) {
+      checkinByStaff.set(row.staff_id, row.checked_in_at);
+    }
+
+    const overrideStaffIds = new Set((overridesRes.data ?? []).map((r) => r.staff_id));
+    const nameByStaffId = new Map(
+      (staffRes.data ?? []).map((s) => [s.id, s.nickname || s.full_name])
+    );
+
+    const openSession = sessionsRes.data?.[0] ?? null;
+    const custodianId = openSession
+      ? openSession.current_custodian_id ?? openSession.opened_by ?? null
+      : null;
+
+    const signal = evaluateLiveHandoverSignal({
+      nowMinute,
+      currentStaffId: staffCtx?.me?.id ?? null,
+      viewedBranchId: branchId,
+      activeCashSession: openSession
+        ? {
+            id: openSession.id,
+            branchId: openSession.branch_id,
+            custodianId,
+            custodianName: custodianId ? nameByStaffId.get(custodianId) ?? null : null,
+          }
+        : null,
+      crmOperators: crmStaff.map((s) => ({
+        staffId: s.id,
+        fullName: s.nickname || s.full_name,
+        systemRole: canonicalizeSystemRole(String(s.system_role ?? "")),
+        schedule: schedules.get(s.id),
+        isCheckedIn: checkinByStaff.has(s.id),
+        checkedInAt: checkinByStaff.get(s.id) ?? null,
+        hasOverride: overrideStaffIds.has(s.id),
+      })),
+    });
+
+    const body: LiveStationDutySignalsResponse = {
+      ok: true,
+      branchId,
+      businessDate,
+      activeCashSession: openSession
+        ? {
+            id: openSession.id,
+            custodianId,
+            custodianName: custodianId ? nameByStaffId.get(custodianId) ?? null : null,
+          }
+        : null,
+      signal,
+    };
+
+    return NextResponse.json(body, { headers: { "Cache-Control": "no-store" } });
+  } catch {
+    return NextResponse.json(
+      { ok: false, error: "Failed to evaluate station duty state." },
+      { status: 500 }
+    );
+  }
+}

@@ -4193,6 +4193,7 @@ async function processRoomScan(
   };
 
   if (update.error || !update.data) {
+    const isTurnoverBlocked = Boolean(update.error?.message?.includes("ROOM_IN_TURNOVER"));
     const eventId = await recordScanEvent(admin, {
       branchId: point.branch_id,
       qrPointId: point.id,
@@ -4202,19 +4203,25 @@ async function processRoomScan(
       resourceId: point.resource_id,
       scanType: "room",
       action: "start_session",
-      outcome: "error",
-      reasonCode: "db_error",
+      outcome: isTurnoverBlocked ? "blocked" : "error",
+      reasonCode: isTurnoverBlocked ? "room_in_turnover" : "db_error",
       message: update.error?.message ?? "Booking could not be updated.",
       requestId: ctx.requestId,
       userAgent: ctx.userAgent,
       ipAddress: ctx.ipAddress,
       isTest,
     });
-    return blocked("Session start failed", "The booking could not be moved into session.", {
-      outcome: "error",
-      reasonCode: "db_error",
-      scanEventId: eventId ?? undefined,
-    });
+    return blocked(
+      isTurnoverBlocked ? "Room awaiting turnover" : "Session start failed",
+      isTurnoverBlocked
+        ? "This room is awaiting or undergoing cleaning turnover. Complete room turnover in Utility before starting service."
+        : "The booking could not be moved into session.",
+      {
+        outcome: isTurnoverBlocked ? "blocked" : "error",
+        reasonCode: isTurnoverBlocked ? "room_in_turnover" : "db_error",
+        scanEventId: eventId ?? undefined,
+      }
+    );
   }
 
   const updatedBooking = update.data as unknown as BookingRow;

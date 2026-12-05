@@ -6,6 +6,7 @@ const {
   createOrUpdateNotificationMock,
   fromMock,
   mockState,
+  rpcMock,
   upsertMock,
   deleteMock,
   updateMock,
@@ -22,6 +23,7 @@ const {
   };
 
   const upsertMock = vi.fn(async () => ({ error: mockState.upsertError }));
+  const rpcMock = vi.fn<(...args: unknown[]) => Promise<{ data: unknown; error: { message: string; code?: string } | null }>>();
   const deleteMock = vi.fn(() => {
     throw new Error("schedule_overrides.delete() must NOT be called");
   });
@@ -130,6 +132,7 @@ const {
     createOrUpdateNotificationMock,
     fromMock,
     mockState,
+    rpcMock,
     upsertMock,
     deleteMock,
     updateMock,
@@ -138,7 +141,10 @@ const {
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/supabase/admin", () => ({
-  createAdminClient: () => ({ from: fromMock }),
+  createAdminClient: () => ({
+    from: fromMock,
+    rpc: (...args: unknown[]) => rpcMock(...args),
+  }),
 }));
 vi.mock("@/lib/notifications/workflow-notifications-store", () => ({
   createOrUpdateNotification: createOrUpdateNotificationMock,
@@ -170,6 +176,11 @@ const DRIVER_B_ID = "44444444-4444-4444-8444-444444444444";
 describe("shift-coordination-service", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    rpcMock.mockReset();
+    rpcMock.mockResolvedValue({
+      data: null,
+      error: { message: "Could not find the function public.rpc in the schema cache", code: "PGRST202" },
+    });
     mockState.claimReturnsNull = false;
     mockState.upsertError = null;
     mockState.singleNotification = null;
@@ -481,5 +492,76 @@ describe("shift-coordination-service", () => {
       expect(portal.incomingSwaps).toHaveLength(0);
       expect(portal.days.every((d) => !d.hasPendingOutgoing)).toBe(true);
     }
+  });
+
+  it("uses transactional accept_shift_coordination_request RPC when available and blocks race conflicts without falling back", async () => {
+    const now = new Date();
+    const diffDays = ((4 - now.getUTCDay() + 7) % 7) || 7;
+    const targetDate = new Date(now.getTime() + diffDays * 86400_000).toISOString().slice(0, 10);
+    const reqId = "99999999-9999-4999-8999-999999999999";
+    mockState.singleNotification = {
+      id: "notif-rpc-accept",
+      type: "shift_swap_request",
+      status: "unread",
+      entity_id: reqId,
+      actor_staff_id: ALICE_ID,
+      recipient_staff_id: BEA_ID,
+      metadata: {
+        requestId: reqId,
+        requestKind: "swap",
+        targetDate,
+        requesterStaffId: ALICE_ID,
+        requesterName: "Alice",
+        colleagueStaffId: BEA_ID,
+        colleagueName: "Bea",
+      },
+    };
+
+    rpcMock.mockResolvedValueOnce({
+      data: { ok: false, code: "ALREADY_HANDLED", message: "This shift request was already handled or superseded." },
+      error: null,
+    });
+
+    const beaMember = mockState.staffRows[1] as {
+      id: string;
+      full_name: string;
+      nickname: string | null;
+      branch_id: string | null;
+      system_role: string;
+      staff_type: string | null;
+      is_active: boolean;
+    };
+
+    const rejected = await respondToShiftCoordinationRequest({
+      actor: beaMember,
+      notificationId: "notif-rpc-accept",
+      decision: "accept",
+    });
+
+    expect(rejected.ok).toBe(false);
+    expect(rejected.message).toContain("already handled");
+    expect(upsertMock).not.toHaveBeenCalled();
+
+    rpcMock.mockResolvedValueOnce({
+      data: { ok: true, request_id: reqId, superseded_count: 1 },
+      error: null,
+    });
+
+    const accepted = await respondToShiftCoordinationRequest({
+      actor: beaMember,
+      notificationId: "notif-rpc-accept",
+      decision: "accept",
+    });
+
+    expect(accepted.ok).toBe(true);
+    expect(rpcMock).toHaveBeenCalledWith(
+      "accept_shift_coordination_request",
+      expect.objectContaining({
+        p_actor_staff_id: BEA_ID,
+        p_request_id: reqId,
+        p_notification_id: "notif-rpc-accept",
+      })
+    );
+    expect(upsertMock).not.toHaveBeenCalled();
   });
 });
