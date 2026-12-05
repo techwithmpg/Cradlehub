@@ -7,6 +7,7 @@ const ALLOWED_HREF_PREFIXES = [
   "/owner",
   "/manager",
   "/crm",
+  "/staff",
   "/staff-portal",
   "/driver",
   "/utility",

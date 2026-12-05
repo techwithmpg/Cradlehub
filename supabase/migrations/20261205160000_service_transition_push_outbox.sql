@@ -174,6 +174,8 @@ begin
     select o.notification_id from public.service_transition_push_outbox o
     join public.workspace_notifications n on n.id = o.notification_id
     where o.completed_at is null and o.next_attempt_at <= now()
+      and o.attempts < 20
+      and o.created_at >= now() - interval '24 hours'
       and (o.lease_until is null or o.lease_until < now())
       and (p_event_id is null or n.metadata->>'service_transition_event_id' = p_event_id)
     order by o.next_attempt_at, o.created_at

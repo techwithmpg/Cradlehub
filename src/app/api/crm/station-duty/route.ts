@@ -1,14 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { canonicalizeSystemRole } from "@/constants/staff";
+import { getCrmApiContext } from "@/lib/api/get-api-context";
 import { BRANCH_TIMEZONE, getBranchBusinessDate, getBranchTime } from "@/lib/engine/slot-time";
 import { createNotificationOnce } from "@/lib/notifications/create";
-import { getFrontDeskContext } from "@/lib/queries/crm-context";
 import {
   evaluateLiveHandoverSignal,
   type LiveHandoverSignal,
 } from "@/lib/queries/front-desk-duty-contract";
 import { getResolvedStaffSchedulesForDate } from "@/lib/queries/resolved-staff-schedules";
-import { getLayoutStaffContext } from "@/lib/queries/staff-context";
 import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -25,14 +24,20 @@ export type LiveStationDutySignalsResponse = {
   signal: LiveHandoverSignal;
 };
 
+function previousCalendarDate(ymd: string): string {
+  const ms = Date.parse(`${ymd}T00:00:00Z`);
+  return Number.isFinite(ms) ? new Date(ms - 86_400_000).toISOString().slice(0, 10) : ymd;
+}
+
 export async function GET(request: NextRequest) {
   try {
+    const auth = await getCrmApiContext();
+    if (!auth.ok) {
+      return NextResponse.json({ ok: false, error: auth.error }, { status: auth.status });
+    }
+    const { context } = auth;
     const requestedBranchId = request.nextUrl.searchParams.get("branchId") ?? "";
-    const [context, staffCtx, supabase] = await Promise.all([
-      getFrontDeskContext(),
-      getLayoutStaffContext().catch(() => null),
-      createClient(),
-    ]);
+    const supabase = await createClient();
 
     const branchId = requestedBranchId || context.branchId;
     if (!branchId || (context.role !== "owner" && context.branchId !== branchId)) {
@@ -40,6 +45,7 @@ export async function GET(request: NextRequest) {
     }
 
     const businessDate = getBranchBusinessDate();
+    const minOpenShiftDate = previousCalendarDate(businessDate);
     const nowMinute = getBranchTime(new Date(), BRANCH_TIMEZONE).minutesIntoDay;
 
     type CashSessionRow = {
@@ -79,7 +85,7 @@ export async function GET(request: NextRequest) {
         .from("staff_shift_checkins")
         .select("staff_id, checked_in_at, status, checked_out_at, is_test")
         .eq("branch_id", branchId)
-        .eq("shift_date", businessDate)
+        .gte("shift_date", minOpenShiftDate)
         .eq("status", "checked_in")
         .is("checked_out_at", null)
         .eq("is_test", false),
@@ -123,7 +129,7 @@ export async function GET(request: NextRequest) {
 
     const signal = evaluateLiveHandoverSignal({
       nowMinute,
-      currentStaffId: staffCtx?.me?.id ?? null,
+      currentStaffId: context.staffId ?? null,
       viewedBranchId: branchId,
       activeCashSession: openSession
         ? {

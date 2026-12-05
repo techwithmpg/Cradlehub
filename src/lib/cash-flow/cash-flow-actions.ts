@@ -1112,32 +1112,49 @@ export async function handoverCashSessionAction(
       await resolveNotificationsForEntity('cash_session', input.sessionId.trim(), undefined, 'reconciliation_submitted');
       const incomingId = data.incomingCustodianId || input.incomingCustodianId.trim();
       const outgoingLabel = data.outgoingCustodianName || 'Previous custodian';
-      const sessionMeta = await (supabase as unknown as {
+      const typedSupabase = supabase as unknown as {
         from?: (table: string) => {
           select: (cols: string) => {
             eq: (col: string, val: string) => {
-              maybeSingle: () => Promise<{ data: { branch_id?: string | null } | null }>;
+              maybeSingle: () => Promise<{
+                data: { branch_id?: string | null; system_role?: string | null } | null;
+              }>;
             };
           };
         };
-      })
-        .from?.('cash_sessions')
-        ?.select('branch_id')
-        .eq('id', input.sessionId.trim())
-        .maybeSingle()
-        .catch(() => ({ data: null }));
+      };
+      const [sessionMeta, incomingStaffMeta] = await Promise.all([
+        typedSupabase
+          .from?.('cash_sessions')
+          ?.select('branch_id')
+          .eq('id', input.sessionId.trim())
+          .maybeSingle()
+          .catch(() => ({ data: null })) ?? Promise.resolve({ data: null }),
+        incomingId
+          ? typedSupabase
+              .from?.('staff')
+              ?.select('system_role')
+              .eq('id', incomingId)
+              .maybeSingle()
+              .catch(() => ({ data: null })) ?? Promise.resolve({ data: null })
+          : Promise.resolve({ data: null }),
+      ]);
       const sessionBranchId = sessionMeta?.data?.branch_id ?? null;
+      const incomingRole = String(incomingStaffMeta?.data?.system_role ?? '').toLowerCase();
+      const isManagerCustodian = ['manager', 'store_manager', 'assistant_manager'].includes(
+        incomingRole
+      );
       if (incomingId && sessionBranchId) {
         await createNotificationOnce({
           branchId: sessionBranchId,
-          targetWorkspace: 'crm',
+          targetWorkspace: isManagerCustodian ? 'manager' : 'crm',
           recipientStaffId: incomingId,
           type: 'reconciliation_submitted',
           title: 'Cash Custody Handed Over to You',
           body: `${outgoingLabel} handed over cash session custody (counted ₱${(Number(data.countedCash) || 0).toFixed(2)}).`,
           entityType: 'cash_session',
           entityId: input.sessionId.trim(),
-          actionHref: '/crm/cash-flow',
+          actionHref: isManagerCustodian ? '/manager' : '/crm/cash-flow',
           priority: 'normal',
           requiresAction: false,
           dedupeKey: `cash_session_handover:${data.handoverId}`,

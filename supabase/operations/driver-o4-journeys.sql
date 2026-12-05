@@ -981,7 +981,8 @@ begin
   left join public.staff d on d.id = j.driver_id
   left join public.staff cd on cd.id = j.collection_driver_id
   where j.branch_id = p_branch_id
-    and b.status not in ('cancelled', 'no_show');
+    and b.status not in ('cancelled', 'no_show')
+    and (j.stage <> 'complete' or j.updated_at >= now() - interval '24 hours');
   return v_rows;
 end;
 $$;

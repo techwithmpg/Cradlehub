@@ -515,8 +515,14 @@ CREATE POLICY "push_subscriptions_insert_own_scope"
       OR (workspace = 'crm' AND (SELECT public.get_auth_role()) IN ('crm', 'csr', 'csr_head', 'csr_staff', 'manager', 'assistant_manager', 'store_manager') AND branch_id = (SELECT public.get_auth_branch_id()))
       OR (workspace = 'manager' AND (SELECT public.get_auth_role()) IN ('manager', 'assistant_manager', 'store_manager') AND branch_id = (SELECT public.get_auth_branch_id()))
       OR (workspace = 'staff' AND (SELECT public.get_auth_role()) IN ('staff', 'service_staff', 'service_head') AND branch_id = (SELECT public.get_auth_branch_id()))
-      OR (workspace = 'driver' AND (SELECT public.get_auth_role()) = 'driver' AND branch_id = (SELECT public.get_auth_branch_id()))
-      OR (workspace = 'utility' AND (SELECT public.get_auth_role()) = 'utility' AND branch_id = (SELECT public.get_auth_branch_id()))
+      OR (workspace = 'driver' AND (
+        (SELECT public.get_auth_role()) = 'driver'
+        OR EXISTS (SELECT 1 FROM public.staff st WHERE st.id = web_push_subscriptions.staff_id AND st.is_active AND st.archived_at IS NULL AND st.merged_into_staff_id IS NULL AND st.staff_type = 'driver')
+      ) AND branch_id = (SELECT public.get_auth_branch_id()))
+      OR (workspace = 'utility' AND (
+        (SELECT public.get_auth_role()) = 'utility'
+        OR EXISTS (SELECT 1 FROM public.staff st WHERE st.id = web_push_subscriptions.staff_id AND st.is_active AND st.archived_at IS NULL AND st.merged_into_staff_id IS NULL AND st.staff_type = 'utility')
+      ) AND branch_id = (SELECT public.get_auth_branch_id()))
     )
   );
 
@@ -532,8 +538,14 @@ CREATE POLICY "push_subscriptions_update_own_scope"
       OR (workspace = 'crm' AND (SELECT public.get_auth_role()) IN ('crm', 'csr', 'csr_head', 'csr_staff', 'manager', 'assistant_manager', 'store_manager') AND branch_id = (SELECT public.get_auth_branch_id()))
       OR (workspace = 'manager' AND (SELECT public.get_auth_role()) IN ('manager', 'assistant_manager', 'store_manager') AND branch_id = (SELECT public.get_auth_branch_id()))
       OR (workspace = 'staff' AND (SELECT public.get_auth_role()) IN ('staff', 'service_staff', 'service_head') AND branch_id = (SELECT public.get_auth_branch_id()))
-      OR (workspace = 'driver' AND (SELECT public.get_auth_role()) = 'driver' AND branch_id = (SELECT public.get_auth_branch_id()))
-      OR (workspace = 'utility' AND (SELECT public.get_auth_role()) = 'utility' AND branch_id = (SELECT public.get_auth_branch_id()))
+      OR (workspace = 'driver' AND (
+        (SELECT public.get_auth_role()) = 'driver'
+        OR EXISTS (SELECT 1 FROM public.staff st WHERE st.id = web_push_subscriptions.staff_id AND st.is_active AND st.archived_at IS NULL AND st.merged_into_staff_id IS NULL AND st.staff_type = 'driver')
+      ) AND branch_id = (SELECT public.get_auth_branch_id()))
+      OR (workspace = 'utility' AND (
+        (SELECT public.get_auth_role()) = 'utility'
+        OR EXISTS (SELECT 1 FROM public.staff st WHERE st.id = web_push_subscriptions.staff_id AND st.is_active AND st.archived_at IS NULL AND st.merged_into_staff_id IS NULL AND st.staff_type = 'utility')
+      ) AND branch_id = (SELECT public.get_auth_branch_id()))
     )
   );
 
