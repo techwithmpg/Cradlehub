@@ -766,6 +766,7 @@ BEGIN
         WHERE cs.branch_id = p_branch_id
           AND cs.cash_drawer_account_id = v_part_account_id
           AND cs.status = 'open'
+        FOR SHARE
       ) THEN
         RAISE EXCEPTION 'CASH_SESSION_REQUIRED: Open the cash drawer before recording physical cash operations.';
       END IF;

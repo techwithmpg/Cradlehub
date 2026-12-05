@@ -232,6 +232,8 @@ describe("Operational sync stabilization regressions", () => {
       "utf8"
     );
     expect(syncSql).toContain("complete_due_service_sessions");
+    expect(syncSql).toContain("pg_catalog, public, pg_temp");
+    expect(syncSql).toContain("room_turnover_needed");
     expect(syncSql).toContain("commit_ops_session_extension_atomic");
     expect(syncSql).toContain("claim_crm_pending_booking_push");
     expect(syncSql).toContain("process_due_attendance_v2");

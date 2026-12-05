@@ -268,7 +268,7 @@ RETURNS TABLE (
 )
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public, pg_temp
+SET search_path = pg_catalog, public, pg_temp
 AS $func$
 DECLARE
   v_now timestamptz := clock_timestamp();
@@ -281,7 +281,7 @@ DECLARE
   v_body text;
 BEGIN
   FOR v_row IN
-    SELECT b.id, b.branch_id, b.status, b.delivery_type, b.resource_id,
+    SELECT b.id, b.branch_id, b.status, b.type, b.delivery_type, b.resource_id,
            b.staff_id, b.service_id
     FROM public.bookings b
     WHERE b.status = 'in_progress'
@@ -328,8 +328,10 @@ BEGIN
     LEFT JOIN public.branch_resources r ON r.id = b.resource_id
     WHERE b.id = v_row.id;
 
-    -- Restore automatic Utility room turnover creation for in-spa bookings
-    IF COALESCE(v_row.delivery_type, 'in_spa') = 'in_spa' AND v_row.resource_id IS NOT NULL THEN
+    -- Restore automatic Utility room turnover creation and alert for in-spa bookings
+    IF COALESCE(v_row.delivery_type, 'in_spa') <> 'home_service'
+       AND COALESCE(v_row.type, 'appointment') <> 'home_service'
+       AND v_row.resource_id IS NOT NULL THEN
       INSERT INTO public.workflow_tasks (
         branch_id, workspace_scope, assigned_to_role, task_type, title, body,
         entity_type, entity_id, action_href, priority, status, dedupe_key, metadata
@@ -347,6 +349,24 @@ BEGIN
           'service_name', v_service,
           'completed_at', v_now,
           'triggered_by_staff_id', NULL
+        )
+      )
+      ON CONFLICT DO NOTHING;
+
+      INSERT INTO public.workspace_notifications (
+        branch_id, target_workspace, target_role, type, title, body,
+        entity_type, entity_id, action_href, priority, status, requires_action, dedupe_key, metadata
+      ) VALUES (
+        v_row.branch_id, 'utility', 'utility', 'room_turnover_needed',
+        'Room turnover needed: ' || v_room,
+        v_service || ' completed. Clean and mark ' || v_room || ' ready.',
+        'branch_resource', v_row.resource_id, '/staff/utility/work', 'normal', 'unread', true,
+        'room_turnover:' || v_row.branch_id::text || ':' || v_row.resource_id::text,
+        jsonb_build_object(
+          'booking_id', v_row.id,
+          'resource_id', v_row.resource_id,
+          'room_name', v_room,
+          'service_name', v_service
         )
       )
       ON CONFLICT DO NOTHING;
@@ -547,7 +567,11 @@ CREATE POLICY "workflow_select_unified" ON public.workflow_tasks
       ((SELECT public.get_auth_role()) = 'utility'::text)
       AND (workspace_scope = 'utility'::text)
       AND (branch_id = (SELECT public.get_auth_branch_id()))
-      AND (assigned_to_staff_id = (SELECT public.get_auth_staff_id()) OR assigned_to_staff_id IS NULL)
+      AND (
+        task_type = 'room_turnover'::text
+        OR assigned_to_staff_id = (SELECT public.get_auth_staff_id())
+        OR assigned_to_staff_id IS NULL
+      )
     )
   );
 

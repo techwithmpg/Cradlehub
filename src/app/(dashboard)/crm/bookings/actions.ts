@@ -383,7 +383,7 @@ export async function getRoomAssignmentOptionsAction(
   const isTodayBooking = booking.booking_date === getBranchBusinessDate();
   const resourceOptions: RoomAssignmentResourceOption[] = [];
   for (const resource of activeResources) {
-    const [available, inActiveTurnover] = await Promise.all([
+    const [available, turnoverState] = await Promise.all([
       isResourceAvailable({
         resourceId: resource.id,
         date: booking.booking_date,
@@ -392,11 +392,22 @@ export async function getRoomAssignmentOptionsAction(
         excludeBookingId: booking.id,
       }),
       isTodayBooking
-        ? isResourceInActiveTurnover(resource.id).catch(() => false)
-        : Promise.resolve(false),
+        ? isResourceInActiveTurnover(resource.id)
+            .then((active): "clear" | "in_turnover" | "unavailable" =>
+              active ? "in_turnover" : "clear"
+            )
+            .catch((err): "unavailable" => {
+              logError("crm.room_options_turnover_check_failed", {
+                bookingId: booking.id,
+                resourceId: resource.id,
+                error: err,
+              });
+              return "unavailable";
+            })
+        : Promise.resolve<"clear" | "in_turnover" | "unavailable">("clear"),
     ]);
 
-    const usable = available && !inActiveTurnover;
+    const usable = available && turnoverState === "clear";
     const isCurrent = resource.id === booking.resource_id;
     const isRecommended = resource.id === recommendedResourceId && usable;
     resourceOptions.push({
@@ -407,11 +418,14 @@ export async function getRoomAssignmentOptionsAction(
       isAvailable: usable || isCurrent,
       isCurrent,
       isRecommended,
-      reason: inActiveTurnover
-        ? "Undergoing cleaning turnover"
-        : available || isCurrent
-          ? "Available for this time"
-          : "Unavailable for this time",
+      reason:
+        turnoverState === "in_turnover"
+          ? "Undergoing cleaning turnover"
+          : turnoverState === "unavailable"
+            ? "Could not verify room cleaning status"
+            : available || isCurrent
+              ? "Available for this time"
+              : "Unavailable for this time",
     });
   }
 
@@ -463,7 +477,7 @@ export async function assignBookingRoomAction(
     return { success: false, error: "Selected room is not available for this branch." };
   }
 
-  const [available, inActiveTurnover] = await Promise.all([
+  const [available, turnoverState] = await Promise.all([
     isResourceAvailable({
       resourceId: resource.id,
       date: booking.booking_date,
@@ -472,11 +486,28 @@ export async function assignBookingRoomAction(
       excludeBookingId: booking.id,
     }),
     booking.booking_date === getBranchBusinessDate()
-      ? isResourceInActiveTurnover(resource.id).catch(() => false)
-      : Promise.resolve(false),
+      ? isResourceInActiveTurnover(resource.id)
+          .then((active): "clear" | "in_turnover" | "unavailable" =>
+            active ? "in_turnover" : "clear"
+          )
+          .catch((err): "unavailable" => {
+            logError("crm.assign_room_turnover_check_failed", {
+              bookingId: booking.id,
+              resourceId: resource.id,
+              error: err,
+            });
+            return "unavailable";
+          })
+      : Promise.resolve<"clear" | "in_turnover" | "unavailable">("clear"),
   ]);
 
-  if (inActiveTurnover) {
+  if (turnoverState === "unavailable") {
+    return {
+      success: false,
+      error: "Could not verify room cleaning status. Check Utility rooms before assigning.",
+    };
+  }
+  if (turnoverState === "in_turnover") {
     return {
       success: false,
       error: "Selected room is still undergoing turnover cleaning. Wait for Utility to mark it ready.",

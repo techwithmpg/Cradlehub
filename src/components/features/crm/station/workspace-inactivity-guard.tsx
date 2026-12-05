@@ -128,6 +128,8 @@ export function WorkspaceInactivityGuard({
         window.location.assign(pathname);
       } else {
         window.sessionStorage.removeItem(STORAGE_LOCKED_KEY);
+        setPassword("");
+        setIsSoftLocked(false);
       }
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Could not verify credentials.");

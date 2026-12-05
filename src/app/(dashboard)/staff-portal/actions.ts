@@ -198,14 +198,26 @@ export async function resolvePortalClockOutEligibilityAction(): Promise<StaffPor
       .maybeSingle();
     registeredDevice = Boolean(device.data && !device.error);
 
-    // Borrowed staff clocked in at a receiving branch may clock out using their registered home-branch device.
+    // Borrowed staff clocked in at a non-home branch may clock out using their registered
+    // home-branch device when backed by an active Priority 1 attendance assignment or Stage C assistance.
     if (!registeredDevice && staff.branch_id && staff.branch_id !== openCheckinResult.data.branch_id) {
-      const hasReceivingAssistance = await hasActiveReceivingAssistanceAssignment({
-        staffId: staff.id,
-        receivingBranchId: openCheckinResult.data.branch_id,
-        supabase: admin,
-      }).catch(() => false);
-      if (hasReceivingAssistance) {
+      const [hasReceivingAssistance, branchAssignRes] = await Promise.all([
+        hasActiveReceivingAssistanceAssignment({
+          staffId: staff.id,
+          receivingBranchId: openCheckinResult.data.branch_id,
+          supabase: admin,
+        }).catch(() => false),
+        admin
+          .from("staff_attendance_branch_assignments")
+          .select("id")
+          .eq("staff_id", staff.id)
+          .eq("branch_id", openCheckinResult.data.branch_id)
+          .eq("status", "active")
+          .is("revoked_at", null)
+          .limit(1)
+          .maybeSingle(),
+      ]);
+      if (hasReceivingAssistance || Boolean(branchAssignRes.data && !branchAssignRes.error)) {
         const homeDevice = await admin
           .from("staff_devices")
           .select("id")

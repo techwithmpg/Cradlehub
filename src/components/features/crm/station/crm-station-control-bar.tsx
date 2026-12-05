@@ -102,6 +102,7 @@ function StationControls({
   const [incomingClockInAlert, setIncomingClockInAlert] = useState<ClockedInCrmStaff | null>(null);
   const [targetStationForHandover, setTargetStationForHandover] = useState<StationRole | "both">("both");
   const [incomingOperatorName, setIncomingOperatorName] = useState("");
+  const [incomingStaffId, setIncomingStaffId] = useState("");
   const [incomingStaffList, setIncomingStaffList] = useState<Array<{ id: string; name: string }>>([]);
   const [drawerExpectedCash, setDrawerExpectedCash] = useState<number>(0);
   const [drawerCountedCash, setDrawerCountedCash] = useState<string>("");
@@ -159,7 +160,7 @@ function StationControls({
         .eq("booking_date", today),
       supabase
         .from("cash_sessions")
-        .select("id, opening_float, cash_drawer_account_id, current_custodian_id, opened_by")
+        .select("id, opening_float, opened_at, cash_drawer_account_id, current_custodian_id, opened_by")
         .eq("branch_id", branchId)
         .eq("status", "open")
         .order("opened_at", { ascending: false })
@@ -173,7 +174,7 @@ function StationControls({
 
     const bList = bookingsRes.data ?? [];
     setQueueAudit({
-      inServiceCount: bList.filter((b) => b.booking_progress_status === "in_service").length,
+      inServiceCount: bList.filter((b) => b.booking_progress_status === "session_started").length,
       waitingCount: bList.filter((b) => b.booking_progress_status === "checked_in").length,
       unpaidCompletedCount: bList.filter(
         (b) =>
@@ -192,12 +193,16 @@ function StationControls({
       const floatAmt = Number(openDrawer.opening_float ?? 0);
       let computedExpected = floatAmt;
       if (openDrawer.cash_drawer_account_id) {
-        const { data: movementRows } = await supabase
+        let movQuery = supabase
           .from("financial_account_movements")
-          .select("amount, financial_transactions!inner(status, business_date)")
+          .select("amount, financial_transactions!inner(status, business_date, created_at)")
           .eq("financial_account_id", openDrawer.cash_drawer_account_id)
           .eq("financial_transactions.status", "posted")
           .eq("financial_transactions.business_date", today);
+        if (openDrawer.opened_at) {
+          movQuery = movQuery.gte("financial_transactions.created_at", openDrawer.opened_at);
+        }
+        const { data: movementRows } = await movQuery;
         if (Array.isArray(movementRows)) {
           const netCashDelta = movementRows.reduce((sum, row) => sum + (Number(row.amount) || 0), 0);
           computedExpected = Math.round((floatAmt + netCashDelta) * 100) / 100;
@@ -221,8 +226,9 @@ function StationControls({
         name: s.nickname || s.full_name,
       }));
     setIncomingStaffList(crmEligible);
-    if (!incomingOperatorName && crmEligible.length > 0) {
+    if (!incomingStaffId && crmEligible.length > 0) {
       const other = crmEligible.find((s) => s.name !== currentStaffName) ?? crmEligible[0]!;
+      setIncomingStaffId(other.id);
       setIncomingOperatorName(other.name);
     }
   }, [branchId, currentStaffName, drawerCountedCash, incomingOperatorName, supabase]);
@@ -283,6 +289,7 @@ function StationControls({
                   minute: "2-digit",
                 }),
               });
+              setIncomingStaffId(staffRow.id);
               setIncomingOperatorName(incomingName);
               void loadOperationalSnapshot();
               toast.info(
@@ -337,7 +344,9 @@ function StationControls({
       const transfersCashCustody =
         Boolean(activeCashSessionId) &&
         (targetStationForHandover === "cashier" || targetStationForHandover === "both");
-      const incomingStaffMember = incomingStaffList.find((s) => s.name === incomingOperatorName);
+      const incomingStaffMember =
+        incomingStaffList.find((s) => s.id === incomingStaffId) ??
+        incomingStaffList.find((s) => s.name === incomingOperatorName);
 
       if (transfersCashCustody && activeCashSessionId) {
         if (!incomingStaffMember?.id) {
@@ -713,16 +722,22 @@ function StationControls({
                   <label className="block font-bold text-[#493F37]">
                     Incoming CRM Operator
                     <select
-                      value={incomingOperatorName}
-                      onChange={(e) => setIncomingOperatorName(e.target.value)}
+                      value={incomingStaffId || incomingOperatorName}
+                      onChange={(e) => {
+                        const match = incomingStaffList.find(
+                          (st) => st.id === e.target.value || st.name === e.target.value
+                        );
+                        setIncomingStaffId(match?.id ?? "");
+                        setIncomingOperatorName(match?.name ?? e.target.value);
+                      }}
                       className="mt-1 h-10 w-full rounded-xl border border-[#DCD4CA] bg-white px-3 text-sm font-bold text-[#1E1916]"
                     >
                       {incomingStaffList.map((st) => (
-                        <option key={st.id} value={st.name}>
+                        <option key={st.id} value={st.id}>
                           {st.name}
                         </option>
                       ))}
-                      {!incomingStaffList.some((s) => s.name === incomingOperatorName) && incomingOperatorName ? (
+                      {!incomingStaffList.some((s) => s.id === incomingStaffId || s.name === incomingOperatorName) && incomingOperatorName ? (
                         <option value={incomingOperatorName}>{incomingOperatorName}</option>
                       ) : null}
                     </select>

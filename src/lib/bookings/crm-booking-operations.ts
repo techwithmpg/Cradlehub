@@ -2283,7 +2283,21 @@ export async function startCrmBookingService(
 
   const admin = createAdminClient();
   if (booking.resource_id) {
-    const inTurnover = await isResourceInActiveTurnover(booking.resource_id).catch(() => false);
+    let inTurnover = false;
+    try {
+      inTurnover = await isResourceInActiveTurnover(booking.resource_id);
+    } catch (turnoverError) {
+      logError("crm.start_service_turnover_check_failed", {
+        bookingId: parsed.data.bookingId,
+        resourceId: booking.resource_id,
+        error: turnoverError,
+      });
+      return {
+        success: false,
+        code: "TURNOVER_CHECK_UNAVAILABLE",
+        error: "Could not verify room cleaning status. Check Utility rooms before starting service.",
+      };
+    }
     if (inTurnover) {
       return {
         success: false,

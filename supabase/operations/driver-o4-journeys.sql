@@ -630,6 +630,9 @@ begin
   v_target_driver := coalesce(new.driver_id, j.driver_id);
 
   if new.status in ('cancelled', 'no_show') or new.booking_progress_status = 'no_show' then
+    if j.stage = 'review' and j.reason = 'booking_cancelled_or_no_show' then
+      return new;
+    end if;
     v_stage := 'review';
     v_reason := 'booking_cancelled_or_no_show';
     v_push_kind := 'booking_changed';
