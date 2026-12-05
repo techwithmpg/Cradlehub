@@ -285,7 +285,7 @@ begin
   'devices',coalesce((select jsonb_agg(jsonb_build_object('id',d.installation_id,'token',d.token,'tokenHash',encode(sha256(convert_to(d.token,'UTF8')),'hex')))
    from driver_unified_private.devices d join auth.sessions a on a.id=d.session_id and a.user_id=d.auth_user_id and (a.not_after is null or a.not_after>now())
    join public.staff s on s.id=d.staff_id and s.auth_user_id=d.auth_user_id and s.is_active and s.archived_at is null and s.merged_into_staff_id is null
-   join public.bookings b on b.id=p.booking_id and (b.driver_id=s.id or p.kind in ('assignment_changed','booking_cancelled','booking_reassigned'))
+   join public.bookings b on b.id=p.booking_id and (b.driver_id=s.id or p.kind in ('assignment_changed','booking_changed','booking_cancelled','booking_reassigned'))
    where coalesce((s.system_role='driver' or s.staff_type='driver'),false) and s.system_role not in ('owner','manager','assistant_manager','store_manager','digital_marketer') and s.staff_type<>'managerial'
    and d.staff_id=p.staff_id and d.disabled_at is null and d.updated_at>now()-interval '7 days' and not(d.installation_id=any(p.accepted_installations))),'[]'::jsonb))), '[]'::jsonb) into result from claimed p;
  return result;

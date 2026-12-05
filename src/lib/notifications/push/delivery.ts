@@ -479,8 +479,26 @@ export async function deliverWorkspaceNotificationPush(
       }
     }
 
-    const nativePreferred = notification.target_workspace === "driver" && notification.entity_type === "booking" &&
-      ["home_service_assigned", "booking_reassigned", "booking_cancelled", "booking_rescheduled", "booking_status_changed"].includes(notification.type)
+    const noticeMeta =
+      notification.metadata &&
+      typeof notification.metadata === "object" &&
+      !Array.isArray(notification.metadata)
+        ? (notification.metadata as Record<string, unknown>)
+        : {};
+    const isDriverNativeRouteNotice =
+      notification.target_workspace === "driver" &&
+      ((notification.entity_type === "booking" &&
+        [
+          "home_service_assigned",
+          "booking_reassigned",
+          "booking_cancelled",
+          "booking_rescheduled",
+          "booking_status_changed",
+        ].includes(notification.type)) ||
+        (notification.entity_type === "branch" &&
+          notification.type === "booking_status_changed" &&
+          typeof noticeMeta.snapshotId === "string"));
+    const nativePreferred = isDriverNativeRouteNotice
       ? await preferredNativeDriverIds(staffIds)
       : new Set<string>();
     const eligible = subscriptions.filter((subscription) =>

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { canonicalizeSystemRole } from "@/constants/staff";
 import { BRANCH_TIMEZONE, getBranchBusinessDate, getBranchTime } from "@/lib/engine/slot-time";
+import { createNotificationOnce } from "@/lib/notifications/create";
 import { getFrontDeskContext } from "@/lib/queries/crm-context";
 import {
   evaluateLiveHandoverSignal,
@@ -156,6 +157,73 @@ export async function GET(request: NextRequest) {
         : null,
       signal,
     };
+
+    if (openSession && signal.recommendedAlert) {
+      const alert = signal.recommendedAlert;
+      const roleByStaffId = new Map(
+        crmStaff.map((s) => [s.id, canonicalizeSystemRole(String(s.system_role ?? ""))])
+      );
+      const workspaceFor = (staffId: string) =>
+        ["manager", "store_manager", "assistant_manager"].includes(roleByStaffId.get(staffId) ?? "")
+          ? ("manager" as const)
+          : ("crm" as const);
+      const hrefFor = (ws: "crm" | "manager") =>
+        ws === "manager" ? "/manager" : "/crm/cash-flow";
+
+      if (custodianId) {
+        const ws = workspaceFor(custodianId);
+        void createNotificationOnce({
+          branchId,
+          targetWorkspace: ws,
+          recipientStaffId: custodianId,
+          type: "reconciliation_submitted",
+          title:
+            alert.kind === "incoming_clocked_in"
+              ? "Handover Due — Incoming CRM Ready"
+              : alert.kind === "incoming_late"
+                ? "Handover Attention — Incoming CRM Delayed"
+                : "Handover Due — Shift Ended",
+          body: alert.message,
+          entityType: "cash_session",
+          entityId: openSession.id,
+          actionHref: hrefFor(ws),
+          priority: "high",
+          requiresAction: true,
+          dedupeKey: `station_handover_due:${openSession.id}:${businessDate}:${alert.kind}:out:${custodianId}:${alert.staffId ?? "none"}`,
+          metadata: {
+            cash_session_id: openSession.id,
+            handover_alert_kind: alert.kind,
+            role: "outgoing",
+            incoming_staff_id: alert.staffId ?? null,
+          },
+        }).catch(() => undefined);
+      }
+
+      if (alert.staffId && alert.staffId !== custodianId && alert.kind !== "incoming_late") {
+        const ws = workspaceFor(alert.staffId);
+        const custodianLabel = custodianId ? nameByStaffId.get(custodianId) ?? "current custodian" : "current custodian";
+        void createNotificationOnce({
+          branchId,
+          targetWorkspace: ws,
+          recipientStaffId: alert.staffId,
+          type: "reconciliation_submitted",
+          title: "Station Handover Verification Needed",
+          body: `Open cash drawer custody (${custodianLabel}) is ready for joint handover review.`,
+          entityType: "cash_session",
+          entityId: openSession.id,
+          actionHref: hrefFor(ws),
+          priority: "high",
+          requiresAction: true,
+          dedupeKey: `station_handover_due:${openSession.id}:${businessDate}:${alert.kind}:in:${alert.staffId}:${custodianId ?? "none"}`,
+          metadata: {
+            cash_session_id: openSession.id,
+            handover_alert_kind: alert.kind,
+            role: "incoming",
+            outgoing_staff_id: custodianId,
+          },
+        }).catch(() => undefined);
+      }
+    }
 
     return NextResponse.json(body, { headers: { "Cache-Control": "no-store" } });
   } catch {

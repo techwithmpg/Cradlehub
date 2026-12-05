@@ -1104,6 +1104,56 @@ export async function handoverCashSessionAction(
   // 4. Revalidate cache on success
   revalidatePath('/owner/cash-flow');
 
+  if (!data.idempotentReplay) {
+    try {
+      const { createNotificationOnce, resolveNotificationsForEntity } = await import(
+        '@/lib/notifications/create'
+      );
+      await resolveNotificationsForEntity('cash_session', input.sessionId.trim(), undefined, 'reconciliation_submitted');
+      const incomingId = data.incomingCustodianId || input.incomingCustodianId.trim();
+      const outgoingLabel = data.outgoingCustodianName || 'Previous custodian';
+      const sessionMeta = await (supabase as unknown as {
+        from?: (table: string) => {
+          select: (cols: string) => {
+            eq: (col: string, val: string) => {
+              maybeSingle: () => Promise<{ data: { branch_id?: string | null } | null }>;
+            };
+          };
+        };
+      })
+        .from?.('cash_sessions')
+        ?.select('branch_id')
+        .eq('id', input.sessionId.trim())
+        .maybeSingle()
+        .catch(() => ({ data: null }));
+      const sessionBranchId = sessionMeta?.data?.branch_id ?? null;
+      if (incomingId && sessionBranchId) {
+        await createNotificationOnce({
+          branchId: sessionBranchId,
+          targetWorkspace: 'crm',
+          recipientStaffId: incomingId,
+          type: 'reconciliation_submitted',
+          title: 'Cash Custody Handed Over to You',
+          body: `${outgoingLabel} handed over cash session custody (counted ₱${(Number(data.countedCash) || 0).toFixed(2)}).`,
+          entityType: 'cash_session',
+          entityId: input.sessionId.trim(),
+          actionHref: '/crm/cash-flow',
+          priority: 'normal',
+          requiresAction: false,
+          dedupeKey: `cash_session_handover:${data.handoverId}`,
+          metadata: {
+            handover_id: data.handoverId,
+            outgoing_custodian_id: data.outgoingCustodianId || null,
+            incoming_custodian_id: incomingId,
+            variance: Number(data.variance) || 0,
+          },
+        });
+      }
+    } catch {
+      // Non-fatal: financial handover RPC already committed authoritatively
+    }
+  }
+
   return {
     ok: true,
     idempotentReplay: data.idempotentReplay,

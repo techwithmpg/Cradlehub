@@ -15,8 +15,10 @@ import { clearSharedStationClientState } from "@/lib/station/client-storage";
 import { validDriverMutation } from "@/lib/driver/http";
 import {
   candidatePushWorkspaces,
+  deliverWorkspaceNotificationPush,
   subscriptionMatchesNotification,
 } from "@/lib/notifications/push/delivery";
+import { evaluateLiveHandoverSignal } from "@/lib/queries/front-desk-duty-contract";
 import { GET as followUpGet } from "@/app/api/agent/follow-up/route";
 import { GET as closingGet } from "@/app/api/attendance/closing-interventions/route";
 
@@ -240,6 +242,23 @@ describe("Operational sync stabilization regressions", () => {
     expect(syncSql).toContain("commit_attendance_portal_clock_out");
     expect(syncSql).toContain("web_push_subscriptions_workspace_check");
 
+    const transitionPushSql = readFileSync(
+      join(process.cwd(), "supabase/migrations/20261205160000_service_transition_push_outbox.sql"),
+      "utf8"
+    );
+    expect(transitionPushSql).toContain("service_transition_push_outbox");
+    expect(transitionPushSql).toContain("claim_service_transition_push_jobs");
+    expect(transitionPushSql).toContain("finish_service_transition_push_job");
+    expect(transitionPushSql).toContain("service_transition_push_outbox_health");
+    expect(transitionPushSql).not.toContain("PRICED_SERVICE_CONTINUATION_REQUIRED");
+
+    const driverO4Sql = readFileSync(
+      join(process.cwd(), "supabase/operations/driver-o4-journeys.sql"),
+      "utf8"
+    );
+    expect(driverO4Sql).toContain("'booking_changed'");
+    expect(typeof deliverWorkspaceNotificationPush).toBe("function");
+
     const boutiqueSql = readFileSync(
       join(process.cwd(), "supabase/migrations/20261204120000_boutique_operational_integration.sql"),
       "utf8"
@@ -247,5 +266,56 @@ describe("Operational sync stabilization regressions", () => {
     expect(boutiqueSql).toContain("boutique_voucher_redemptions");
     expect(boutiqueSql).toContain("for share");
     expect(boutiqueSql).toContain("discount_receipt");
+  });
+
+  it("evaluates live CRM handover triggers for late/absent incoming staff & ended outgoing drawer custody without auto-transfer", () => {
+    const baseSchedule = (shiftType: "opening" | "closing", startTime: string, endTime: string) => ({
+      source: "individual" as const,
+      status: "resolved" as const,
+      state: "VALID_SCHEDULE" as const,
+      isWorking: true,
+      isDayOff: false,
+      windows: [{ shiftType, startTime, endTime }],
+    });
+
+    const absentAndEnded = evaluateLiveHandoverSignal({
+      nowMinute: 14 * 60 + 35, // 2:35 PM (closing started 2:00 PM -> 35m late/absent; opening ended 2:00 PM)
+      currentStaffId: "crm-out",
+      viewedBranchId: "branch-1",
+      activeCashSession: {
+        id: "sess-1",
+        branchId: "branch-1",
+        custodianId: "crm-out",
+        custodianName: "Opening CRM",
+      },
+      crmOperators: [
+        {
+          staffId: "crm-out",
+          fullName: "Opening CRM",
+          systemRole: "crm",
+          isCheckedIn: true,
+          checkedInAt: "2026-12-05T01:00:00Z",
+          schedule: baseSchedule("opening", "09:00", "14:00"),
+        },
+        {
+          staffId: "crm-in",
+          fullName: "Closing CRM",
+          systemRole: "crm",
+          isCheckedIn: false,
+          hasOverride: true,
+          schedule: baseSchedule("closing", "14:00", "22:00"),
+        },
+      ],
+    });
+
+    expect(absentAndEnded.outgoingShiftEndedWithDrawer).toBe(true);
+    expect(absentAndEnded.scheduledIncomingCandidate?.isLate).toBe(true);
+    expect(absentAndEnded.scheduledIncomingCandidate?.isAbsent).toBe(true);
+    expect(absentAndEnded.scheduledIncomingCandidate?.hasOverride).toBe(true);
+    expect(absentAndEnded.recommendedAlert?.kind).toBe("incoming_late");
+    expect(absentAndEnded.recommendedAlert?.severity).toBe("warning");
+    expect(absentAndEnded.recommendedAlert?.requiresManualHandover).toBe(true);
+    expect(absentAndEnded.recommendedAlert?.message).toContain("absent");
+    expect(absentAndEnded.recommendedAlert?.message).toContain("cash drawer remains open");
   });
 });

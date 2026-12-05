@@ -65,6 +65,7 @@ export type LiveHandoverSignal = {
     shiftType: string;
     startTime: string;
     isLate: boolean;
+    isAbsent: boolean;
     minutesLate: number;
     hasOverride: boolean;
   } | null;
@@ -171,12 +172,14 @@ export function evaluateLiveHandoverSignal(input: {
         ? nowMinute + 1440 - startMin
         : nowMinute - startMin;
     const isLate = !op.isCheckedIn && minutesAfterStart >= 10;
+    const isAbsent = !op.isCheckedIn && minutesAfterStart >= 30;
     scheduledIncomingCandidate = {
       staffId: op.staffId,
       fullName: op.fullName,
       shiftType: win.shiftType,
       startTime: win.startTime,
       isLate,
+      isAbsent,
       minutesLate: isLate ? minutesAfterStart : 0,
       hasOverride: Boolean(op.hasOverride),
     };
@@ -204,14 +207,19 @@ export function evaluateLiveHandoverSignal(input: {
         staffId: incomingClockedInCandidate.staffId,
         fullName: incomingClockedInCandidate.fullName,
         checkedInAt: incomingClockedInCandidate.checkedInAt,
-        message: `${incomingClockedInCandidate.fullName} is clocked in at Front Desk. Review and initiate Station Handover when ready.`,
-        severity: "info",
+        message: outgoingShiftEndedWithDrawer
+          ? `${incomingClockedInCandidate.fullName} is clocked in at Front Desk and your shift has ended with open cash drawer custody. Review and initiate Station Handover now.`
+          : `${incomingClockedInCandidate.fullName} is clocked in at Front Desk. Review and initiate Station Handover when ready.`,
+        severity: outgoingShiftEndedWithDrawer ? "warning" : "info",
         requiresManualHandover: true,
       },
     };
   }
 
   if (scheduledIncomingCandidate?.isLate) {
+    const absencePrefix = scheduledIncomingCandidate.isAbsent
+      ? `Scheduled incoming CRM (${scheduledIncomingCandidate.fullName}, ${scheduledIncomingCandidate.startTime}) appears absent (${scheduledIncomingCandidate.minutesLate}m past shift start with no clock-in).`
+      : `Scheduled incoming CRM (${scheduledIncomingCandidate.fullName}, ${scheduledIncomingCandidate.startTime}) is ${scheduledIncomingCandidate.minutesLate}m past shift start and has not clocked in yet.`;
     return {
       incomingClockedInCandidate: null,
       scheduledIncomingCandidate,
@@ -220,7 +228,9 @@ export function evaluateLiveHandoverSignal(input: {
         kind: "incoming_late",
         staffId: scheduledIncomingCandidate.staffId,
         fullName: scheduledIncomingCandidate.fullName,
-        message: `Scheduled incoming CRM (${scheduledIncomingCandidate.fullName}, ${scheduledIncomingCandidate.startTime}) is ${scheduledIncomingCandidate.minutesLate}m past shift start and has not clocked in yet.`,
+        message: outgoingShiftEndedWithDrawer
+          ? `${absencePrefix} Your scheduled shift has ended while the cash drawer remains open under your custody.`
+          : absencePrefix,
         severity: "warning",
         requiresManualHandover: true,
       },
