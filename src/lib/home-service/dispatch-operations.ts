@@ -201,7 +201,7 @@ export async function assignHomeServiceDriver(
         body: `The trip on ${booking.booking_date} at ${booking.start_time} is no longer assigned to you.`,
         entityType: "booking",
         entityId: booking.id,
-        actionHref: `/driver/jobs/${booking.id}`,
+        actionHref: `/staff/driver/trips/${booking.id}`,
         priority: "normal",
         dedupeKey: `booking:${booking.id}:driver_reassigned_from:${booking.driver_id}`,
       });

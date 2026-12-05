@@ -116,10 +116,13 @@ function workspaceMatchesStaff(
     return false;
   }
   const role = canonicalizeSystemRole(staff.system_role);
-  if (subscription.workspace !== "owner" && subscription.workspace !== "manager") {
-    return staffNotificationWorkspace(staff) === subscription.workspace;
+  if (subscription.workspace === "owner") {
+    return role === "owner";
   }
-  return role === subscription.workspace;
+  if (subscription.workspace === "manager") {
+    return role === "manager" || role === "assistant_manager" || role === "store_manager";
+  }
+  return staffNotificationWorkspace(staff) === subscription.workspace;
 }
 
 export function subscriptionMatchesNotification(
@@ -196,7 +199,7 @@ export function candidatePushWorkspaces(
 ): string[] {
   const workspace = notification.target_workspace;
   // Target workspace decides recipient; no automatic Owner copy.
-  return ["owner", "crm", "staff", "driver", "utility"].includes(workspace)
+  return ["owner", "manager", "crm", "staff", "driver", "utility"].includes(workspace)
     ? [workspace]
     : [];
 }

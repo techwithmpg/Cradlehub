@@ -1,4 +1,5 @@
 import { legacyDriverRouteAllowed, readDriverJourneys } from "@/lib/driver/server";
+import { validDriverMutation } from "@/lib/driver/http";
 import { NextRequest, NextResponse } from "next/server";
 import {
   getMyDriverJobByIdAction,
@@ -24,10 +25,7 @@ function privateJson(body: unknown, status: number) {
  * The existing locked booking-progress RPC remains the source of truth.
  */
 export async function POST(request: NextRequest) {
-  if (
-    request.headers.get("origin") !== request.nextUrl.origin ||
-    !request.headers.get("content-type")?.startsWith("application/json")
-  )
+  if (!validDriverMutation(request))
     return privateJson({ ok: false, error: "Invalid navigation request." }, 403);
 
   let body: unknown;

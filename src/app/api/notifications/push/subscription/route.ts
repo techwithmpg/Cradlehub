@@ -24,6 +24,10 @@ async function workspaceForContext(context: { role: string; staffId: string | nu
     .select("id, branch_id, system_role, staff_type").eq("id", context.staffId)
     .eq("auth_user_id", context.userId).eq("is_active", true).maybeSingle();
   if (error || !staff || staff.branch_id !== context.branchId) return null;
+  const staffRole = canonicalizeSystemRole(staff.system_role);
+  if (staffRole === "manager" || staffRole === "assistant_manager" || staffRole === "store_manager") {
+    return "manager";
+  }
   return staffNotificationWorkspace(staff);
 }
 

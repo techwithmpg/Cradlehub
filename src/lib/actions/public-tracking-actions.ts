@@ -13,6 +13,8 @@ export type PublicTrackingLocation = {
   lat: number;
   lng: number;
   recorded_at: string;
+  bookingStatus?: string;
+  progressStatus?: string;
 };
 
 // Validate token and return the latest driver/therapist location.
@@ -35,7 +37,7 @@ export async function getPublicTrackingLocationAction(rawToken: unknown): Promis
 
     const { data: booking } = await supabase
       .from("bookings")
-      .select("status")
+      .select("status, booking_progress_status")
       .eq("id", link.booking_id)
       .maybeSingle();
 
@@ -50,7 +52,13 @@ export async function getPublicTrackingLocationAction(rawToken: unknown): Promis
       .maybeSingle();
 
     if (!snap) return null;
-    return { lat: Number(snap.lat), lng: Number(snap.lng), recorded_at: snap.recorded_at };
+    return {
+      lat: Number(snap.lat),
+      lng: Number(snap.lng),
+      recorded_at: snap.recorded_at,
+      bookingStatus: booking.status,
+      progressStatus: booking.booking_progress_status ?? undefined,
+    };
   } catch {
     return null;
   }

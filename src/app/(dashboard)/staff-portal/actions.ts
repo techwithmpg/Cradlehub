@@ -7,6 +7,7 @@ import { z } from "zod";
 import { cookies } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { hasActiveReceivingAssistanceAssignment } from "@/lib/staff/interbranch-assistance-eligibility";
 import { getMyUpcomingBookings, getMyMonthlyStats } from "@/lib/queries/bookings";
 import { attachBranchResources } from "@/lib/queries/booking-resources";
 import { getStaffSchedule, getStaffOverrides, getBlockedTimes } from "@/lib/queries/staff";
@@ -184,17 +185,40 @@ export async function resolvePortalClockOutEligibilityAction(): Promise<StaffPor
 
   let registeredDevice = false;
   if (rawCredential) {
+    const credentialHash = hashSecret(rawCredential);
     const device = await admin
       .from("staff_devices")
       .select("id")
       .eq("staff_id", staff.id)
       .eq("branch_id", openCheckinResult.data.branch_id)
-      .eq("device_fingerprint_hash", hashSecret(rawCredential))
+      .eq("device_fingerprint_hash", credentialHash)
       .eq("status", "active")
       .lte("trusted_after", new Date().toISOString())
       .is("revoked_at", null)
       .maybeSingle();
     registeredDevice = Boolean(device.data && !device.error);
+
+    // Borrowed staff clocked in at a receiving branch may clock out using their registered home-branch device.
+    if (!registeredDevice && staff.branch_id && staff.branch_id !== openCheckinResult.data.branch_id) {
+      const hasReceivingAssistance = await hasActiveReceivingAssistanceAssignment({
+        staffId: staff.id,
+        receivingBranchId: openCheckinResult.data.branch_id,
+        supabase: admin,
+      }).catch(() => false);
+      if (hasReceivingAssistance) {
+        const homeDevice = await admin
+          .from("staff_devices")
+          .select("id")
+          .eq("staff_id", staff.id)
+          .eq("branch_id", staff.branch_id)
+          .eq("device_fingerprint_hash", credentialHash)
+          .eq("status", "active")
+          .lte("trusted_after", new Date().toISOString())
+          .is("revoked_at", null)
+          .maybeSingle();
+        registeredDevice = Boolean(homeDevice.data && !homeDevice.error);
+      }
+    }
   }
 
   try {

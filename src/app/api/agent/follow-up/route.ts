@@ -15,8 +15,6 @@ function getBearerToken(req: NextRequest): string | null {
 }
 
 function authorize(req: NextRequest): boolean {
-  if (process.env.NODE_ENV !== "production") return true;
-
   const secret = process.env.CRON_SECRET;
   if (!secret) {
     logError("agent.follow_up.missing_cron_secret");

@@ -7,6 +7,14 @@
     {
       "path": "/api/notifications/pending-booking-reminders",
       "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/service-transition-push",
+      "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/driver-native-push",
+      "schedule": "*/5 * * * *"
     }
   ]
 }

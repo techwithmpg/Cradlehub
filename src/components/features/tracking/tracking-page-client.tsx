@@ -55,18 +55,24 @@ export function TrackingPageClient({
   initialLocation,
 }: TrackingPageClientProps) {
   const [location, setLocation] = useState<PublicTrackingLocation | null>(initialLocation);
+  const [liveProgressStatus, setLiveProgressStatus] = useState(progressStatus);
+  const [liveBookingStatus, setLiveBookingStatus] = useState(bookingStatus);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [lastRefreshAt, setLastRefreshAt] = useState<number>(() => Date.now());
 
-  const statusConfig = STATUS_CONFIG[progressStatus] ?? STATUS_CONFIG["not_started"]!;
-  const isCompleted = bookingStatus === "completed" || progressStatus === "completed";
+  const statusConfig = STATUS_CONFIG[liveProgressStatus] ?? STATUS_CONFIG["not_started"]!;
+  const isCompleted = liveBookingStatus === "completed" || liveProgressStatus === "completed";
 
   const refresh = useCallback(async () => {
     if (isRefreshing) return;
     setIsRefreshing(true);
     try {
       const result = await getPublicTrackingLocationAction(token);
-      if (result) setLocation(result);
+      if (result) {
+        setLocation(result);
+        if (result.progressStatus) setLiveProgressStatus(result.progressStatus);
+        if (result.bookingStatus) setLiveBookingStatus(result.bookingStatus);
+      }
     } finally {
       setIsRefreshing(false);
       setLastRefreshAt(Date.now());

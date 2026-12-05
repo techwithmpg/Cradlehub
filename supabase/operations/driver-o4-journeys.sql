@@ -270,7 +270,14 @@ begin
     left join driver_unified_private.journeys j on j.booking_id = b.id
     where b.delivery_type = 'home_service'
       and b.branch_id = s.branch_id
-      and b.status in ('confirmed', 'in_progress', 'completed')
+      and (
+        b.status in ('confirmed', 'in_progress', 'completed')
+        or (
+          j.booking_id is not null
+          and j.stage = 'review'
+          and (p_booking_id is not null or j.updated_at >= now() - interval '2 hours')
+        )
+      )
       and b.booking_progress_status <> 'no_show'
       and (p_booking_id is null or b.id = p_booking_id)
       and (
@@ -327,6 +334,8 @@ declare
   v_owner uuid;
   v_prev_stage text;
   v_booking_changed boolean := false;
+  v_last_obs timestamptz;
+  v_rate_limited boolean := false;
 begin
   s := driver_unified_private.actor();
   perform pg_advisory_xact_lock(hashtext('driver_unified_transport'), hashtext(s.id::text));
@@ -394,6 +403,21 @@ begin
     end if;
     if v_obs > now() + interval '5 seconds' or v_obs < now() - interval '30 seconds' then
       raise exception 'observation_stale';
+    end if;
+    if v_action = 'location' then
+      select max(l.recorded_at)
+      into v_last_obs
+      from public.staff_location_snapshots l
+      where l.booking_id = b.id
+        and l.staff_id = s.id;
+      if v_last_obs is not null then
+        if v_obs <= v_last_obs then
+          raise exception 'observation_stale';
+        end if;
+        if now() - v_last_obs < interval '20 seconds' then
+          v_rate_limited := true;
+        end if;
+      end if;
     end if;
   end if;
 
@@ -528,7 +552,7 @@ begin
     select * into b from public.bookings where id = b.id;
   end if;
 
-  if v_action in ('location', 'gps_arrival') then
+  if (v_action = 'location' and not v_rate_limited) or v_action = 'gps_arrival' then
     insert into public.staff_location_snapshots(branch_id, staff_id, booking_id, lat, lng, accuracy_meters, recorded_at, source, metadata)
     values (
       b.branch_id,

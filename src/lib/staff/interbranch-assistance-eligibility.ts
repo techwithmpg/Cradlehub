@@ -3,6 +3,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createNotification } from "@/lib/notifications/create";
+import { logError } from "@/lib/logger";
 import type { ResolvedStaffSchedule } from "@/lib/schedule/resolve-staff-schedule";
 import type { AssistanceVisitType } from "@/lib/staff/interbranch-assistance-contract";
 
@@ -280,6 +281,28 @@ export async function getActiveAssistanceAssignmentForQrScan(params: {
   );
 }
 
+export async function hasActiveReceivingAssistanceAssignment(params: {
+  staffId: string;
+  receivingBranchId: string;
+  supabase?: UntypedDb;
+}): Promise<boolean> {
+  const db = (params.supabase ?? createAdminClient()) as unknown as UntypedDb;
+  const { data, error } = await db
+    .from("staff_assistance_assignments")
+    .select("id")
+    .eq("staff_id", params.staffId)
+    .eq("receiving_branch_id", params.receivingBranchId)
+    .eq("status", "arrived_clocked_in")
+    .limit(1)
+    .maybeSingle();
+
+  if (error) {
+    if (isMissingAssistanceSchema(error)) return false;
+    throw new Error(`Could not check active receiving assistance: ${error.message}`);
+  }
+  return Boolean(data);
+}
+
 /**
  * Transitions Stage C per-staff assistance status after an Attendance QR commit:
  * - Receiving-branch clock_in: `approved | home_clocked_out` -> `arrived_clocked_in` (bookable!)
@@ -374,7 +397,14 @@ export async function syncAssistanceAssignmentsOnScan(params: {
       .eq("home_branch_id", params.scannedBranchId)
       .eq("status", "approved")
       .gte("end_at", nowIso);
-  } catch {
-    // Lifecycle sync errors must never reverse a committed QR attendance scan.
+  } catch (error) {
+    // Lifecycle sync errors must never reverse a committed QR attendance scan,
+    // but must still be logged so CRM/assistance mismatches stay observable.
+    logError("interbranch_assistance.scan_sync_failed", {
+      staffId: params.staffId,
+      scannedBranchId: params.scannedBranchId,
+      action: params.action,
+      error,
+    });
   }
 }

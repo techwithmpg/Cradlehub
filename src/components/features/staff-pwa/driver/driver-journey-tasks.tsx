@@ -109,18 +109,35 @@ export function DriverJourneyTasks({
                   {j.destination.label}
                 </p>
               )}
-              {(action?.action === "start" || travellingStages.has(j.stage)) && navigationPane ? (
+              {travellingStages.has(j.stage) && navigationPane ? (
                 <p className="mt-4 rounded-[15px] bg-[#EDF0E7] p-4 text-xs leading-relaxed text-[#163A2B]">
-                  Open this trip in the CradleHub Android app for live navigation and GPS arrival.
+                  Trip in progress. Open this trip in the CradleHub Android app for turn-by-turn guidance and automatic GPS arrival.
                 </p>
-              ) : action?.action === "start" || travellingStages.has(j.stage) ? (
+              ) : travellingStages.has(j.stage) ? (
                 <a
                   href={`/staff/driver/map?bookingId=${encodeURIComponent(j.bookingId)}&launch=native`}
                   className="sp-primary-btn mt-4 w-full"
                 >
                   <Navigation size={17} />
-                  {travellingStages.has(j.stage) ? "Resume navigation" : "View route"}
+                  Resume navigation
                 </a>
+              ) : action && action.action === "start" && !navigationPane ? (
+                <div className="mt-4 flex flex-col gap-2 sm:flex-row">
+                  <button
+                    disabled={pending}
+                    onClick={() => void confirm(j)}
+                    className="sp-primary-btn w-full disabled:opacity-50"
+                  >
+                    <Navigation size={17} />
+                    {pending ? "Starting…" : action.label}
+                  </button>
+                  <a
+                    href={`/staff/driver/map?bookingId=${encodeURIComponent(j.bookingId)}&launch=native`}
+                    className="sp-secondary-btn w-full"
+                  >
+                    View route
+                  </a>
+                </div>
               ) : action ? (
                 <button
                   disabled={pending}
