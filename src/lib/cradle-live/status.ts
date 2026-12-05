@@ -128,8 +128,13 @@ export function resolveTherapistStatus(params: {
     !['completed', 'cancelled', 'no_show', 'expired'].includes(booking.status) &&
     bookingBlocksAvailability(booking, now) &&
     isWithinDatedWindows({ nowTime, scheduleDate: booking.booking_date, windows: [{ startTime: booking.start_time, endTime: booking.end_time ?? booking.start_time }] }));
-  const currentBlock = person.blocks.find((block) => isTimeWithinScheduleWindows(nowTime.slice(11),
-    [{ shiftType: 'single', startTime: block.start_time, endTime: block.end_time }]));
+  const currentBlock = person.blocks.find((block) =>
+    isWithinDatedWindows({
+      nowTime,
+      scheduleDate,
+      windows: [{ startTime: block.start_time, endTime: block.end_time }],
+    })
+  );
   if (currentAllocation || currentBlock) return {
     state: 'busy', detail: currentBlock?.reason ?? (currentAllocation ? 'Assigned booking' : 'Unavailable'),
     attention: presence === 'present' ? null : 'Verify attendance',

@@ -12,6 +12,7 @@ import {
   invalidateManagerWorkspace,
   invalidateTag,
 } from "@/lib/cache/cache-tags";
+import { scheduleBranchOptimizationReevaluation } from "@/lib/optimization/auto-reevaluate";
 import { logBusinessEvent } from "@/lib/logger";
 import { canManageCrmSetup } from "@/lib/auth/crm-permissions";
 import { getBranchBookingRulesOrDefault } from "@/lib/queries/branch-booking-rules";
@@ -163,8 +164,12 @@ export async function updateBranchAction(rawInput: unknown) {
 
   if (error) return { success: false, error: error.message };
   invalidateTag(cacheTags.publicBranches);
+  invalidateCrmWorkspace(branchId);
+  invalidateManagerWorkspace(branchId);
   revalidatePath("/owner/branches");
   revalidatePath(`/owner/branches/${branchId}`);
+  revalidatePath("/book");
+  scheduleBranchOptimizationReevaluation({ branchId, reason: "branch_updated" });
   logBusinessEvent("branch.updated", { branchId });
   return { success: true };
 }
@@ -210,8 +215,12 @@ export async function toggleBranchActiveAction(branchId: string, isActive: boole
 
   const { revalidatePath } = await import("next/cache");
   invalidateTag(cacheTags.publicBranches);
+  invalidateCrmWorkspace(branchId);
+  invalidateManagerWorkspace(branchId);
   revalidatePath("/owner/branches");
   revalidatePath("/owner");
+  revalidatePath("/book");
+  scheduleBranchOptimizationReevaluation({ branchId, reason: "branch_toggled" });
   logBusinessEvent("branch.toggled", { branchId, isActive });
   return { success: true };
 }

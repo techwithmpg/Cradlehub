@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { usePathname, useSearchParams, useRouter } from "next/navigation";
 import { createBrowserClient } from "@supabase/ssr";
 import { Lock, LogOut, ShieldAlert, UserCheck, KeyRound } from "lucide-react";
+import { clearSharedStationClientState } from "@/lib/station/client-storage";
 
 const STORAGE_LOCKED_KEY = "cradlehub:workspace_soft_locked";
 
@@ -31,9 +32,15 @@ export function WorkspaceInactivityGuard({
   const [isSoftLocked, setIsSoftLocked] = useState(false);
   const [password, setPassword] = useState("");
   const [emailInput, setEmailInput] = useState(userEmail ?? "");
+  const [prevUserEmail, setPrevUserEmail] = useState(userEmail ?? "");
   const [switchOperatorMode, setSwitchOperatorMode] = useState(false);
   const [unlocking, setUnlocking] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  if (userEmail && userEmail !== prevUserEmail) {
+    setPrevUserEmail(userEmail);
+    if (!emailInput) setEmailInput(userEmail);
+  }
 
   const supabase = useMemo(
     () =>
@@ -44,22 +51,14 @@ export function WorkspaceInactivityGuard({
     []
   );
 
-  useEffect(() => {
-    if (userEmail && !emailInput) {
-      setEmailInput(userEmail);
-    }
-  }, [userEmail, emailInput]);
+  const effectiveSoftLocked = isSoftLocked && !isLiveBoardExempt;
 
   // Restore lock state if page was refreshed while locked
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    if (isLiveBoardExempt) {
-      setIsSoftLocked(false);
-      return;
-    }
+    if (typeof window === "undefined" || isLiveBoardExempt) return;
     const persistedLock = window.sessionStorage.getItem(STORAGE_LOCKED_KEY);
     if (persistedLock === "1") {
-      setIsSoftLocked(true);
+      queueMicrotask(() => setIsSoftLocked(true));
     }
   }, [isLiveBoardExempt]);
 
@@ -67,7 +66,7 @@ export function WorkspaceInactivityGuard({
     const currentFullUrl =
       pathname + (searchParams?.toString() ? `?${searchParams.toString()}` : "");
     try {
-      window.sessionStorage.removeItem(STORAGE_LOCKED_KEY);
+      clearSharedStationClientState();
       await supabase.auth.signOut();
     } catch {
       // ignore
@@ -124,21 +123,20 @@ export function WorkspaceInactivityGuard({
         return;
       }
 
-      window.sessionStorage.removeItem(STORAGE_LOCKED_KEY);
-      setPassword("");
-      setIsSoftLocked(false);
-
       if (switchOperatorMode) {
-        router.refresh();
+        clearSharedStationClientState();
+        window.location.assign(pathname);
+      } else {
+        window.sessionStorage.removeItem(STORAGE_LOCKED_KEY);
       }
-    } catch (err: any) {
-      setError(err?.message ?? "Could not verify credentials.");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Could not verify credentials.");
     } finally {
       setUnlocking(false);
     }
   };
 
-  if (!isSoftLocked || isLiveBoardExempt) return null;
+  if (!effectiveSoftLocked) return null;
 
   return (
     <div

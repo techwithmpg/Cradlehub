@@ -79,7 +79,7 @@ export default async function CrmLayout({ children }: { children: React.ReactNod
       </Suspense>
       {branchId ? (
         <CrmStationControlBar
-          key={`station-bar-${branchId}`}
+          key={`station-bar-${branchId}:${staffId ?? frontDesk.userId}`}
           branchId={branchId}
           branchName={branchName}
           currentUserId={frontDesk.userId}

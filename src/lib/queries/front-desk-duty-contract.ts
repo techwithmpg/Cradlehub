@@ -5,16 +5,21 @@ function minute(value: string): number {
   return match ? Number(match[1]) * 60 + Number(match[2]) : -1;
 }
 
-export function dutyWindowAt(schedule: ResolvedStaffSchedule | undefined, nowMinute: number) {
+export function dutyWindowAt(
+  schedule: ResolvedStaffSchedule | undefined,
+  nowMinute: number,
+  preWindowMinutes = 15
+) {
   if (schedule?.status !== "resolved") return null;
   return (
     schedule.windows.find((window) => {
       const start = minute(window.startTime);
       const end = minute(window.endTime);
       if (start < 0 || end < 0) return false;
+      const effectiveStart = Math.max(0, start - preWindowMinutes);
       return end <= start
-        ? nowMinute >= start || nowMinute < end
-        : nowMinute >= start && nowMinute < end;
+        ? nowMinute >= effectiveStart || nowMinute < end
+        : nowMinute >= effectiveStart && nowMinute < end;
     }) ?? null
   );
 }

@@ -42,6 +42,8 @@ import {
 import { resolveStaffScheduleExceptionSignals } from "@/lib/bookings/staff-schedule-exception-signals";
 import { getDevBypassLayoutStaff, isDevAuthBypassEnabled } from "@/lib/dev-bypass";
 import { autoAssignBookingResource, isResourceAvailable } from "@/lib/engine/resource-availability";
+import { getBranchBusinessDate } from "@/lib/engine/slot-time";
+import { isResourceInActiveTurnover } from "@/lib/staff-pwa/utility-turnover";
 import { logError } from "@/lib/logger";
 import { createNotification, resolveNotificationsForEntity } from "@/lib/notifications/create";
 import { getNotificationTargetPath } from "@/lib/notifications/notification-targets";
@@ -378,27 +380,38 @@ export async function getRoomAssignmentOptionsAction(
           excludeBookingId: booking.id,
         });
 
+  const isTodayBooking = booking.booking_date === getBranchBusinessDate();
   const resourceOptions: RoomAssignmentResourceOption[] = [];
   for (const resource of activeResources) {
-    const available = await isResourceAvailable({
-      resourceId: resource.id,
-      date: booking.booking_date,
-      startTime: booking.start_time,
-      endTime: booking.end_time ?? booking.start_time,
-      excludeBookingId: booking.id,
-    });
+    const [available, inActiveTurnover] = await Promise.all([
+      isResourceAvailable({
+        resourceId: resource.id,
+        date: booking.booking_date,
+        startTime: booking.start_time,
+        endTime: booking.end_time ?? booking.start_time,
+        excludeBookingId: booking.id,
+      }),
+      isTodayBooking
+        ? isResourceInActiveTurnover(resource.id).catch(() => false)
+        : Promise.resolve(false),
+    ]);
 
+    const usable = available && !inActiveTurnover;
     const isCurrent = resource.id === booking.resource_id;
-    const isRecommended = resource.id === recommendedResourceId;
+    const isRecommended = resource.id === recommendedResourceId && usable;
     resourceOptions.push({
       id: resource.id,
       name: resource.name,
       type: resource.type ?? null,
       capacity: resource.capacity ?? null,
-      isAvailable: available || isCurrent,
+      isAvailable: usable || isCurrent,
       isCurrent,
       isRecommended,
-      reason: available || isCurrent ? "Available for this time" : "Unavailable for this time",
+      reason: inActiveTurnover
+        ? "Undergoing cleaning turnover"
+        : available || isCurrent
+          ? "Available for this time"
+          : "Unavailable for this time",
     });
   }
 
@@ -450,14 +463,25 @@ export async function assignBookingRoomAction(
     return { success: false, error: "Selected room is not available for this branch." };
   }
 
-  const available = await isResourceAvailable({
-    resourceId: resource.id,
-    date: booking.booking_date,
-    startTime: booking.start_time,
-    endTime: booking.end_time ?? booking.start_time,
-    excludeBookingId: booking.id,
-  });
+  const [available, inActiveTurnover] = await Promise.all([
+    isResourceAvailable({
+      resourceId: resource.id,
+      date: booking.booking_date,
+      startTime: booking.start_time,
+      endTime: booking.end_time ?? booking.start_time,
+      excludeBookingId: booking.id,
+    }),
+    booking.booking_date === getBranchBusinessDate()
+      ? isResourceInActiveTurnover(resource.id).catch(() => false)
+      : Promise.resolve(false),
+  ]);
 
+  if (inActiveTurnover) {
+    return {
+      success: false,
+      error: "Selected room is still undergoing turnover cleaning. Wait for Utility to mark it ready.",
+    };
+  }
   if (!available) {
     return { success: false, error: "The selected room is no longer available for this time." };
   }
@@ -702,7 +726,7 @@ export async function confirmBookingPaymentAction(
       body: `A confirmed Home Service trip is assigned to you on ${booking.booking_date} at ${booking.start_time}.`,
       entityType: "booking",
       entityId: bookingId,
-      actionHref: `/driver/jobs/${bookingId}`,
+      actionHref: `/staff/driver/trips/${bookingId}`,
       priority: "high",
       requiresAction: true,
       dedupeKey: `booking:${bookingId}:driver_assignment_confirmed`,

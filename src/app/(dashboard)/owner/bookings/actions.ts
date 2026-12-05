@@ -28,6 +28,7 @@ import { resolveConfiguredWorkbookSources } from "@/lib/integrations/google-shee
 import { ownerScopeSearch, resolveOwnerOperationalScope } from "@/lib/owner/operational-scope";
 import { toWorkspaceBookingRow } from "@/lib/owner/owner-bookings-query";
 import type { WorkspaceBookingRow } from "@/components/features/bookings/booking-workspace-types";
+import { triggerUtilityRoomTurnoverOnServiceCompletion } from "@/lib/staff-pwa/utility-turnover";
 
 // ── Auth: owner only ──────────────────────────────────────────────────────
 async function requireOwner() {
@@ -122,6 +123,12 @@ export async function ownerUpdateBookingStatusAction(rawInput: unknown) {
     .eq("id", parsed.data.bookingId);
 
   if (error) return { success: false, error: error.message };
+  if (parsed.data.status === "completed") {
+    await triggerUtilityRoomTurnoverOnServiceCompletion({
+      bookingId: parsed.data.bookingId,
+      actorStaffId: ctx.me.id ?? null,
+    }).catch(() => null);
+  }
   revalidatePath("/owner");
   revalidatePath("/owner/bookings");
   if (booking?.branch_id) {

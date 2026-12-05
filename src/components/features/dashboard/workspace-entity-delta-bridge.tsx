@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { emitWorkspaceEntityDelta } from "@/lib/workspace/entity-delta-bus";
+import { emitWorkspaceDomainEvent } from "./workspace-domain-events";
 
 /**
  * Single multiplexed Supabase Realtime listener per branch.
@@ -83,12 +84,15 @@ export function WorkspaceEntityDeltaBridge({ branchId }: { branchId: string }) {
 
           const sourceType = typeof row.source_type === "string" ? row.source_type : "";
           const sourceId = typeof row.source_id === "string" ? row.source_id : null;
-          const amount =
-            typeof row.amount === "number"
-              ? row.amount
-              : typeof row.amount === "string"
-                ? Number(row.amount)
-                : 0;
+
+          emitWorkspaceDomainEvent({
+            name: "booking.payment_changed",
+            branchId,
+            payload:
+              sourceType === "booking_order"
+                ? { orderId: sourceId ?? undefined }
+                : { bookingId: sourceId ?? undefined },
+          });
 
           emitWorkspaceEntityDelta({
             kind: "financial.payment_recorded",
@@ -103,14 +107,31 @@ export function WorkspaceEntityDeltaBridge({ branchId }: { branchId: string }) {
               transactionId: row.id,
               orderId: sourceType === "booking_order" ? sourceId : null,
               bookingId: sourceType === "booking" ? sourceId : null,
-              amount: Number.isFinite(amount) ? amount : 0,
-              paymentMethod:
-                typeof row.payment_method === "string" ? row.payment_method : "cash",
+              amount: 0,
+              paymentMethod: "cash",
               occurredAt:
                 typeof row.created_at === "string"
                   ? row.created_at
                   : new Date().toISOString(),
             },
+          });
+        }
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "UPDATE",
+          schema: "public",
+          table: "booking_orders",
+          filter: `branch_id=eq.${branchId}`,
+        },
+        (payload) => {
+          const row = (payload.new ?? null) as Record<string, unknown> | null;
+          if (!row || typeof row.id !== "string") return;
+          emitWorkspaceDomainEvent({
+            name: "booking.payment_changed",
+            branchId,
+            payload: { orderId: row.id },
           });
         }
       )
@@ -126,6 +147,17 @@ export function WorkspaceEntityDeltaBridge({ branchId }: { branchId: string }) {
           const row = (payload.new ?? payload.old ?? null) as Record<string, unknown> | null;
           if (!row || typeof row.id !== "string") return;
 
+          if (row.task_type === "room_turnover") {
+            emitWorkspaceDomainEvent({
+              name: "room.changed",
+              branchId,
+              payload:
+                typeof row.entity_id === "string"
+                  ? { resourceId: row.entity_id }
+                  : {},
+            });
+          }
+
           emitWorkspaceEntityDelta({
             kind: "workflow.task_changed",
             branchId,
@@ -134,7 +166,15 @@ export function WorkspaceEntityDeltaBridge({ branchId }: { branchId: string }) {
           });
         }
       )
-      .subscribe();
+      .subscribe((status) => {
+        if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+          emitWorkspaceDomainEvent({
+            name: "booking.status_changed",
+            branchId,
+            payload: {},
+          });
+        }
+      });
 
     return () => {
       void supabase.removeChannel(channel);

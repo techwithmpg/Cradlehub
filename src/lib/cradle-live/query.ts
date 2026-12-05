@@ -321,11 +321,8 @@ export async function getCradleLiveData(): Promise<LiveBoardData> {
     if ([resourceResult, turnoverResult, bookingResult].some(result => result.error || result.count == null || result.count !== result.data?.length)) {
       throw new Error('Room reads denied/incomplete');
     }
-    const staleTurnoverCutoffMs = now.getTime() - 25 * 60_000;
     const taskByRoom = new Map<string, string>();
     for (const task of turnoverResult.data ?? []) {
-      const createdMs = task.created_at ? Date.parse(task.created_at) : NaN;
-      if (Number.isFinite(createdMs) && createdMs < staleTurnoverCutoffMs) continue;
       if (task.entity_id && !taskByRoom.has(task.entity_id)) taskByRoom.set(task.entity_id, task.status);
     }
     rooms = (resourceResult.data ?? []).map((r: { id: string; name: string; capacity: number | null; is_active: boolean }) => {
@@ -441,10 +438,14 @@ export async function getCradleLiveData(): Promise<LiveBoardData> {
     rosterSummary: staff && ops ? summarizeScheduledRoster(staff) : null,
     availableCount: staff && ops ? staff.filter(person => person.state === 'free_now').length : null,
     rooms,
-    roomsWithSpace: rooms && rooms.every(room => room.state !== 'status_unavailable')
-      ? rooms.filter(room => room.available != null && room.available > 0).length : null,
-    availableSpaces: rooms && rooms.every(room => room.state !== 'status_unavailable')
-      ? rooms.reduce((total, room) => total + (room.available ?? 0), 0) : null,
+    roomsWithSpace:
+      rooms && rooms.some((room) => room.state !== 'status_unavailable')
+        ? rooms.filter((room) => room.available != null && room.available > 0).length
+        : null,
+    availableSpaces:
+      rooms && rooms.some((room) => room.state !== 'status_unavailable')
+        ? rooms.reduce((total, room) => total + (room.available ?? 0), 0)
+        : null,
     trips,
     issues,
     events,

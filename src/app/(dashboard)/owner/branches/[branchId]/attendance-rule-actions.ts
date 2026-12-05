@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { cacheTags, invalidateCrmWorkspace, invalidateManagerWorkspace, invalidateTag } from "@/lib/cache/cache-tags";
 
 import { isSuperAdmin } from "@/lib/auth/super-admin";
 import { isDevAuthBypassEnabled } from "@/lib/dev-bypass";
@@ -153,7 +154,13 @@ export async function saveBranchAttendanceRulesAction(
       });
       return { success: false, error: data?.message ?? "Attendance rules could not be saved." };
     }
+    invalidateTag(cacheTags.crmWorkspace(input.branchId));
+    invalidateCrmWorkspace(input.branchId);
+    invalidateManagerWorkspace(input.branchId);
     revalidatePath(`/owner/branches/${input.branchId}`);
+    revalidatePath("/crm/attendance");
+    revalidatePath("/crm/live-operations");
+    revalidatePath("/staff/attendance");
     logBusinessEvent("attendance.branch_rules.saved", {
       branchId: input.branchId,
       ruleVersionId: data.rule_version_id,
@@ -222,7 +229,13 @@ export async function saveAttendanceCategoryRuleAction(
       });
       return { success: false, error: data?.message ?? "Category override could not be saved." };
     }
+    invalidateTag(cacheTags.crmWorkspace(input.branchId));
+    invalidateCrmWorkspace(input.branchId);
+    invalidateManagerWorkspace(input.branchId);
     revalidatePath(`/owner/branches/${input.branchId}`);
+    revalidatePath("/crm/attendance");
+    revalidatePath("/crm/live-operations");
+    revalidatePath("/staff/attendance");
     logBusinessEvent("attendance.category_rule.saved", {
       branchId: input.branchId,
       category: input.category,

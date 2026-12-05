@@ -215,8 +215,23 @@ export async function POST(request: NextRequest) {
       }).catch(() => ({ roomSummary: null, alternatives: [] })),
     ]);
 
+    const roomBlocked =
+      parsed.data.deliveryType === "in_spa" &&
+      Boolean(unifiedInsight.roomSummary?.enforced) &&
+      (unifiedInsight.roomSummary?.availableRooms ?? 0) <= 0;
+
     return NextResponse.json({
       ...exactAvailability,
+      ...(roomBlocked && exactAvailability.available
+        ? {
+            available: false,
+            reasonCode: "blocked_by_room",
+            message:
+              (unifiedInsight.roomSummary?.activeTurnoverCount ?? 0) > 0
+                ? `No rooms or beds are available at this exact time (${unifiedInsight.roomSummary?.activeTurnoverCount} room(s) awaiting/undergoing cleaning turnover).`
+                : "All configured spa rooms or beds are occupied at this exact time.",
+          }
+        : {}),
       slots,
       roomSummary: unifiedInsight.roomSummary,
       nextBestAlternatives: unifiedInsight.alternatives,

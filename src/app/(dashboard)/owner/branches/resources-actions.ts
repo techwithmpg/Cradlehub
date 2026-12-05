@@ -6,6 +6,8 @@ import { canManageResources } from "@/lib/auth/crm-permissions";
 import { canonicalizeSystemRole } from "@/constants/staff";
 import { createBranchResourceSchema, updateBranchResourceSchema } from "@/lib/validations/branch";
 import { revalidatePath } from "next/cache";
+import { cacheTags, invalidateCrmWorkspace, invalidateManagerWorkspace, invalidateTag } from "@/lib/cache/cache-tags";
+import { scheduleBranchOptimizationReevaluation } from "@/lib/optimization/auto-reevaluate";
 
 async function requireOwnerOrManager(branchId?: string) {
   const supabase = await createClient();
@@ -59,10 +61,16 @@ export async function createBranchResourceAction(rawInput: unknown) {
     });
 
   if (error) return { success: false, error: error.message };
+  invalidateTag(cacheTags.crmWorkspace(branchId));
+  invalidateCrmWorkspace(branchId);
+  invalidateManagerWorkspace(branchId);
   revalidatePath("/owner/branches");
   revalidatePath(`/owner/branches/${branchId}`);
   revalidatePath("/manager/operations");
   revalidatePath("/crm/spaces-rules");
+  revalidatePath("/crm/today");
+  revalidatePath("/crm/live-operations");
+  scheduleBranchOptimizationReevaluation({ branchId, reason: "branch_resource_updated" });
   return { success: true };
 }
 
@@ -98,9 +106,16 @@ export async function updateBranchResourceAction(rawInput: unknown) {
     .eq("id", resourceId);
 
   if (error) return { success: false, error: error.message };
+  invalidateTag(cacheTags.crmWorkspace(existing.branch_id));
+  invalidateCrmWorkspace(existing.branch_id);
+  invalidateManagerWorkspace(existing.branch_id);
   revalidatePath("/owner/branches");
   revalidatePath(`/owner/branches/${existing.branch_id}`);
+  revalidatePath("/manager/operations");
   revalidatePath("/crm/spaces-rules");
+  revalidatePath("/crm/today");
+  revalidatePath("/crm/live-operations");
+  scheduleBranchOptimizationReevaluation({ branchId: existing.branch_id, reason: "branch_resource_updated" });
   return { success: true };
 }
 
@@ -123,9 +138,16 @@ export async function toggleBranchResourceActiveAction(resourceId: string, isAct
     .eq("id", resourceId);
 
   if (error) return { success: false, error: error.message };
+  invalidateTag(cacheTags.crmWorkspace(existing.branch_id));
+  invalidateCrmWorkspace(existing.branch_id);
+  invalidateManagerWorkspace(existing.branch_id);
   revalidatePath("/owner/branches");
   revalidatePath(`/owner/branches/${existing.branch_id}`);
+  revalidatePath("/manager/operations");
   revalidatePath("/crm/spaces-rules");
+  revalidatePath("/crm/today");
+  revalidatePath("/crm/live-operations");
+  scheduleBranchOptimizationReevaluation({ branchId: existing.branch_id, reason: "branch_resource_updated" });
   return { success: true };
 }
 

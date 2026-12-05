@@ -1,7 +1,10 @@
 "use client";
 
+import { useEffect } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { ChevronRight, DoorOpen, Sparkles } from "lucide-react";
+import { createClient } from "@/lib/supabase/client";
 import {
   StaffCard,
   StaffEmptyState,
@@ -47,6 +50,51 @@ export function UtilityWorkList({
   runtime: UtilityWorkspaceRuntime;
   mode?: Mode;
 }) {
+  const router = useRouter();
+  const branchId = runtime.staff.branch_id;
+  useEffect(() => {
+    if (!branchId) return;
+    let supabase: ReturnType<typeof createClient>;
+    try {
+      supabase = createClient();
+    } catch {
+      return;
+    }
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleRefresh = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = null;
+        router.refresh();
+      }, 250);
+    };
+    const channel = supabase
+      .channel(`utility-turnovers:${branchId}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "workflow_tasks",
+          filter: `branch_id=eq.${branchId}`,
+        },
+        (payload) => {
+          const row = (payload.new ?? payload.old ?? null) as Record<string, unknown> | null;
+          if (row && row.task_type && row.task_type !== "room_turnover") return;
+          scheduleRefresh();
+        }
+      )
+      .subscribe((status) => {
+        if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+          scheduleRefresh();
+        }
+      });
+    return () => {
+      if (timer) clearTimeout(timer);
+      void supabase.removeChannel(channel);
+    };
+  }, [branchId, router]);
+
   const memory = useStaffSafeMemory();
   const preferenceKey = mode === "rooms" ? "utilityRoomFilter" : "utilityTaskFilter";
   const savedFilter = memory?.readPreference(preferenceKey) ?? null;

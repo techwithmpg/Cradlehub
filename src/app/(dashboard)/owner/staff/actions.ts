@@ -9,6 +9,7 @@ import { createStaffSchema, updateStaffSchema } from "@/lib/validations/staff";
 import type { Database } from "@/types/supabase";
 import { revalidatePath } from "next/cache";
 import { invalidateCrmWorkspace, invalidateManagerWorkspace } from "@/lib/cache/cache-tags";
+import { invalidateProxyStaffCache } from "@/lib/auth/proxy-staff-cache";
 
 // ── Auth helper: owner or manager ──────────────────────────────────────────
 async function requireOwner() {
@@ -195,7 +196,7 @@ export async function updateStaffAction(rawInput: unknown) {
 
   const { data: target } = await ctx.supabase
     .from("staff")
-    .select("id, full_name, nickname, phone, tier, system_role, staff_type, is_head, branch_id, is_active, updated_at")
+    .select("id, auth_user_id, full_name, nickname, phone, tier, system_role, staff_type, is_head, branch_id, is_active, updated_at")
     .eq("id", staffId)
     .single();
 
@@ -287,7 +288,7 @@ export async function updateStaffAction(rawInput: unknown) {
       .from("staff")
       .update(updatePayload)
       .eq("id", staffId)
-      .select("id, full_name, nickname, phone, tier, system_role, staff_type, is_head, branch_id, is_active, updated_at");
+      .select("id, auth_user_id, full_name, nickname, phone, tier, system_role, staff_type, is_head, branch_id, is_active, updated_at");
 
     // Backward compatibility: if staff_type/is_head columns don't exist yet
     if (updateResult.error && isMissingStaffOrgColumnsError(updateResult.error.message)) {
@@ -300,7 +301,7 @@ export async function updateStaffAction(rawInput: unknown) {
         .from("staff")
         .update(legacyPayload)
         .eq("id", staffId)
-        .select("id, full_name, nickname, phone, tier, system_role, branch_id, is_active, updated_at");
+        .select("id, auth_user_id, full_name, nickname, phone, tier, system_role, branch_id, is_active, updated_at");
     }
 
     if (updateResult.error) return { success: false, error: updateResult.error.message };
@@ -323,8 +324,8 @@ export async function updateStaffAction(rawInput: unknown) {
     }
   }
 
+  invalidateProxyStaffCache(target.auth_user_id ?? undefined);
   revalidatePath("/owner/staff");
-  revalidatePath(`/owner/staff/${staffId}`);
   revalidatePath("/manager/staff");
   revalidatePath(`/manager/staff/${staffId}`);
   if (savedStaff.branch_id) {
@@ -362,7 +363,7 @@ export async function toggleStaffActiveAction(rawInput: unknown) {
 
   const { data: target, error: targetError } = await ctx.supabase
     .from("staff")
-    .select("id, branch_id, system_role, is_active, archived_at, merged_into_staff_id")
+    .select("id, auth_user_id, branch_id, system_role, is_active, archived_at, merged_into_staff_id")
     .eq("id", staffId)
     .maybeSingle();
 
@@ -425,10 +426,15 @@ export async function toggleStaffActiveAction(rawInput: unknown) {
     return { success: false, error: "No rows were updated. The staff record may be inaccessible or does not exist." } as const;
   }
 
+  invalidateProxyStaffCache(target.auth_user_id ?? undefined);
   revalidatePath("/owner/staff");
   revalidatePath("/manager/staff");
   revalidatePath("/crm/staff");
   revalidatePath("/crm/schedule");
+  if (target.branch_id) {
+    invalidateCrmWorkspace(target.branch_id);
+    invalidateManagerWorkspace(target.branch_id);
+  }
   return { success: true, staff: updateResult.data[0]! } as const;
 }
 

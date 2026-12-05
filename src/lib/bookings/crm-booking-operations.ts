@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/supabase";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { notifyConfirmedHomeServiceDriver } from "@/lib/home-service/confirmed-driver-notification";
+import { processDriverNativePush } from "@/lib/driver/native-push";
 import { notifyConfirmedAssignedStaff } from "@/lib/bookings/confirmed-staff-notification";
 import { getActiveAssistanceAssignmentForStaffAtBranch } from "@/lib/staff/interbranch-assistance-eligibility";
 import { createNotification, resolveNotificationsForEntity } from "@/lib/notifications/create";
@@ -14,7 +15,10 @@ import { revalidateOperationalBookingSurfaces } from "@/lib/bookings/revalidate-
 import { scheduleBranchOptimizationReevaluation } from "@/lib/optimization/auto-reevaluate";
 import { onlineConfirmationErrorMessage } from "@/lib/bookings/online-confirmation-error";
 import { revalidatePath } from "next/cache";
-import { triggerUtilityRoomTurnoverOnServiceCompletion } from "@/lib/staff-pwa/utility-turnover";
+import {
+  isResourceInActiveTurnover,
+  triggerUtilityRoomTurnoverOnServiceCompletion,
+} from "@/lib/staff-pwa/utility-turnover";
 import { logError } from "@/lib/logger";
 import { z } from "zod";
 import { canAccessCrmWorkspace } from "@/lib/auth/crm-permissions";
@@ -729,12 +733,13 @@ export async function recordBookingFollowup(
       body: `The Home Service trip on ${booking.booking_date} at ${booking.start_time} has been cancelled.`,
       entityType: "booking",
       entityId: booking.id,
-      actionHref: `/driver/jobs/${booking.id}`,
+      actionHref: `/staff/driver/trips/${booking.id}`,
       priority: "high",
       requiresAction: true,
       dedupeKey: `booking:${booking.id}:driver_cancelled`,
     });
     await resolveNotificationsForEntity("booking", booking.id, "driver", "home_service_assigned");
+    void Promise.resolve(processDriverNativePush()).catch(() => undefined);
   }
 
   revalidateOperationalBookingSurfaces(booking.branch_id);
@@ -1258,11 +1263,12 @@ export async function rescheduleBooking(
       body: `Your Home Service trip has moved to ${nextDate} at ${shortTime(nextStartTime)}.`,
       entityType: "booking",
       entityId: booking.id,
-      actionHref: `/driver/jobs/${booking.id}`,
+      actionHref: `/staff/driver/trips/${booking.id}`,
       priority: "high",
       requiresAction: true,
       dedupeKey: `booking:${booking.id}:driver_rescheduled:${nextDate}:${shortTime(nextStartTime)}`,
     });
+    void Promise.resolve(processDriverNativePush()).catch(() => undefined);
   }
 
   if (openScheduleException && (staffChanged || scheduleChanged)) {
@@ -2276,6 +2282,17 @@ export async function startCrmBookingService(
   }
 
   const admin = createAdminClient();
+  if (booking.resource_id) {
+    const inTurnover = await isResourceInActiveTurnover(booking.resource_id).catch(() => false);
+    if (inTurnover) {
+      return {
+        success: false,
+        code: "ROOM_IN_TURNOVER",
+        error:
+          "Assigned room is awaiting or undergoing cleaning turnover. Complete room turnover in Utility before starting service.",
+      };
+    }
+  }
   const { data, error } = await admin.rpc("start_booking_service_session", {
     p_booking_id: parsed.data.bookingId,
     p_source: "crm",
