@@ -105,6 +105,7 @@ export async function filterSlotsByRoomAndHomeTravel<T extends MinimalSlot>(para
   date: string;
   deliveryMode: "in_spa" | "home_service";
   blockMinutes: number;
+  excludeBookingId?: string;
   slots: T[];
 }): Promise<T[]> {
   if (params.slots.length === 0 || !params.slots.some((s) => s.available)) {
@@ -149,8 +150,10 @@ export async function filterSlotsByRoomAndHomeTravel<T extends MinimalSlot>(para
       !resourcesRes.error && Array.isArray(resourcesRes.data) ? resourcesRes.data : [];
     const activeBookings =
       !dayBookingsRes.error && Array.isArray(dayBookingsRes.data)
-        ? (dayBookingsRes.data as BlockingDayRow[]).filter((b) =>
-            bookingBlocksAvailability(b, now)
+        ? (dayBookingsRes.data as BlockingDayRow[]).filter(
+            (b) =>
+              (!params.excludeBookingId || b.id !== params.excludeBookingId) &&
+              bookingBlocksAvailability(b, now)
           )
         : [];
 
@@ -291,6 +294,7 @@ export async function getCrmRoomSummaryAndAlternatives(params: {
   requestedStartTime: string;
   deliveryType: "in_spa" | "home_service";
   preferredStaffId?: string;
+  excludeBookingId?: string;
   findAlternatives: boolean;
 }): Promise<{
   roomSummary: CrmRoomCapacitySummary;
@@ -307,7 +311,20 @@ export async function getCrmRoomSummaryAndAlternatives(params: {
   );
   const reqEndMin = reqStartMin + totalDur;
 
-  const activeResources = snapshot.request.resources.filter((r) => r.is_active);
+  const activeResources = snapshot.request.resources
+    .filter((r) => r.is_active)
+    .map((r) => ({
+      ...r,
+      busy_windows: params.excludeBookingId
+        ? r.busy_windows.filter((b) => b.booking_id !== params.excludeBookingId)
+        : r.busy_windows,
+    }));
+  const therapists = params.excludeBookingId
+    ? snapshot.request.therapists.map((t) => ({
+        ...t,
+        busy_windows: t.busy_windows.filter((b) => b.booking_id !== params.excludeBookingId),
+      }))
+    : snapshot.request.therapists;
   const turnoverMap = new Map<string, number>();
   for (const rt of snapshot.request.room_turnovers) {
     if (rt.status === "open" || rt.status === "in_progress") {
@@ -395,7 +412,7 @@ export async function getCrmRoomSummaryAndAlternatives(params: {
     max_alternatives: 4,
     enforce_room_capacity: params.deliveryType === "in_spa" && activeResources.length > 0,
     group_room_policy: "prefer_together",
-    therapists: snapshot.request.therapists,
+    therapists,
     resources: activeResources,
     requirements: params.serviceIds.map((svcId, idx) => {
       const svcMeta = serviceBufferById.get(svcId);

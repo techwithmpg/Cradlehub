@@ -13,8 +13,12 @@ type Props = {
     | { success: true; data: { therapists: ScoredStaff[]; drivers: ScoredStaff[] } }
     | { success: false; error: string }
   >;
-  onAssignTherapist?: (staffId: string, overrideReason?: string) => void;
-  onAssignDriver?: (staffId: string) => void;
+  onAssignTherapist?: (
+    staffId: string,
+    overrideReason?: string,
+    candidate?: ScoredStaff
+  ) => void | Promise<void>;
+  onAssignDriver?: (staffId: string, candidate?: ScoredStaff) => void | Promise<void>;
   currentTherapistId?: string | null;
   currentDriverId?: string | null;
   showTherapists?: boolean;
@@ -203,7 +207,12 @@ export function AssignmentRecommendationPanel({
               </div>
               <AssignmentRecommendationCard
                 candidate={topTherapist}
-                onAssign={onAssignTherapist}
+                onAssign={
+                  onAssignTherapist
+                    ? (staffId, overrideReason) =>
+                        onAssignTherapist(staffId, overrideReason, topTherapist)
+                    : undefined
+                }
                 assignLabel="Assign Therapist"
                 isAssigned={currentTherapistId === topTherapist.staffId}
                 topSuggestedId={topTherapist.staffId}
@@ -221,7 +230,12 @@ export function AssignmentRecommendationPanel({
                 <AssignmentRecommendationCard
                   key={candidate.staffId}
                   candidate={candidate}
-                  onAssign={onAssignTherapist}
+                  onAssign={
+                    onAssignTherapist
+                      ? (staffId, overrideReason) =>
+                          onAssignTherapist(staffId, overrideReason, candidate)
+                      : undefined
+                  }
                   assignLabel="Assign"
                   isAssigned={currentTherapistId === candidate.staffId}
                   topSuggestedId={topTherapist?.staffId}
@@ -238,7 +252,9 @@ export function AssignmentRecommendationPanel({
               </div>
               <AssignmentRecommendationCard
                 candidate={topDriver}
-                onAssign={onAssignDriver}
+                onAssign={
+                  onAssignDriver ? (staffId) => onAssignDriver(staffId, topDriver) : undefined
+                }
                 assignLabel="Assign Driver"
                 isAssigned={currentDriverId === topDriver.staffId}
               />
@@ -255,7 +271,9 @@ export function AssignmentRecommendationPanel({
                 <AssignmentRecommendationCard
                   key={candidate.staffId}
                   candidate={candidate}
-                  onAssign={onAssignDriver}
+                  onAssign={
+                    onAssignDriver ? (staffId) => onAssignDriver(staffId, candidate) : undefined
+                  }
                   assignLabel="Assign"
                   isAssigned={currentDriverId === candidate.staffId}
                 />

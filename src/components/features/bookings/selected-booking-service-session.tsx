@@ -50,7 +50,14 @@ export function SelectedBookingServiceSession({
         toast.error(result.error ?? "Could not complete service.");
         return;
       }
-      toast.success("Service completed.");
+      if (result.turnoverSyncStatus === "failed" || result.turnoverWarning) {
+        toast.warning(
+          result.turnoverWarning ??
+            "Service completed, but room turnover task sync failed. Please alert utility staff."
+        );
+      } else {
+        toast.success("Service completed.");
+      }
       onChanged?.();
     });
   }

@@ -102,16 +102,22 @@ export function useGenerationAwareWorkspaceSWR<T>(
    */
   const patchData = useCallback(
     (updater: (current: T) => T) => {
+      let didPatch = false;
       void mutate(
         (currentData) => {
           const base = currentData ?? fallbackData;
           if (base === undefined) return currentData;
-          return updater(base);
+          const next = updater(base);
+          if (Object.is(next, base)) return currentData;
+          didPatch = true;
+          return next;
         },
         { revalidate: false }
       );
-      store?.markClean?.(moduleId);
-      attempt.current = store?.getSnapshot(moduleId).invalidationGeneration ?? 0;
+      if (didPatch) {
+        store?.markClean?.(moduleId);
+        attempt.current = store?.getSnapshot(moduleId).invalidationGeneration ?? 0;
+      }
     },
     [fallbackData, moduleId, mutate, store]
   );

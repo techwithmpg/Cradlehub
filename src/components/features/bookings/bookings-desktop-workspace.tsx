@@ -156,6 +156,19 @@ export function BookingsDesktopWorkspace(props: DesktopWorkspaceProps) {
     [props.bookings, props.workspaceContext]
   );
 
+  const reconciledModalState = useMemo<BookingModalState>(() => {
+    if (!modalState) return null;
+    if (modalState.type === "details") {
+      const targetId = modalState.selectedLineId ?? modalState.group.primaryBookingId;
+      const freshGroup =
+        allGroups.find((item) => item.displayId === modalState.group.displayId) ??
+        allGroups.find((item) => item.lines.some((line) => line.id === targetId));
+      return freshGroup ? { ...modalState, group: freshGroup } : modalState;
+    }
+    const freshBooking = props.bookings.find((item) => item.id === modalState.booking.id);
+    return freshBooking ? { ...modalState, booking: freshBooking } : modalState;
+  }, [modalState, allGroups, props.bookings]);
+
   // Operational bookings simplification (CRM):
   // Show only operationally actionable bookings (excluding completed+paid, cancelled, expired unattended)
   const operationalGroups = useMemo(() => {
@@ -814,10 +827,11 @@ export function BookingsDesktopWorkspace(props: DesktopWorkspaceProps) {
 
       {/* Legacy / overlay modals if triggered */}
       <BookingsModalStack
-        state={modalState}
+        state={reconciledModalState}
         onStateChange={setModalState}
         onChanged={props.onBookingsChanged}
         onArrived={() => props.onBookingsChanged?.()}
+        paymentAction={props.paymentAction}
       />
     </div>
   );

@@ -22,6 +22,7 @@ import { CradleFlowQuickPaymentModal, isQuickPaymentEligible } from "./cradle-fl
 export type CradleFlowFinancialEntryRequest = {
   mode: FinancialEntryMode;
   orderId?: string;
+  branchId?: string;
   allowLegacyCheckout?: boolean;
 };
 
@@ -43,7 +44,9 @@ export function CradleFlowFinancialEntry({
 
   useEffect(() => {
     let active = true;
-    void loadFinancialEntryContextAction()
+    void loadFinancialEntryContextAction(
+      request.branchId ? { branchId: request.branchId } : undefined
+    )
       .then((loaded) => {
         if (active) setResult(loaded);
       })
@@ -59,7 +62,7 @@ export function CradleFlowFinancialEntry({
     return () => {
       active = false;
     };
-  }, [retryKey]);
+  }, [retryKey, request.branchId]);
 
   const selectedOrderAvailable =
     !request.orderId ||

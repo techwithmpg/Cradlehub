@@ -1,5 +1,6 @@
 export type ControlBooking = {
   id: string;
+  order_id?: string | null;
   start_time: string;
   end_time: string;
   status: string;

@@ -95,6 +95,8 @@ export function GroupedBookingCard({
         {isSelected && paymentAction ? (
           <PaymentActionMenu
             bookingId={primary.id}
+            orderId={primary.order_id ?? group.orderId}
+            branchId={primary.branch_id}
             paymentStatus={primary.payment_status}
             paymentMethod={primary.payment_method}
             amountPaid={primary.amount_paid}

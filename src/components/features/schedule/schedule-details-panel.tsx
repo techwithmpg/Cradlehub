@@ -18,6 +18,7 @@ type ActionFn = (input: unknown) => Promise<{ success: boolean; error?: string }
 
 export type ScheduleDetailsPanelProps = {
   booking: DailyScheduleBooking | null;
+  branchId?: string;
   staffName: string;
   branchResources: ResourceRow[];
   date: string;
@@ -42,6 +43,7 @@ function durationLabel(start: string, end: string): string {
 
 export function ScheduleDetailsPanel({
   booking,
+  branchId,
   staffName,
   branchResources,
   date,
@@ -203,6 +205,8 @@ export function ScheduleDetailsPanel({
               />
               <PaymentActionMenu
                 bookingId={booking.id}
+                orderId={booking.order_id}
+                branchId={branchId}
                 paymentStatus={booking.payment_status ?? "unpaid"}
                 paymentMethod={booking.payment_method ?? "pay_on_site"}
                 amountPaid={booking.amount_paid ?? 0}

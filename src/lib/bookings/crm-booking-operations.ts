@@ -96,6 +96,7 @@ export const rescheduleBookingSchema = bookingIdSchema.extend({
     .max(24)
     .optional(),
   therapistId: z.guid("Invalid therapist ID").optional(),
+  resourceId: z.guid("Invalid room ID").nullable().optional(),
   overrideReason: z
     .enum([
       "customer_requested",
@@ -120,6 +121,10 @@ export const assignBookingTherapistSchema = bookingIdSchema.extend({
       "other",
     ])
     .optional(),
+});
+
+export const updateBookingNotesSchema = bookingIdSchema.extend({
+  notes: z.string().max(1000, "Notes must be 1,000 characters or less."),
 });
 
 export const prepareHomeServiceDispatchSchema = bookingIdSchema.extend({
@@ -182,6 +187,37 @@ export function isHomeServiceBooking(booking: {
   delivery_type?: string | null;
 }): boolean {
   return booking.delivery_type === "home_service" || booking.type === "home_service";
+}
+
+export function shouldNotifyBookingStaff(booking: {
+  type?: string | null;
+  delivery_type?: string | null;
+  payment_status?: string | null;
+  status?: string | null;
+  booking_progress_status?: string | null;
+}): boolean {
+  if (isHomeServiceBooking(booking) || booking.payment_status === "paid") {
+    return true;
+  }
+  return (
+    booking.status === "confirmed" ||
+    booking.status === "in_progress" ||
+    booking.booking_progress_status === "checked_in" ||
+    booking.booking_progress_status === "session_started"
+  );
+}
+
+export function mapBookingConflictError(error: { code?: string; message?: string }): string {
+  if (error.code === "23P01") {
+    if (error.message?.includes("BOOKING_RESOURCE_TIME_CONFLICT")) {
+      return "The selected room was just assigned to another booking for that time.";
+    }
+    if (error.message?.includes("BOOKING_STAFF_TIME_CONFLICT")) {
+      return "The selected therapist was just booked for that time.";
+    }
+    return "This booking slot conflicts with another active booking.";
+  }
+  return "Booking update failed. Please try again.";
 }
 
 export function canAccessBookingBranch(ctx: CrmActionContext, branchId: string): boolean {
@@ -655,7 +691,7 @@ export async function recordBookingFollowup(
   if (
     isCancellation &&
     booking.staff_id &&
-    (isHomeServiceBooking(booking) || booking.payment_status === "paid")
+    shouldNotifyBookingStaff(booking)
   ) {
     const sameDay = booking.booking_date === new Date().toISOString().split("T")[0];
     await createNotification({
@@ -682,7 +718,7 @@ export async function recordBookingFollowup(
   if (
     isCancellation &&
     booking.driver_id &&
-    (isHomeServiceBooking(booking) || booking.payment_status === "paid")
+    shouldNotifyBookingStaff(booking)
   ) {
     await createNotification({
       branchId: booking.branch_id,
@@ -810,11 +846,24 @@ export async function rescheduleBooking(
   const targetStaffId = parsed.data.therapistId ?? booking.staff_id ?? null;
   const staffChanged =
     parsed.data.therapistId !== undefined && parsed.data.therapistId !== (booking.staff_id ?? null);
+  const currentResourceId = booking.resource_id ?? null;
+  const targetResourceId =
+    parsed.data.resourceId !== undefined ? parsed.data.resourceId : currentResourceId;
+  const roomChanged =
+    parsed.data.resourceId !== undefined && targetResourceId !== currentResourceId;
 
-  if (!scheduleChanged && !addressChanged && !staffChanged) {
+  if (
+    parsed.data.resourceId !== undefined &&
+    parsed.data.resourceId !== null &&
+    isHomeServiceBooking(booking)
+  ) {
+    return { success: false, error: "Room assignment does not apply to home-service bookings." };
+  }
+
+  if (!scheduleChanged && !addressChanged && !staffChanged && !roomChanged) {
     return {
       success: false,
-      error: "Choose a new date, time, therapist, or home-service address before saving.",
+      error: "Choose a new date, time, therapist, room, or home-service address before saving.",
     };
   }
 
@@ -823,7 +872,7 @@ export async function rescheduleBooking(
   }
 
   let nextEndTime = booking.end_time ?? nextStartTime;
-  if (scheduleChanged || staffChanged) {
+  if (scheduleChanged || staffChanged || (roomChanged && !booking.end_time)) {
     try {
       nextEndTime = await computeEndTime(nextStartTime, booking.service_id, ctx.supabase);
     } catch {
@@ -833,6 +882,9 @@ export async function rescheduleBooking(
         error: "Could not calculate the new booking end time.",
       };
     }
+  }
+
+  if (scheduleChanged || staffChanged) {
 
     const recommendationContext = await buildRecommendationContext(
       booking.id,
@@ -896,10 +948,23 @@ export async function rescheduleBooking(
     }
   }
 
-  if (scheduleChanged && booking.resource_id && !isHomeServiceBooking(booking)) {
+  if (targetResourceId && !isHomeServiceBooking(booking) && (scheduleChanged || roomChanged)) {
+    if (roomChanged) {
+      const admin = createAdminClient();
+      const { data: resource, error: resourceError } = await admin
+        .from("branch_resources")
+        .select("id, branch_id, is_active")
+        .eq("id", targetResourceId)
+        .maybeSingle();
+
+      if (resourceError || !resource || resource.branch_id !== booking.branch_id || !resource.is_active) {
+        return { success: false, error: "Selected room is not available for this branch." };
+      }
+    }
+
     const resourceAvailable = await isResourceAvailable(
       {
-        resourceId: booking.resource_id,
+        resourceId: targetResourceId,
         date: nextDate,
         startTime: nextStartTime,
         endTime: nextEndTime,
@@ -908,7 +973,12 @@ export async function rescheduleBooking(
       { throwOnError: ctx.allowOwnerCrossBranch === false }
     );
     if (!resourceAvailable) {
-      return { success: false, error: "The assigned room is not available at the new time." };
+      return {
+        success: false,
+        error: roomChanged
+          ? "The selected room is not available at this time."
+          : "The assigned room is not available at the new time.",
+      };
     }
   }
 
@@ -1056,6 +1126,7 @@ export async function rescheduleBooking(
     start_time: nextStartTime,
     end_time: nextEndTime,
     ...(staffChanged && targetStaffId ? { staff_id: targetStaffId, therapist_selection_source: "front_desk_selected" } : {}),
+    ...(roomChanged ? { resource_id: targetResourceId } : {}),
     metadata: updatedMetadata as Database["public"]["Tables"]["bookings"]["Update"]["metadata"],
   };
 
@@ -1069,8 +1140,12 @@ export async function rescheduleBooking(
   if (error)
     return {
       success: false,
-      ...(ctx.allowOwnerCrossBranch === false ? { code: "SERVER_ERROR" } : {}),
-      error: "Booking update failed. Please try again.",
+      ...(error.code === "23P01"
+        ? { code: "SLOT_CONFLICT" }
+        : ctx.allowOwnerCrossBranch === false
+          ? { code: "SERVER_ERROR" }
+          : {}),
+      error: mapBookingConflictError(error),
     };
   if (!updatedRows || updatedRows.length === 0) {
     return {
@@ -1080,7 +1155,7 @@ export async function rescheduleBooking(
   }
 
   const previousStaffName = firstRelation(booking.staff)?.full_name ?? "Unassigned";
-  const isOnlyReassignment = staffChanged && !scheduleChanged && !addressChanged;
+  const isOnlyReassignment = staffChanged && !scheduleChanged && !addressChanged && !roomChanged;
   const auditResult = isOnlyReassignment ? "staff_reassigned" : "rescheduled";
 
   const auditNote = [
@@ -1090,6 +1165,7 @@ export async function rescheduleBooking(
     staffChanged
       ? `Assigned therapist changed from ${previousStaffName}. Reason: ${parsed.data.overrideReason ?? "reschedule_reassignment"}.`
       : null,
+    roomChanged ? "Room assignment updated." : null,
     addressChanged ? "Home-service address updated." : null,
     parsed.data.note?.trim() || null,
   ]
@@ -1106,11 +1182,12 @@ export async function rescheduleBooking(
     toStatus: booking.status,
   });
 
+  const notifyStaff = shouldNotifyBookingStaff(booking);
   if (staffChanged) {
     await resolveNotificationsForEntity("booking", booking.id, "staff", "booking_assigned");
     await resolveNotificationsForEntity("booking", booking.id, "staff", "home_service_assigned");
 
-    if (booking.staff_id && (isHomeServiceBooking(booking) || booking.payment_status === "paid")) {
+    if (booking.staff_id && notifyStaff) {
       await createNotification({
         branchId: booking.branch_id,
         targetWorkspace: "staff",
@@ -1131,7 +1208,7 @@ export async function rescheduleBooking(
       });
     }
 
-    if (targetStaffId && (isHomeServiceBooking(booking) || booking.payment_status === "paid")) {
+    if (targetStaffId && notifyStaff) {
       const isHS = isHomeServiceBooking(booking);
       await createNotification({
         branchId: booking.branch_id,
@@ -1151,10 +1228,7 @@ export async function rescheduleBooking(
         requiresAction: isHS,
       });
     }
-  } else if (
-    booking.staff_id &&
-    (isHomeServiceBooking(booking) || booking.payment_status === "paid")
-  ) {
+  } else if (booking.staff_id && scheduleChanged && notifyStaff) {
     await createNotification({
       branchId: booking.branch_id,
       targetWorkspace: "staff",
@@ -1174,7 +1248,7 @@ export async function rescheduleBooking(
     });
   }
 
-  if (booking.driver_id && (isHomeServiceBooking(booking) || booking.payment_status === "paid")) {
+  if (booking.driver_id && scheduleChanged && notifyStaff) {
     await createNotification({
       branchId: booking.branch_id,
       targetWorkspace: "driver",
@@ -1352,8 +1426,12 @@ export async function assignBookingTherapist(
   if (error)
     return {
       success: false,
-      ...(ctx.allowOwnerCrossBranch === false ? { code: "SERVER_ERROR" } : {}),
-      error: "Booking update failed. Please try again.",
+      ...(error.code === "23P01"
+        ? { code: "SLOT_CONFLICT" }
+        : ctx.allowOwnerCrossBranch === false
+          ? { code: "SERVER_ERROR" }
+          : {}),
+      error: mapBookingConflictError(error),
     };
   if (!updatedRows || updatedRows.length === 0) {
     return {
@@ -1378,7 +1456,7 @@ export async function assignBookingTherapist(
   // Notify newly assigned therapist
   if (
     parsed.data.staffId !== previousStaffId &&
-    (isHomeServiceBooking(booking) || booking.payment_status === "paid")
+    shouldNotifyBookingStaff(booking)
   ) {
     const isHS = updated.delivery_type === "home_service" || updated.type === "home_service";
     await resolveNotificationsForEntity("booking", booking.id, "staff", "booking_assigned");
@@ -1439,6 +1517,76 @@ export async function assignBookingTherapist(
     reason: "therapist_assigned",
     actorStaffId: actorId,
   });
+  return { success: true };
+}
+
+export async function updateBookingNotes(
+  ctx: CrmActionContext,
+  rawInput: unknown
+): Promise<BookingOperationResult> {
+  const parsed = updateBookingNotesSchema.safeParse(rawInput);
+  if (!parsed.success) {
+    return { success: false, error: parsed.error.issues[0]?.message ?? "Invalid input" };
+  }
+
+  if (!ctx.me.branch_id || !canAccessCrmWorkspace(ctx.me.system_role)) {
+    return { success: false, code: "FORBIDDEN", error: "Unauthorized" };
+  }
+
+  const bookingResult = await loadCrmBookingForAction(
+    ctx,
+    parsed.data.bookingId,
+    "booking.notes.update"
+  );
+  if (!bookingResult.success) return bookingResult;
+  const booking = bookingResult.booking;
+
+  if (
+    CLOSED_BOOKING_STATUSES.has(booking.status) ||
+    booking.booking_progress_status === "completed"
+  ) {
+    return { success: false, error: "Notes can no longer be edited on a closed booking." };
+  }
+
+  const currentMetadata =
+    booking.metadata && typeof booking.metadata === "object" && !Array.isArray(booking.metadata)
+      ? (booking.metadata as Record<string, unknown>)
+      : {};
+  const trimmedNotes = parsed.data.notes.trim();
+  const updatedMetadata: Record<string, unknown> = {
+    ...currentMetadata,
+    customer_notes: trimmedNotes || null,
+  };
+
+  const admin = createAdminClient();
+  const { data: updatedRows, error } = await admin
+    .from("bookings")
+    .update({
+      metadata: updatedMetadata as Database["public"]["Tables"]["bookings"]["Update"]["metadata"],
+    })
+    .eq("id", booking.id)
+    .eq("branch_id", booking.branch_id)
+    .select("id");
+
+  if (error || !updatedRows || updatedRows.length === 0) {
+    return {
+      success: false,
+      error: "Booking notes could not be saved. Please try again.",
+    };
+  }
+
+  const actorId = ctx.me.id === DEV_BYPASS_STAFF_ID ? null : ctx.me.id;
+  await insertBookingAuditEvent({
+    actorId,
+    admin,
+    bookingId: booking.id,
+    fromStatus: booking.status,
+    note: trimmedNotes ? `Notes updated: ${trimmedNotes}` : "Notes cleared.",
+    result: "notes_updated",
+    toStatus: booking.status,
+  });
+
+  revalidateOperationalBookingSurfaces(booking.branch_id);
   return { success: true };
 }
 

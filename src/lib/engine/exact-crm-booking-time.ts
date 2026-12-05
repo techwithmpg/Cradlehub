@@ -170,6 +170,7 @@ type OverrideRow = {
 };
 
 type BookingRow = {
+  id: string;
   staff_id: string | null;
   start_time: string;
   end_time: string | null;
@@ -353,6 +354,7 @@ export async function resolveExactCrmBookingTime(params: {
   bookingMode: ExactCrmBookingMode;
   deliveryType: ExactCrmDeliveryType;
   staffId?: string | null;
+  excludeBookingId?: string | null;
   travelBufferMins?: number;
   includeDebug?: boolean;
 }): Promise<ExactCrmBookingTimeResult> {
@@ -426,7 +428,7 @@ export async function resolveExactCrmBookingTime(params: {
     admin
       .from("bookings")
       .select(
-        "staff_id, start_time, end_time, status, hold_expires_at, delivery_type, travel_buffer_mins"
+        "id, staff_id, start_time, end_time, status, hold_expires_at, delivery_type, travel_buffer_mins"
       )
       .eq("booking_date", params.date)
       .not("staff_id", "is", null),
@@ -598,6 +600,7 @@ export async function resolveExactCrmBookingTime(params: {
   const bookingsByStaff = new Map<string, BookingRow[]>();
   for (const booking of (bookingsResult.data ?? []) as BookingRow[]) {
     if (!booking.staff_id) continue;
+    if (params.excludeBookingId && booking.id === params.excludeBookingId) continue;
     const rows = bookingsByStaff.get(booking.staff_id) ?? [];
     rows.push(booking);
     bookingsByStaff.set(booking.staff_id, rows);

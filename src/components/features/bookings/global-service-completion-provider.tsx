@@ -69,7 +69,9 @@ export function GlobalServiceCompletionProvider({
           document.activeElement instanceof HTMLInputElement ||
           document.activeElement instanceof HTMLTextAreaElement;
         const anotherModal = Boolean(
-          document.querySelector('[role="dialog"][data-state="open"]')
+          document.querySelector(
+            '[role="dialog"][data-open], [role="dialog"][data-state="open"], [role="alertdialog"][data-open], [role="alertdialog"][data-state="open"]'
+          )
         );
         if (eligible.length && !editing && !anotherModal) setShow(true);
         if (!eligible.length) setShow(false);
@@ -138,7 +140,7 @@ export function GlobalServiceCompletionProvider({
               {active?.automaticallyCompleted
                 ? "The service reached its recorded completion time."
                 : "The service was marked completed."}{" "}
-              Please review the customer's balance and collect payment through the existing
+              Please review the customer&apos;s balance and collect payment through the existing
               checkout.
             </DialogDescription>
           </DialogHeader>

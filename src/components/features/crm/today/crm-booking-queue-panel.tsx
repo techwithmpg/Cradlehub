@@ -7,6 +7,7 @@ import { isCrmPendingBookingStatus } from "@/lib/bookings/crm-booking-status";
 
 type BookingCardData = {
   id: string;
+  order_id?: string | null;
   start_time: string;
   end_time: string;
   status: string;
@@ -228,6 +229,7 @@ function BookingCard({ booking, isNext, paymentAction }: { booking: BookingCardD
           <div onClick={(e) => e.stopPropagation()}>
             <PaymentActionMenu
               bookingId={booking.id}
+              orderId={booking.order_id}
               paymentStatus={booking.payment_status ?? "unpaid"}
               paymentMethod={booking.payment_method ?? "pay_on_site"}
               amountPaid={booking.amount_paid ?? 0}

@@ -12,6 +12,8 @@ import {
   prepareHomeServiceDispatch,
   recordBookingFollowup,
   rescheduleBooking,
+  updateBookingNotes,
+  mapBookingConflictError,
   type BookingOperationResult,
   confirmCrmBooking,
   confirmHomeServiceHandoff,
@@ -222,6 +224,12 @@ export async function rescheduleBookingAction(rawInput: unknown): Promise<Bookin
   return rescheduleBooking(ctx, rawInput);
 }
 
+export async function updateBookingNotesAction(rawInput: unknown): Promise<BookingOperationResult> {
+  const ctx = await getCrmActionsContext();
+  if (!ctx) return { success: false, error: "Unauthorized" };
+  return updateBookingNotes(ctx, rawInput);
+}
+
 export async function resolveStaffScheduleExceptionAction(
   rawInput: unknown
 ): Promise<{ success: boolean; error?: string }> {
@@ -266,7 +274,12 @@ export async function resolveStaffScheduleExceptionAction(
     .eq("branch_id", booking.branch_id)
     .select("id");
 
-  if (error) return { success: false, error: error.message };
+  if (error) {
+    return {
+      success: false,
+      error: error.code === "23P01" ? mapBookingConflictError(error) : error.message,
+    };
+  }
   if (!updatedRows || updatedRows.length === 0) {
     return { success: false, error: "Staff review could not be resolved." };
   }
@@ -456,7 +469,12 @@ export async function assignBookingRoomAction(
     .eq("branch_id", booking.branch_id)
     .select("id");
 
-  if (error) return { success: false, error: error.message };
+  if (error) {
+    return {
+      success: false,
+      error: error.code === "23P01" ? mapBookingConflictError(error) : error.message,
+    };
+  }
   if (!updatedRows || updatedRows.length === 0) {
     return {
       success: false,

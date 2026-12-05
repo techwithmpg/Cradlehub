@@ -674,6 +674,7 @@ export function ControlBookingCard({
           {paymentAction && (
             <PaymentActionMenu
               bookingId={booking.id}
+              orderId={booking.order_id}
               paymentStatus={booking.payment_status ?? "unpaid"}
               paymentMethod={booking.payment_method ?? "pay_on_site"}
               amountPaid={booking.amount_paid ?? 0}
