@@ -36,11 +36,14 @@ import {
   cancelCrmShiftRequestAction,
   initiateCrmAssistedShiftRequestAction,
   loadCrmShiftCoordinationAction,
-  type CrmShiftCoordinationItem,
-  type CrmShiftCoordinationSnapshot,
 } from "@/app/(dashboard)/crm/schedule/shift-coordination-actions";
 import type { AssistanceRole, AssistanceVisitType } from "@/lib/staff/interbranch-assistance-contract";
-import type { ShiftRequestKind, ShiftRequestLifecycleStatus } from "@/lib/schedule/shift-coordination";
+import type {
+  CrmShiftCoordinationItem,
+  CrmShiftCoordinationSnapshot,
+  ShiftRequestKind,
+  ShiftRequestLifecycleStatus,
+} from "@/lib/schedule/shift-coordination";
 
 type SectionMode = "shift_requests" | "interbranch_assistance";
 type ShiftFilter = "all" | "pending_swaps" | "pending_coverage" | "completed" | "closed";

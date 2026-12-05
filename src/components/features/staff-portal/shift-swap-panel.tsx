@@ -8,8 +8,8 @@ import {
   getShiftSwapContextAction,
   requestPeerShiftSwapAction,
   respondToPeerShiftSwapAction,
-  type ShiftSwapContextResult,
 } from "@/lib/schedule/shift-swap-actions";
+import type { ShiftSwapContextResult } from "@/lib/schedule/shift-coordination";
 import {
   Dialog,
   DialogContent,
