@@ -33,20 +33,31 @@ export function StaffBottomNav({
     }
 
     if (item.key === "more") {
-      const moreAliases = ["/staff/more", "/staff/profile", "/staff/attendance", "/staff/swaps", "/staff/enable-notifications"];
+      const moreAliases = [
+        "/staff/more",
+        "/staff/profile",
+        "/staff/attendance",
+        "/staff/shift-requests",
+        "/staff/swaps",
+        "/staff/enable-notifications",
+      ];
       if (moreAliases.some((path) => pathname?.startsWith(path))) return true;
     }
 
     return pathname?.startsWith(item.href) ?? false;
   }
 
-  function handleTouchStartOrPointerDown(href: string, active: boolean) {
+  function handlePrefetchOnPointerDown(href: string, active: boolean) {
     if (active) return;
     try {
       router.prefetch(href);
     } catch {
       // Best-effort prefetch
     }
+  }
+
+  function handleNavClick(href: string, active: boolean) {
+    if (active) return;
     emitMobileInstantNav(href);
   }
 
@@ -147,7 +158,8 @@ export function StaffBottomNav({
               key={item.key}
               href={item.href}
               prefetch={true}
-              onPointerDown={() => handleTouchStartOrPointerDown(item.href, active)}
+              onPointerDown={() => handlePrefetchOnPointerDown(item.href, active)}
+              onClick={() => handleNavClick(item.href, active)}
               aria-label={item.label}
               aria-current={active ? "page" : undefined}
               className={cn(

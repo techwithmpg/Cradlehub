@@ -34,8 +34,9 @@ export default async function DashboardLayout({ children }: { children: React.Re
     <div
       style={{
         display: "flex",
-        height: "100vh",
-        background: "var(--cs-bg)",
+        minHeight: "100dvh",
+        height: staffPwaRoute ? undefined : "100vh",
+        background: staffPwaRoute ? "#F7F3EB" : "var(--cs-bg)",
       }}
     >
       <OfflineBanner />

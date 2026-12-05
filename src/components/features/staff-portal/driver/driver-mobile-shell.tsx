@@ -40,12 +40,16 @@ export function DriverMobileShell({ staff, children, mode, identity }: DriverMob
           : "min-h-full pb-[calc(88px+env(safe-area-inset-bottom))] md:contents md:pb-0"
       }
     >
-      <MobileRetainedTabHost branchId={branchId}>{children}</MobileRetainedTabHost>
+      <MobileRetainedTabHost branchId={branchId} identity={identity}>
+        {children}
+      </MobileRetainedTabHost>
       {!nativeHost && <DriverMobileBottomNav mode={mode} />}
     </StaffCanvas>
   ) : (
     <div className="min-h-dvh bg-[var(--cs-bg)] pb-[calc(84px+env(safe-area-inset-bottom))] md:contents md:bg-transparent md:pb-0">
-      <MobileRetainedTabHost branchId={branchId}>{children}</MobileRetainedTabHost>
+      <MobileRetainedTabHost branchId={branchId} identity={identity}>
+        {children}
+      </MobileRetainedTabHost>
       <DriverMobileBottomNav
         isProfileOpen={profileOpen}
         onProfileOpen={() => setProfileOpen(true)}
