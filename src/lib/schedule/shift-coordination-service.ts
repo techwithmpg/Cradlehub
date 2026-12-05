@@ -30,10 +30,17 @@ import {
   summarizeResolvedSchedule,
   validateBookingsForResultingShift,
   type ActiveDateBookingRow,
+  type CrmShiftCoordinationItem,
+  type CrmShiftCoordinationSnapshot,
+  type PendingShiftSwapItem,
+  type ShiftRequestHistoryItem,
   type ShiftRequestInitiatorMode,
   type ShiftRequestKind,
-  type ShiftRequestLifecycleStatus,
-  type SummarizedShift,
+  type ShiftRequestsPortalColleague,
+  type ShiftRequestsPortalData,
+  type ShiftRequestsPortalDay,
+  type ShiftSwapColleagueOption,
+  type ShiftSwapContextResult,
 } from "./shift-coordination";
 
 export type StaffMemberRow = {
@@ -48,159 +55,18 @@ export type StaffMemberRow = {
   merged_into_staff_id?: string | null;
 };
 
-export type ShiftSwapColleagueOption = {
-  id: string;
-  fullName: string;
-  staffType: string | null;
-  systemRole: string;
-  isWorkingThatDay: boolean;
-  windowsCount: number;
-  shiftSummary: string;
-  startTime: string | null;
-  endTime: string | null;
-  shiftType: string | null;
-  endsNextDay: boolean;
-  hasActiveBooking: boolean;
-};
-
-export type PendingShiftSwapItem = {
-  notificationId: string;
-  requestId: string;
-  direction: "incoming" | "outgoing";
-  requestKind: ShiftRequestKind;
-  lifecycleStatus: ShiftRequestLifecycleStatus;
-  initiatorMode: ShiftRequestInitiatorMode;
-  crmCoordinatorName: string | null;
-  targetDate: string;
-  requesterStaffId: string;
-  requesterName: string;
-  colleagueStaffId: string;
-  colleagueName: string;
-  requesterShiftSummary: string;
-  colleagueShiftSummary: string;
-  note: string | null;
-  createdAt: string;
-};
-
-export type ShiftRequestHistoryItem = {
-  notificationId: string;
-  requestId: string;
-  type: "shift_swap_request" | "shift_swap_accepted" | "shift_swap_declined";
-  requestKind: ShiftRequestKind;
-  lifecycleStatus: ShiftRequestLifecycleStatus;
-  initiatorMode: ShiftRequestInitiatorMode;
-  crmCoordinatorName: string | null;
-  requesterStaffId: string;
-  requesterName: string;
-  colleagueStaffId: string;
-  colleagueName: string;
-  requesterShiftSummary: string;
-  colleagueShiftSummary: string;
-  note: string | null;
-  title: string;
-  body: string | null;
-  status: string;
-  targetDate: string | null;
-  createdAt: string;
-  resolvedAt: string | null;
-};
-
-export type ShiftRequestsPortalDay = {
-  date: string;
-  isWorking: boolean;
-  isDayOff: boolean;
-  windowsCount: number;
-  summary: string;
-  startTime: string | null;
-  endTime: string | null;
-  endsNextDay: boolean;
-  hasOverride: boolean;
-  hasPendingOutgoing: boolean;
-  hasActiveBooking: boolean;
-};
-
-export type ShiftRequestsPortalColleague = {
-  id: string;
-  fullName: string;
-  staffType: string | null;
-  systemRole: string;
-  scheduleByDate: Record<
-    string,
-    {
-      isWorking: boolean;
-      windowsCount: number;
-      summary: string;
-      startTime: string | null;
-      endTime: string | null;
-      endsNextDay: boolean;
-      hasActiveBooking: boolean;
-    }
-  >;
-};
-
-export type ShiftRequestsPortalData =
-  | {
-      ok: true;
-      myStaffId: string;
-      myName: string;
-      branchId: string;
-      todayYmd: string;
-      days: ShiftRequestsPortalDay[];
-      colleagues: ShiftRequestsPortalColleague[];
-      incomingSwaps: PendingShiftSwapItem[];
-      outgoingSwaps: PendingShiftSwapItem[];
-      history: ShiftRequestHistoryItem[];
-    }
-  | { ok: false; error: string };
-
-export type ShiftSwapContextResult =
-  | {
-      ok: true;
-      myStaffId: string;
-      myName: string;
-      branchId: string;
-      targetDate: string;
-      myShift: SummarizedShift;
-      colleagues: ShiftSwapColleagueOption[];
-      pendingSwaps: PendingShiftSwapItem[];
-    }
-  | { ok: false; error: string };
-
-export type CrmShiftCoordinationItem = {
-  notificationId: string;
-  requestId: string;
-  requestKind: ShiftRequestKind;
-  lifecycleStatus: ShiftRequestLifecycleStatus;
-  initiatorMode: ShiftRequestInitiatorMode;
-  crmCoordinatorName: string | null;
-  targetDate: string;
-  requesterStaffId: string;
-  requesterName: string;
-  requesterRoleLabel: string;
-  colleagueStaffId: string;
-  colleagueName: string;
-  colleagueRoleLabel: string;
-  requesterShiftSummary: string;
-  colleagueShiftSummary: string;
-  note: string | null;
-  createdAt: string;
-  resolvedAt: string | null;
-};
-
-export type CrmShiftCoordinationColleague = {
-  id: string;
-  fullName: string;
-  staffType: string | null;
-  systemRole: string;
-  roleLabel: string;
-};
-
-export type CrmShiftCoordinationSnapshot = {
-  branchId: string;
-  todayYmd: string;
-  staff: CrmShiftCoordinationColleague[];
-  items: CrmShiftCoordinationItem[];
-};
+export type {
+  CrmShiftCoordinationColleague,
+  CrmShiftCoordinationItem,
+  CrmShiftCoordinationSnapshot,
+  PendingShiftSwapItem,
+  ShiftRequestHistoryItem,
+  ShiftRequestsPortalColleague,
+  ShiftRequestsPortalData,
+  ShiftRequestsPortalDay,
+  ShiftSwapColleagueOption,
+  ShiftSwapContextResult,
+} from "./shift-coordination";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 

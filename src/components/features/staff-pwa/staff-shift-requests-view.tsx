@@ -23,9 +23,6 @@ import { toast } from "sonner";
 import {
   respondToPeerShiftSwapAction,
   submitGroupedShiftRequestsAction,
-  type ShiftRequestsPortalColleague,
-  type ShiftRequestsPortalData,
-  type ShiftRequestsPortalDay,
 } from "@/lib/schedule/shift-swap-actions";
 import {
   evaluateShiftCoordinationPair,
@@ -33,6 +30,9 @@ import {
   MAX_GROUPED_SHIFT_REQUEST_DATES,
   type ShiftRequestKind,
   type ShiftRequestLifecycleStatus,
+  type ShiftRequestsPortalColleague,
+  type ShiftRequestsPortalData,
+  type ShiftRequestsPortalDay,
   type SummarizedShift,
 } from "@/lib/schedule/shift-coordination";
 import {

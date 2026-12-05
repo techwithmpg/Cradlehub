@@ -8,26 +8,14 @@ import {
   getShiftSwapContextForStaff,
   respondToShiftCoordinationRequest,
   submitGroupedShiftRequestsForStaff,
-  type PendingShiftSwapItem,
-  type ShiftRequestHistoryItem,
-  type ShiftRequestsPortalColleague,
-  type ShiftRequestsPortalData,
-  type ShiftRequestsPortalDay,
-  type ShiftSwapColleagueOption,
-  type ShiftSwapContextResult,
   type StaffMemberRow,
 } from "./shift-coordination-service";
-import { isValidIsoCalendarDate, type ShiftRequestKind } from "./shift-coordination";
-
-export type {
-  PendingShiftSwapItem,
-  ShiftRequestHistoryItem,
-  ShiftRequestsPortalColleague,
-  ShiftRequestsPortalData,
-  ShiftRequestsPortalDay,
-  ShiftSwapColleagueOption,
-  ShiftSwapContextResult,
-};
+import {
+  isValidIsoCalendarDate,
+  type ShiftRequestKind,
+  type ShiftRequestsPortalData,
+  type ShiftSwapContextResult,
+} from "./shift-coordination";
 
 async function getAuthenticatedStaff(): Promise<StaffMemberRow | null> {
   const supabase = await createClient();

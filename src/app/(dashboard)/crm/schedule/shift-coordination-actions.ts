@@ -9,17 +9,11 @@ import {
   cancelShiftRequestAsCrm,
   createSingleShiftCoordinationRequest,
   loadCrmShiftCoordinationSnapshot,
-  type CrmShiftCoordinationColleague,
-  type CrmShiftCoordinationItem,
-  type CrmShiftCoordinationSnapshot,
 } from "@/lib/schedule/shift-coordination-service";
-import type { ShiftRequestKind } from "@/lib/schedule/shift-coordination";
-
-export type {
-  CrmShiftCoordinationColleague,
-  CrmShiftCoordinationItem,
+import type {
   CrmShiftCoordinationSnapshot,
-};
+  ShiftRequestKind,
+} from "@/lib/schedule/shift-coordination";
 
 type CrmActionResult<T> = { success: true; data: T } | { success: false; error: string };
 

@@ -28,7 +28,7 @@ vi.mock("sonner", () => ({
 }));
 
 import { StaffShiftRequestsView } from "@/components/features/staff-pwa/staff-shift-requests-view";
-import type { ShiftRequestsPortalData } from "@/lib/schedule/shift-swap-actions";
+import type { ShiftRequestsPortalData } from "@/lib/schedule/shift-coordination";
 
 const BASE_DATA: Extract<ShiftRequestsPortalData, { ok: true }> = {
   ok: true,
