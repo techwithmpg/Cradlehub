@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   CheckCircle2,
@@ -49,6 +49,11 @@ import {
 } from "@/lib/boutique/boutique-actions";
 import { isPaymentMethodCompatibleWithAccount, type FinancialPaymentMethod } from "@/lib/cash-flow/financial-contract";
 import { printThermalReceipt } from "@/lib/cash-flow/receipt-printer";
+import {
+  clearPinnedIdempotencyKey,
+  resolvePinnedIdempotencyKey,
+  type PinnedAttemptState,
+} from "@/lib/idempotency/pinned-attempt";
 
 export function BoutiqueOrdersTab({
   branches,
@@ -96,6 +101,8 @@ export function BoutiqueOrdersTab({
   const [lastReceipt, setLastReceipt] = useState<Parameters<typeof printThermalReceipt>[0] | null>(
     null
   );
+  const posIdempotencyRef = useRef<PinnedAttemptState | null>(null);
+  const refundIdempotencyRef = useRef<PinnedAttemptState | null>(null);
 
   const physicalCatalog = useMemo(
     () => catalog.filter((c) => !c.product.isGiftCertificate),
@@ -211,9 +218,23 @@ export function BoutiqueOrdersTab({
 
     setBusy(true);
     setErrorMsg(null);
+    const idempotencyKey = resolvePinnedIdempotencyKey(
+      posIdempotencyRef,
+      `pos_${settleOrder?.id ?? "walkin"}`,
+      {
+        branchId,
+        boutiqueOrderId: settleOrder?.id ?? null,
+        itemsPayload,
+        voucherCode: appliedVoucher?.code ?? null,
+        netDue,
+        paymentMethod,
+        effectiveAccountId,
+        paymentRef: paymentRef.trim() || null,
+      }
+    );
     const res = await postStandaloneRetailSaleAction({
       branchId,
-      idempotencyKey: `pos_${settleOrder?.id ?? "walkin"}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+      idempotencyKey,
       boutiqueOrderId: settleOrder?.id ?? null,
       items: itemsPayload,
       customerName: settleOrder ? settleOrder.customerName : customerName.trim() || "Walk-in Guest",
@@ -239,7 +260,8 @@ export function BoutiqueOrdersTab({
       return;
     }
 
-    if (res.sale.transactionId && res.sale.totalAmount > 0) {
+    clearPinnedIdempotencyKey(posIdempotencyRef);
+    if (res.sale.transactionId && res.sale.totalAmount > 0 && res.sale.movements.length > 0) {
       setLastReceipt({
         transactionId: res.sale.transactionId,
         orderNumber: res.sale.orderNumber,
@@ -265,7 +287,11 @@ export function BoutiqueOrdersTab({
       });
     }
 
-    setMessage(`Settled ${res.sale.orderNumber} (${formatPhp(res.sale.totalAmount)}). Stock & Cash Flow updated.`);
+    setMessage(
+      res.sale.totalAmount === 0 && res.sale.voucherDiscountAmount > 0
+        ? `Settled ${res.sale.orderNumber} cleanly via Gift Voucher (${formatPhp(res.sale.voucherDiscountAmount)}). Stock & Cash Flow updated.`
+        : `Settled ${res.sale.orderNumber} (${formatPhp(res.sale.totalAmount)}). Stock & Cash Flow updated.`
+    );
     setCart({});
     setAppliedVoucher(null);
     setVoucherCode("");
@@ -287,7 +313,12 @@ export function BoutiqueOrdersTab({
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() => printThermalReceipt(lastReceipt)}
+                onClick={() => {
+                  const ok = printThermalReceipt(lastReceipt);
+                  if (!ok) {
+                    setErrorMsg("Receipt print dialog could not be opened. Check browser print permissions and retry.");
+                  }
+                }}
               >
                 <Printer className="size-3.5" aria-hidden="true" />
                 <span>Print Last Receipt</span>
@@ -495,11 +526,16 @@ export function BoutiqueOrdersTab({
                                     return;
                                   const res = await refundBoutiqueOrderAction({
                                     orderId: ord.id,
-                                    idempotencyKey: `ref_${ord.id}_${Date.now()}`,
+                                    idempotencyKey: resolvePinnedIdempotencyKey(
+                                      refundIdempotencyRef,
+                                      `ref_${ord.id}`,
+                                      { orderId: ord.id, reason: "Customer retail refund" }
+                                    ),
                                     reason: "Customer retail refund",
                                   });
                                   if (!res.ok) setErrorMsg(res.error);
                                   else {
+                                    clearPinnedIdempotencyKey(refundIdempotencyRef);
                                     setMessage(`Refunded ${ord.orderNumber} and restored stock.`);
                                     onOrdersChanged?.();
                                   }

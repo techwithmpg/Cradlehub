@@ -77,7 +77,7 @@ export async function createOrUpdateNotification(input: CreateNotificationInput)
     // and respects staffed hours; do not send an immediate night-time push.
     if (!(process.env.CRADLEHUB_PENDING_BOOKING_ALERTS_ENABLED === "true" &&
       inserted.target_workspace === "crm" && inserted.type === "booking_created")) {
-      void deliverWorkspaceNotificationPush(inserted).catch(() => undefined);
+      void Promise.resolve(deliverWorkspaceNotificationPush(inserted)).catch(() => undefined);
     }
     return true;
   }
@@ -120,7 +120,7 @@ export async function createNotificationOnce(input: CreateNotificationInput): Pr
     logError("notification.once_insert_failed", { type: input.type, error });
     return false;
   }
-  void deliverWorkspaceNotificationPush(inserted).catch(() => undefined);
+  void Promise.resolve(deliverWorkspaceNotificationPush(inserted)).catch(() => undefined);
   return true;
 }
 

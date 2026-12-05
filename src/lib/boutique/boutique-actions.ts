@@ -9,6 +9,7 @@ import {
   type FinancialPaymentMethod,
 } from '@/lib/cash-flow/financial-contract';
 import { revalidateOperationalBookingSurfaces } from '@/lib/bookings/revalidate-booking-surfaces';
+import { cacheTags, invalidateTag } from '@/lib/cache/cache-tags';
 
 function getManilaBusinessDate(): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila' }).format(new Date());
@@ -81,6 +82,7 @@ async function requireAuthenticatedBoutiqueStaff(): Promise<
 }
 
 function revalidateBoutiqueSurfaces(branchId?: string) {
+  invalidateTag(cacheTags.boutiqueCatalog);
   revalidatePath('/crm/boutique');
   revalidatePath('/crm/cash-flow');
   revalidatePath('/crm/today');

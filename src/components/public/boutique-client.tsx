@@ -91,6 +91,43 @@ export function BoutiqueClient({
     useState<BoutiqueCategoryId>(validCategory);
   const [searchQuery, setSearchQuery] = useState("");
   const [quantities, setQuantities] = useState<Record<string, number>>({});
+  const [availabilityBySku, setAvailabilityBySku] = useState<
+    Record<string, { isAvailable: boolean; availableQty: number }>
+  >({});
+  const [stockBranchId, setStockBranchId] = useState<string>(() => {
+    const firstUuid = branches.find((b) =>
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(b.id)
+    );
+    return firstUuid?.id ?? "";
+  });
+
+  useEffect(() => {
+    const targetBranch =
+      stockBranchId ||
+      branches.find((b) =>
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(b.id)
+      )?.id ||
+      "";
+    if (!targetBranch || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(targetBranch)) {
+      return;
+    }
+    let cancelled = false;
+    void fetch(`/api/public/boutique-orders?branchId=${encodeURIComponent(targetBranch)}`, {
+      cache: "no-store",
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json: { ok?: boolean; availabilityBySku?: Record<string, { isAvailable: boolean; availableQty: number }> } | null) => {
+        if (!cancelled && json?.ok && json.availabilityBySku) {
+          setAvailabilityBySku(json.availabilityBySku);
+        }
+      })
+      .catch(() => {
+        // Ignore transient network errors on optional live stock indicator
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [branches, stockBranchId]);
   const [giftModalOpen, setGiftModalOpen] = useState(false);
   const [selectedGiftOption, setSelectedGiftOption] =
     useState<BoutiqueGiftCardOption>(BOUTIQUE_GIFT_CARD_OPTIONS[0]!);
@@ -473,7 +510,7 @@ export function BoutiqueClient({
         </div>
 
         {/* Section Heading */}
-        <div className="mt-8 flex items-end justify-between gap-4">
+        <div className="mt-8 flex flex-wrap items-end justify-between gap-4">
           <div>
             <h2 className="font-serif text-2xl font-medium text-[#FAF5E9] [font-family:var(--sp-font-display)] sm:text-3xl">
               Featured Products
@@ -483,15 +520,39 @@ export function BoutiqueClient({
               Bacolod branches.
             </p>
           </div>
-          {activeCategory !== "all" && (
-            <button
-              type="button"
-              onClick={() => setActiveCategory("all")}
-              className="text-xs font-semibold text-[#E8D5A3] hover:underline"
-            >
-              View All Products →
-            </button>
-          )}
+          <div className="flex items-center gap-3">
+            {branches.some((b) =>
+              /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(b.id)
+            ) && (
+              <label className="flex items-center gap-2 text-xs text-[#CBD6CD]">
+                <span>Pickup branch:</span>
+                <select
+                  value={stockBranchId}
+                  onChange={(e) => setStockBranchId(e.target.value)}
+                  className="rounded-lg border border-[#D4B57A]/35 bg-[#071E15] px-2.5 py-1 text-xs text-[#FAF5E9]"
+                >
+                  {branches
+                    .filter((b) =>
+                      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(b.id)
+                    )
+                    .map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.name}
+                      </option>
+                    ))}
+                </select>
+              </label>
+            )}
+            {activeCategory !== "all" && (
+              <button
+                type="button"
+                onClick={() => setActiveCategory("all")}
+                className="text-xs font-semibold text-[#E8D5A3] hover:underline"
+              >
+                View All Products →
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Product Grid */}
@@ -516,6 +577,11 @@ export function BoutiqueClient({
             {filteredProducts.map((product) => {
               const liked = wishlistIds.includes(product.id);
               const qty = getQty(product.id);
+              const stockInfo = !product.isGiftCertificate ? availabilityBySku[product.id] : undefined;
+              const isOutOfStock = Boolean(
+                stockInfo && (!stockInfo.isAvailable || stockInfo.availableQty <= 0)
+              );
+              const maxSelectableQty = stockInfo && stockInfo.availableQty > 0 ? Math.min(10, stockInfo.availableQty) : 10;
               return (
                 <article
                   key={product.id}
@@ -566,12 +632,16 @@ export function BoutiqueClient({
                     </p>
 
                     <div className="mt-auto pt-3">
-                      <div className="flex items-center justify-between">
+                      <div className="flex items-center justify-between gap-2">
                         <p className="text-base font-bold text-[#E8D5A3] tabular-nums">
                           {product.priceLabel}
                         </p>
                         <span className="hidden text-[10px] text-[#9CB0A3] sm:inline">
-                          {product.sizeOrVolume}
+                          {stockInfo
+                            ? isOutOfStock
+                              ? "Out of stock at branch"
+                              : `${stockInfo.availableQty} available`
+                            : product.sizeOrVolume}
                         </span>
                       </div>
 
@@ -591,18 +661,20 @@ export function BoutiqueClient({
                               type="button"
                               onClick={() => setQty(product.id, qty - 1)}
                               aria-label={`Decrease ${product.name} quantity`}
-                              className="flex h-6 w-6 items-center justify-center rounded-md text-[#CBD6CD] hover:bg-[#14402E] hover:text-[#FAF5E9]"
+                              disabled={isOutOfStock}
+                              className="flex h-6 w-6 items-center justify-center rounded-md text-[#CBD6CD] hover:bg-[#14402E] hover:text-[#FAF5E9] disabled:opacity-40"
                             >
                               <Minus className="h-3 w-3" aria-hidden="true" />
                             </button>
                             <span className="w-6 text-center text-xs font-semibold text-[#FAF5E9]">
-                              {qty}
+                              {Math.min(qty, maxSelectableQty)}
                             </span>
                             <button
                               type="button"
-                              onClick={() => setQty(product.id, qty + 1)}
+                              onClick={() => setQty(product.id, Math.min(qty + 1, maxSelectableQty))}
                               aria-label={`Increase ${product.name} quantity`}
-                              className="flex h-6 w-6 items-center justify-center rounded-md text-[#CBD6CD] hover:bg-[#14402E] hover:text-[#FAF5E9]"
+                              disabled={isOutOfStock || qty >= maxSelectableQty}
+                              className="flex h-6 w-6 items-center justify-center rounded-md text-[#CBD6CD] hover:bg-[#14402E] hover:text-[#FAF5E9] disabled:opacity-40"
                             >
                               <Plus className="h-3 w-3" aria-hidden="true" />
                             </button>
@@ -610,11 +682,16 @@ export function BoutiqueClient({
 
                           <button
                             type="button"
-                            onClick={() => handleAddStandardProduct(product)}
-                            className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#D4B57A] via-[#E4C98E] to-[#D4B57A] px-3 py-2 text-xs font-semibold text-[#071A12] transition hover:brightness-105"
+                            disabled={isOutOfStock}
+                            onClick={() =>
+                              handleAddStandardProduct({
+                                ...product,
+                              })
+                            }
+                            className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#D4B57A] via-[#E4C98E] to-[#D4B57A] px-3 py-2 text-xs font-semibold text-[#071A12] transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-45"
                           >
                             <ShoppingBag className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>Add to Cart</span>
+                            <span>{isOutOfStock ? "Out of Stock" : "Add to Cart"}</span>
                           </button>
                         </div>
                       )}

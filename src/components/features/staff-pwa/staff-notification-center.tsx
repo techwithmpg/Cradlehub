@@ -34,6 +34,17 @@ import {
 import { NotificationSettingsPanel } from "@/components/features/notifications/notification-settings-dialog";
 import { useNetworkStatus } from "@/hooks/use-network-status";
 
+function broadcastStaffNoticesSync() {
+  if (typeof BroadcastChannel === "undefined") return;
+  try {
+    const channel = new BroadcastChannel("cradlehub:staff-notices-sync");
+    channel.postMessage({ type: "reconciled", at: Date.now() });
+    channel.close();
+  } catch {
+    // Best-effort cross-tab sync
+  }
+}
+
 type StaffNotificationCenterProps = {
   open: boolean;
   onClose: () => void;
@@ -192,13 +203,15 @@ export function StaffNotificationCenter({
           setError(res.error ?? "Could not mark notification as read.");
           return;
         }
-        setItems((prev) => {
-          const next = prev.map((item) =>
-            item.id === id ? { ...item, status: "read" } : item
-          );
-          onUnreadCountChange(next.filter((i) => i.status === "unread").length);
-          return next;
-        });
+        const targetWasUnread = items.some((item) => item.id === id && item.status === "unread");
+        setItems((prev) =>
+          prev.map((item) => (item.id === id ? { ...item, status: "read" } : item))
+        );
+        if (targetWasUnread) {
+          onUnreadCountChange(Math.max(0, unreadCount - 1));
+        }
+        broadcastStaffNoticesSync();
+        void loadNotices();
         router.refresh();
       } catch {
         setError("Could not mark notification as read.");
@@ -223,6 +236,7 @@ export function StaffNotificationCenter({
         }
         setItems((prev) => prev.map((item) => ({ ...item, status: "read" })));
         onUnreadCountChange(0);
+        broadcastStaffNoticesSync();
         toast.success("All notifications marked as read.");
         router.refresh();
       } catch {

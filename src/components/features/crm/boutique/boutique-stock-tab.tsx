@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { ArrowLeftRight, Boxes, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -21,6 +21,11 @@ import {
 } from "@/components/features/crm/shared/crm-workspace-primitives";
 import type { BoutiqueSkuKind, BoutiqueStockMatrixRow } from "@/lib/boutique/crm-boutique-model";
 import { adjustBoutiqueStockAction, transferBoutiqueStockAction } from "@/lib/boutique/boutique-actions";
+import {
+  clearPinnedIdempotencyKey,
+  resolvePinnedIdempotencyKey,
+  type PinnedAttemptState,
+} from "@/lib/idempotency/pinned-attempt";
 
 export function BoutiqueStockTab({
   rows,
@@ -57,6 +62,7 @@ export function BoutiqueStockTab({
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const stockIdempotencyRef = useRef<PinnedAttemptState | null>(null);
 
   const handleSaveStock = async () => {
     setBusy(true);
@@ -64,38 +70,54 @@ export function BoutiqueStockTab({
     const qty = Number(deltaQty) || 0;
 
     if (isTransfer) {
+      const idempotencyKey = resolvePinnedIdempotencyKey(stockIdempotencyRef, "trf", {
+        fromBranchId: selectedBranchId,
+        toBranchId: targetBranchId,
+        sku: selectedSku,
+        quantity: Math.abs(qty),
+        reason: reason.trim() || "Inter-branch stock transfer",
+      });
       const result = await transferBoutiqueStockAction({
         fromBranchId: selectedBranchId,
         toBranchId: targetBranchId,
         sku: selectedSku,
         quantity: Math.abs(qty),
         reason: reason.trim() || "Inter-branch stock transfer",
-        idempotencyKey: `trf_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+        idempotencyKey,
       });
       setBusy(false);
       if (!result.ok) {
         setErrorMsg(result.error);
         return;
       }
+      clearPinnedIdempotencyKey(stockIdempotencyRef);
       setModalOpen(false);
       setReason("");
       onMutated?.();
       return;
     }
 
+    const adjustKey = resolvePinnedIdempotencyKey(stockIdempotencyRef, "adj", {
+      branchId: selectedBranchId,
+      sku: selectedSku,
+      delta: qty,
+      movementType,
+      reason: reason.trim() || `CRM ${movementType}`,
+    });
     const result = await adjustBoutiqueStockAction({
       branchId: selectedBranchId,
       sku: selectedSku,
       delta: qty,
       movementType,
       reason: reason.trim() || `CRM ${movementType}`,
-      idempotencyKey: `adj_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+      idempotencyKey: adjustKey,
     });
     setBusy(false);
     if (!result.ok) {
       setErrorMsg(result.error);
       return;
     }
+    clearPinnedIdempotencyKey(stockIdempotencyRef);
     setOverrides((prev) => ({
       ...prev,
       [`${selectedSku}::${selectedBranchId}`]: {

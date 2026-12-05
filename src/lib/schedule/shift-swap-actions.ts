@@ -17,7 +17,7 @@ import {
   type ShiftSwapContextResult,
   type StaffMemberRow,
 } from "./shift-coordination-service";
-import type { ShiftRequestKind } from "./shift-coordination";
+import { isValidIsoCalendarDate, type ShiftRequestKind } from "./shift-coordination";
 
 export type {
   PendingShiftSwapItem,
@@ -31,8 +31,9 @@ export type {
 
 async function getAuthenticatedStaff(): Promise<StaffMemberRow | null> {
   const supabase = await createClient();
-  const { data: auth } = await supabase.auth.getUser();
-  if (!auth.user) return null;
+  const authResult = await supabase.auth.getUser();
+  const auth = authResult?.data;
+  if (!auth?.user) return null;
 
   const admin = createAdminClient();
   const { data: staff } = await admin
@@ -59,6 +60,9 @@ export async function getStaffShiftRequestsPortalAction(): Promise<ShiftRequests
 export async function getShiftSwapContextAction(
   targetDate: string
 ): Promise<ShiftSwapContextResult> {
+  if (!isValidIsoCalendarDate(targetDate)) {
+    return { ok: false, error: "Invalid date format. Expected YYYY-MM-DD." };
+  }
   const me = await getAuthenticatedStaff();
   if (!me || !me.branch_id) {
     return { ok: false, error: "Please sign in to your staff account." };

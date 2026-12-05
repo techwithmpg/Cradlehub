@@ -208,6 +208,15 @@ export async function saveMonthlyPayAction(input: {
   if (!staff) return { ok: false, error: "Staff member not found" };
   if (staff.system_role === "owner") return { ok: false, error: "Owner payroll is not managed here" };
 
+  const { data: existingProfile } = await ctx.supabase
+    .from("staff_pay_profiles")
+    .select("commission_percent, per_service_bonus, home_service_allowance, transport_allowance")
+    .eq("staff_id", input.staffId)
+    .eq("is_active", true)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
   await ctx.supabase
     .from("staff_pay_profiles")
     .update({ is_active: false, effective_until: new Date().toISOString().slice(0, 10) })
@@ -221,10 +230,10 @@ export async function saveMonthlyPayAction(input: {
       branch_id: staff.branch_id,
       base_pay_amount: amount,
       base_pay_type: "monthly",
-      commission_percent: 0,
-      per_service_bonus: 0,
-      home_service_allowance: 0,
-      transport_allowance: 0,
+      commission_percent: existingProfile?.commission_percent ?? 0,
+      per_service_bonus: existingProfile?.per_service_bonus ?? 0,
+      home_service_allowance: existingProfile?.home_service_allowance ?? 0,
+      transport_allowance: existingProfile?.transport_allowance ?? 0,
       effective_from: new Date().toISOString().slice(0, 10),
       effective_until: null,
       is_active: true,

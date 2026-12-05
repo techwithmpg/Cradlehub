@@ -257,6 +257,20 @@ export function StaffNotificationsProvider({
       }
     };
 
+    const syncChannel =
+      typeof BroadcastChannel !== "undefined"
+        ? new BroadcastChannel("cradlehub:staff-notices-sync")
+        : null;
+    if (syncChannel) {
+      syncChannel.onmessage = (event) => {
+        const msg = event.data as { type?: string; staffId?: string } | null;
+        if (msg?.type === "reconciled" && (!msg.staffId || msg.staffId === staffId)) {
+          void refreshUnreadCount();
+          routerRef.current.refresh();
+        }
+      };
+    }
+
     if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
       navigator.serviceWorker.addEventListener("message", handleServiceWorkerMessage);
     }
@@ -266,6 +280,7 @@ export function StaffNotificationsProvider({
     return () => {
       active = false;
       window.clearTimeout(initialSyncTimer);
+      syncChannel?.close();
       if (channel && supabase) {
         void supabase.removeChannel(channel);
       }

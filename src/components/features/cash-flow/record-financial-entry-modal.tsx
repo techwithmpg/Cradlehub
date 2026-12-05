@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import {
   Dialog,
   DialogContent,
@@ -52,6 +52,11 @@ import {
   recordOtherEntryAction,
 } from '@/lib/cash-flow/cash-flow-actions';
 import { isBookingClosedForCrm } from '@/lib/bookings/crm-booking-status';
+import {
+  clearPinnedIdempotencyKey,
+  resolvePinnedIdempotencyKey,
+  type PinnedAttemptState,
+} from '@/lib/idempotency/pinned-attempt';
 
 export type FinancialEntryMode = 'customer_payment' | 'expense' | 'tip' | 'other_entry';
 
@@ -304,6 +309,7 @@ function RecordFinancialEntryForm({
   const [tipAccountId, setTipAccountId] = useState<string>(() => defaultAccount?.id || accounts[0]?.id || '');
   const [tipPaymentMethod, setTipPaymentMethod] = useState<FinancialPaymentMethod>('cash');
   const [tipNotes, setTipNotes] = useState<string>('');
+  const tipIdempotencyRef = useRef<PinnedAttemptState | null>(null);
 
   // Other Entry / CF8-C Cash Operations state
   const [otherEntryType, setOtherEntryType] = useState<
@@ -728,6 +734,15 @@ function RecordFinancialEntryForm({
 
     setIsSubmitting(true);
     try {
+      const idempotencyKey = resolvePinnedIdempotencyKey(tipIdempotencyRef, 'cf6_tip', {
+        amount: amt,
+        beneficiaryStaffId: tipBeneficiaryStaffId,
+        custodyType: tipCustodyType,
+        financialAccountId: tipCustodyType === 'company_custodied' ? tipAccountId : null,
+        paymentMethod: tipPaymentMethod,
+        businessDate,
+        notes: tipNotes.trim() || null,
+      });
       const res = await recordTipAction({
         amount: amt,
         beneficiaryStaffId: tipBeneficiaryStaffId,
@@ -736,13 +751,15 @@ function RecordFinancialEntryForm({
         paymentMethod: tipPaymentMethod,
         businessDate,
         notes: tipNotes.trim() || undefined,
-        idempotencyKey: `cf6_tip_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`,
+        idempotencyKey,
       });
 
       if (!res.ok) {
         setErrorMessage(res.error || 'Failed to record tip.');
         return;
       }
+
+      clearPinnedIdempotencyKey(tipIdempotencyRef);
 
       setSuccessMessage(
         tipCustodyType === 'direct_cash'

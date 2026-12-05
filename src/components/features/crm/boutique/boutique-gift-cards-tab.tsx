@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import { CheckCircle2, Copy, Gift, Plus, TicketCheck, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -31,6 +31,11 @@ import {
   lookupGiftVoucherAction,
 } from "@/lib/boutique/boutique-actions";
 import { isPaymentMethodCompatibleWithAccount, type FinancialPaymentMethod } from "@/lib/cash-flow/financial-contract";
+import {
+  clearPinnedIdempotencyKey,
+  resolvePinnedIdempotencyKey,
+  type PinnedAttemptState,
+} from "@/lib/idempotency/pinned-attempt";
 
 function parseRecipientFromNotes(notes?: string | null): string {
   if (!notes) return "";
@@ -85,6 +90,7 @@ export function BoutiqueGiftCardsTab({
   const [copiedGuide, setCopiedGuide] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const issueIdempotencyRef = useRef<PinnedAttemptState | null>(null);
 
   const branchNameById = useMemo(() => {
     const map = new Map<string, string>();
@@ -162,13 +168,24 @@ export function BoutiqueGiftCardsTab({
 
     setBusy(true);
     setErrorMsg(null);
+    const idempotencyKey = resolvePinnedIdempotencyKey(issueIdempotencyRef, `gc_${selectedBranchId}`, {
+      branchId: selectedBranchId,
+      optionKey: selectedOptionKey,
+      recipientName: recipientName.trim() || null,
+      purchaserName: purchaserName.trim() || null,
+      requestOrderId: selectedRequestId,
+      amount: opt.amount,
+      paymentMethod,
+      financialAccountId: effectiveAccountId,
+      paymentRef: paymentRef.trim() || null,
+    });
     const res = await issueGiftVoucherAction({
       branchId: selectedBranchId,
       optionKey: selectedOptionKey,
       recipientName: recipientName.trim() || null,
       purchaserName: purchaserName.trim() || null,
       requestOrderId: selectedRequestId,
-      idempotencyKey: `gc_${selectedBranchId}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+      idempotencyKey,
       payments: [
         {
           amount: opt.amount,
@@ -184,6 +201,8 @@ export function BoutiqueGiftCardsTab({
       setErrorMsg(res.error);
       return;
     }
+
+    clearPinnedIdempotencyKey(issueIdempotencyRef);
 
     setStatusMessage(`Issued Gift Certificate ${res.voucherCode} (${formatPhp(res.initialAmount)}).`);
     setIssuedShareCard({

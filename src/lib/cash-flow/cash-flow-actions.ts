@@ -273,9 +273,16 @@ export async function recordOrderPaymentWithBoutiqueAction(
     }
   }
 
+  const mergedRetailMap = new Map<string, { sku: string; quantity: number }>();
+  for (const item of parsedItems.data) {
+    const prev = mergedRetailMap.get(item.sku);
+    if (prev) prev.quantity += item.quantity;
+    else mergedRetailMap.set(item.sku, { sku: item.sku, quantity: item.quantity });
+  }
+
   const result = await recordOrderPaymentWithBoutique(supabase, {
     ...parsedBase.data,
-    retailItems: parsedItems.data,
+    retailItems: Array.from(mergedRetailMap.values()),
     attachedBoutiqueOrderId: payload.attachedBoutiqueOrderId ?? null,
   });
 

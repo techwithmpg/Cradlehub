@@ -1620,6 +1620,8 @@ DECLARE
   v_orig_tx public.financial_transactions;
   v_mov RECORD;
   v_item RECORD;
+  v_red RECORD;
+  v_voucher public.boutique_gift_vouchers;
   v_inv public.boutique_branch_inventory;
   v_refund_tx_id UUID;
   v_bdate DATE := COALESCE(p_business_date, (now() AT TIME ZONE 'Asia/Manila')::date);
@@ -1637,6 +1639,34 @@ BEGIN
   END IF;
   IF v_ord.payment_status <> 'paid' THEN RAISE EXCEPTION 'ORDER_NOT_PAID'; END IF;
   IF v_ord.booking_order_id IS NOT NULL THEN RAISE EXCEPTION 'COMBINED_ORDER_REQUIRES_ORDER_REVIEW'; END IF;
+
+  FOR v_red IN
+    SELECT id, voucher_id, redeemed_amount
+    FROM public.boutique_voucher_redemptions
+    WHERE boutique_order_id = v_ord.id
+    ORDER BY redeemed_at DESC, id
+    FOR UPDATE
+  LOOP
+    SELECT * INTO v_voucher
+    FROM public.boutique_gift_vouchers
+    WHERE id = v_red.voucher_id
+    FOR UPDATE;
+
+    IF FOUND THEN
+      UPDATE public.boutique_gift_vouchers
+      SET remaining_balance = LEAST(
+            COALESCE(initial_amount, initial_value),
+            remaining_balance + v_red.redeemed_amount
+          ),
+          status = CASE
+            WHEN remaining_balance + v_red.redeemed_amount >= COALESCE(initial_amount, initial_value) THEN 'active'
+            ELSE 'partially_redeemed'
+          END
+      WHERE id = v_voucher.id;
+    END IF;
+
+    DELETE FROM public.boutique_voucher_redemptions WHERE id = v_red.id;
+  END LOOP;
 
   FOR v_item IN
     SELECT COALESCE(sku, sku_snapshot) AS item_sku, SUM(quantity)::integer AS qty
@@ -1681,13 +1711,15 @@ BEGIN
     FOR v_mov IN
       SELECT * FROM public.financial_account_movements WHERE transaction_id = v_orig_tx.id
     LOOP
-      IF v_mov.payment_method = 'cash' AND NOT EXISTS (
-        SELECT 1 FROM public.cash_sessions cs
+      IF v_mov.payment_method = 'cash' THEN
+        PERFORM 1 FROM public.cash_sessions cs
         WHERE cs.branch_id = v_ord.branch_id
           AND cs.cash_drawer_account_id = v_mov.financial_account_id
           AND cs.status = 'open'
-      ) THEN
-        RAISE EXCEPTION 'CASH_SESSION_REQUIRED: Open the cash drawer before refunding cash.';
+        FOR SHARE;
+        IF NOT FOUND THEN
+          RAISE EXCEPTION 'CASH_SESSION_REQUIRED: Open the cash drawer before refunding cash.';
+        END IF;
       END IF;
 
       INSERT INTO public.financial_account_movements (
@@ -1749,6 +1781,9 @@ DECLARE
   v_line JSONB;
   v_result JSONB;
   v_items_snapshot JSONB;
+  v_discount_items JSONB;
+  v_receipt JSONB;
+  v_saved_audit public.order_discount_audits;
   v_tx_id UUID;
 BEGIN
   IF p_idempotency_key IS NULL OR btrim(p_idempotency_key) = '' THEN RAISE EXCEPTION 'IDEMPOTENCY_KEY_REQUIRED'; END IF;
@@ -1771,6 +1806,10 @@ BEGIN
       'id', id, 'description', description, 'amount', amount, 'charge_type', charge_type
     ) ORDER BY sequence NULLS LAST, id), '[]'::jsonb)
     INTO v_items_snapshot FROM public.order_payable_items WHERE order_id = p_order_id;
+    SELECT * INTO v_saved_audit FROM public.order_discount_audits WHERE idempotency_key = p_idempotency_key;
+    IF FOUND AND v_saved_audit.committed_receipt IS NOT NULL THEN
+      RETURN v_saved_audit.committed_receipt || jsonb_build_object('payable_items', v_items_snapshot, 'is_idempotent_replay', true);
+    END IF;
     RETURN v_result || jsonb_build_object('payable_items', v_items_snapshot);
   END IF;
 
@@ -1783,7 +1822,37 @@ BEGIN
     RAISE EXCEPTION 'ORDER_NOT_PAYABLE';
   END IF;
 
-  IF NOT EXISTS (SELECT 1 FROM public.order_payable_items WHERE order_id = p_order_id) THEN
+  -- Evaluate discounts BEFORE materializing unmaterialized order_payable_items so quote_order_discounts
+  -- sees the exact same item list and computes the exact same version hash as the pre-payment quote.
+  IF p_discount_selections IS NOT NULL AND jsonb_typeof(p_discount_selections) = 'array' AND jsonb_array_length(p_discount_selections) > 0 THEN
+    v_quote := public.quote_order_discounts(p_order_id, p_discount_selections);
+    IF p_discount_quote_version IS NOT NULL AND (v_quote->>'version') IS DISTINCT FROM p_discount_quote_version THEN
+      RAISE EXCEPTION 'STALE_DISCOUNT_QUOTE';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM public.order_payable_items WHERE order_id = p_order_id) THEN
+      INSERT INTO public.order_payable_items (
+        order_id, booking_id, charge_type, description, amount, currency, sequence, source_type, source_id, created_by
+      )
+      SELECT p_order_id, (x->>'bookingId')::uuid, x->>'itemType', x->>'description',
+             (x->>'amount')::numeric, 'PHP', ordinality::integer,
+             CASE WHEN x->>'bookingId' IS NULL THEN 'booking_order' ELSE 'booking' END,
+             (x->>'bookingId')::uuid, v_staff.id
+      FROM jsonb_array_elements(v_quote->'items') WITH ORDINALITY AS q(x, ordinality);
+    END IF;
+    FOR v_line IN SELECT * FROM jsonb_array_elements(v_quote->'discounts')
+    LOOP
+      SELECT COALESCE(MAX(sequence), 0) + 1 INTO v_seq FROM public.order_payable_items WHERE order_id = p_order_id;
+      INSERT INTO public.order_payable_items (
+        order_id, booking_id, charge_type, description, amount, currency, sequence, source_type, source_id, created_by
+      ) VALUES (
+        p_order_id, (v_line->>'bookingId')::uuid, 'discount',
+        (CASE v_line->>'category' WHEN 'senior' THEN 'Senior Citizen 20%' WHEN 'pwd' THEN 'PWD 20%' ELSE 'VIP 10%' END)
+        || ' — ' || (v_line->>'recipientName'),
+        -(v_line->>'amount')::numeric, 'PHP', v_seq,
+        'attested_service_discount', (v_line->>'bookingId')::uuid, v_staff.id
+      );
+    END LOOP;
+  ELSIF NOT EXISTS (SELECT 1 FROM public.order_payable_items WHERE order_id = p_order_id) THEN
     IF EXISTS (
       SELECT 1 FROM public.bookings
       WHERE order_id = p_order_id
@@ -1815,26 +1884,6 @@ BEGIN
         'booking_order', p_order_id, v_staff.id
       );
     END IF;
-  END IF;
-
-  IF p_discount_selections IS NOT NULL AND jsonb_typeof(p_discount_selections) = 'array' AND jsonb_array_length(p_discount_selections) > 0 THEN
-    v_quote := public.quote_order_discounts(p_order_id, p_discount_selections);
-    IF p_discount_quote_version IS NOT NULL AND (v_quote->>'version') IS DISTINCT FROM p_discount_quote_version THEN
-      RAISE EXCEPTION 'STALE_DISCOUNT_QUOTE';
-    END IF;
-    FOR v_line IN SELECT * FROM jsonb_array_elements(v_quote->'discounts')
-    LOOP
-      SELECT COALESCE(MAX(sequence), 0) + 1 INTO v_seq FROM public.order_payable_items WHERE order_id = p_order_id;
-      INSERT INTO public.order_payable_items (
-        order_id, booking_id, charge_type, description, amount, currency, sequence, source_type, source_id, created_by
-      ) VALUES (
-        p_order_id, (v_line->>'bookingId')::uuid, 'discount',
-        (CASE v_line->>'category' WHEN 'senior' THEN 'Senior Citizen 20%' WHEN 'pwd' THEN 'PWD 20%' ELSE 'VIP 10%' END)
-        || ' — ' || (v_line->>'recipientName'),
-        -(v_line->>'amount')::numeric, 'PHP', v_seq,
-        'attested_service_discount', (v_line->>'bookingId')::uuid, v_staff.id
-      );
-    END LOOP;
   END IF;
 
   SELECT * INTO v_customer FROM public.customers WHERE id = v_order.organizer_customer_id;
@@ -1994,10 +2043,23 @@ BEGIN
 
   SELECT COALESCE(jsonb_agg(jsonb_build_object(
     'id', id, 'description', description, 'amount', amount, 'charge_type', charge_type
+  ) ORDER BY sequence NULLS LAST, id), '[]'::jsonb),
+  COALESCE(jsonb_agg(jsonb_build_object(
+    'description', description, 'amount', amount
   ) ORDER BY sequence NULLS LAST, id), '[]'::jsonb)
-  INTO v_items_snapshot FROM public.order_payable_items WHERE order_id = p_order_id;
+  INTO v_items_snapshot, v_discount_items FROM public.order_payable_items WHERE order_id = p_order_id;
 
   IF v_quote IS NOT NULL THEN
+    v_receipt := v_result || jsonb_build_object(
+      'discount_receipt',
+      jsonb_build_object(
+        'items', v_discount_items,
+        'discounts', v_quote->'discounts',
+        'subtotal', v_quote->'subtotal',
+        'discountAmount', v_quote->'discountAmount',
+        'alreadyPaid', v_quote->'alreadyPaid'
+      )
+    );
     INSERT INTO public.order_discount_audits (
       order_id, branch_id, actor_staff_id, idempotency_key, quote_version,
       selections, calculation, payment_transaction_id, committed_receipt
@@ -2005,8 +2067,9 @@ BEGIN
       p_order_id, v_order.branch_id, v_staff.id, p_idempotency_key,
       COALESCE(p_discount_quote_version, v_quote->>'version'),
       v_quote->'selections', v_quote, v_tx_id,
-      v_result || jsonb_build_object('payable_items', v_items_snapshot)
+      v_receipt
     );
+    RETURN v_receipt || jsonb_build_object('payable_items', v_items_snapshot);
   END IF;
 
   RETURN v_result || jsonb_build_object('payable_items', v_items_snapshot);
