@@ -12,6 +12,7 @@ import {
   pushEndpointSchema,
   pushSubscriptionSchema,
 } from "@/lib/notifications/push/schemas";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
 export const runtime = "nodejs";
@@ -24,6 +25,10 @@ async function workspaceForContext(context: { role: string; staffId: string | nu
     .select("id, branch_id, system_role, staff_type").eq("id", context.staffId)
     .eq("auth_user_id", context.userId).eq("is_active", true).maybeSingle();
   if (error || !staff || staff.branch_id !== context.branchId) return null;
+  const staffRole = canonicalizeSystemRole(staff.system_role);
+  if (staffRole === "manager" || staffRole === "assistant_manager" || staffRole === "store_manager") {
+    return "manager";
+  }
   return staffNotificationWorkspace(staff);
 }
 
@@ -74,28 +79,40 @@ export async function POST(request: NextRequest) {
       return noStoreJson({ error: "Invalid push subscription" }, 400);
     }
 
+    const subscriptionRecord = {
+      auth_user_id: context.userId,
+      staff_id: context.staffId,
+      branch_id: workspace === "owner" ? null : context.branchId,
+      workspace,
+      endpoint: parsed.data.endpoint,
+      p256dh: parsed.data.keys.p256dh,
+      auth_secret: parsed.data.keys.auth,
+      user_agent: request.headers.get("user-agent")?.slice(0, 1024) ?? null,
+      device_label: parsed.data.deviceLabel ?? null,
+      is_active: true,
+      failure_count: 0,
+      last_failure_at: null,
+    };
+
     const supabase = await createClient();
-    const { data, error } = await supabase
+    let { data, error } = await supabase
       .from("web_push_subscriptions")
-      .upsert(
-        {
-          auth_user_id: context.userId,
-          staff_id: context.staffId,
-          branch_id: workspace === "owner" ? null : context.branchId,
-          workspace,
-          endpoint: parsed.data.endpoint,
-          p256dh: parsed.data.keys.p256dh,
-          auth_secret: parsed.data.keys.auth,
-          user_agent: request.headers.get("user-agent")?.slice(0, 1024) ?? null,
-          device_label: parsed.data.deviceLabel ?? null,
-          is_active: true,
-          failure_count: 0,
-          last_failure_at: null,
-        },
-        { onConflict: "endpoint" }
-      )
+      .upsert(subscriptionRecord, { onConflict: "endpoint" })
       .select("id, is_active")
       .single();
+
+    // Shared-PC operator takeover: transfer an existing browser endpoint owned by a previous
+    // authenticated operator on this machine after context/origin verification passed.
+    if (error?.code === "42501") {
+      const admin = createAdminClient();
+      const rebound = await admin
+        .from("web_push_subscriptions")
+        .upsert(subscriptionRecord, { onConflict: "endpoint" })
+        .select("id, is_active")
+        .single();
+      data = rebound.data;
+      error = rebound.error;
+    }
 
     if (error || !data) {
       return noStoreJson({ error: "Could not save this browser subscription" }, 409);

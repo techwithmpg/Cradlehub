@@ -86,6 +86,7 @@ export default async function ManagerControlPage() {
 
     return {
       id: b.id,
+      order_id: (b as { order_id?: string | null }).order_id ?? null,
       start_time: b.start_time,
       end_time: b.end_time,
       status: b.status,

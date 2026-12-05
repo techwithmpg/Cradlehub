@@ -1,13 +1,11 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { usePathname, useSearchParams, useRouter } from "next/navigation";
 import { createBrowserClient } from "@supabase/ssr";
-import { Lock, LogOut, ShieldAlert, UserCheck, KeyRound, Monitor } from "lucide-react";
+import { Lock, LogOut, ShieldAlert, UserCheck, KeyRound } from "lucide-react";
+import { clearSharedStationClientState } from "@/lib/station/client-storage";
 
-const SOFT_LOCK_MS = 15 * 60 * 1000; // 15 minutes idle -> in-place screen lock
-const HARD_EXPIRY_MS = 6 * 60 * 60 * 1000; // 6 hours idle -> full sign-out with returnTo
-const STORAGE_LAST_ACTIVE_KEY = "cradlehub:last_active_ts";
 const STORAGE_LOCKED_KEY = "cradlehub:workspace_soft_locked";
 
 export function WorkspaceInactivityGuard({
@@ -34,10 +32,15 @@ export function WorkspaceInactivityGuard({
   const [isSoftLocked, setIsSoftLocked] = useState(false);
   const [password, setPassword] = useState("");
   const [emailInput, setEmailInput] = useState(userEmail ?? "");
+  const [prevUserEmail, setPrevUserEmail] = useState(userEmail ?? "");
   const [switchOperatorMode, setSwitchOperatorMode] = useState(false);
   const [unlocking, setUnlocking] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const lastActivityRef = useRef<number>(Date.now());
+
+  if (userEmail && userEmail !== prevUserEmail) {
+    setPrevUserEmail(userEmail);
+    if (!emailInput) setEmailInput(userEmail);
+  }
 
   const supabase = useMemo(
     () =>
@@ -48,40 +51,22 @@ export function WorkspaceInactivityGuard({
     []
   );
 
-  useEffect(() => {
-    if (userEmail && !emailInput) {
-      setEmailInput(userEmail);
-    }
-  }, [userEmail, emailInput]);
+  const effectiveSoftLocked = isSoftLocked && !isLiveBoardExempt;
 
   // Restore lock state if page was refreshed while locked
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    if (isLiveBoardExempt) {
-      setIsSoftLocked(false);
-      return;
-    }
+    if (typeof window === "undefined" || isLiveBoardExempt) return;
     const persistedLock = window.sessionStorage.getItem(STORAGE_LOCKED_KEY);
     if (persistedLock === "1") {
-      setIsSoftLocked(true);
+      queueMicrotask(() => setIsSoftLocked(true));
     }
   }, [isLiveBoardExempt]);
-
-  const recordActivity = useCallback(() => {
-    const now = Date.now();
-    lastActivityRef.current = now;
-    try {
-      window.localStorage.setItem(STORAGE_LAST_ACTIVE_KEY, String(now));
-    } catch {
-      // ignore storage quota errors
-    }
-  }, []);
 
   const triggerHardSignOut = useCallback(async () => {
     const currentFullUrl =
       pathname + (searchParams?.toString() ? `?${searchParams.toString()}` : "");
     try {
-      window.sessionStorage.removeItem(STORAGE_LOCKED_KEY);
+      clearSharedStationClientState();
       await supabase.auth.signOut();
     } catch {
       // ignore
@@ -92,16 +77,7 @@ export function WorkspaceInactivityGuard({
   useEffect(() => {
     if (typeof window === "undefined") return;
 
-    const events = ["mousedown", "keydown", "touchstart", "scroll", "click"];
-    const onUserEvent = () => {
-      if (!isSoftLocked) {
-        recordActivity();
-      }
-    };
-
-    events.forEach((ev) => window.addEventListener(ev, onUserEvent, { passive: true }));
-
-    // Also allow manual lock shortcut (Alt + L) for receptionists stepping away
+    // Allow manual lock shortcut (Alt + L) for receptionists stepping away
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.altKey && e.key.toLowerCase() === "l" && !isLiveBoardExempt) {
         e.preventDefault();
@@ -111,27 +87,10 @@ export function WorkspaceInactivityGuard({
     };
     window.addEventListener("keydown", onKeyDown);
 
-    const interval = window.setInterval(() => {
-      if (isLiveBoardExempt) return;
-
-      const storedTs = Number(window.localStorage.getItem(STORAGE_LAST_ACTIVE_KEY) || 0);
-      const lastActive = Math.max(lastActivityRef.current, storedTs);
-      const idleMs = Date.now() - lastActive;
-
-      if (idleMs >= HARD_EXPIRY_MS) {
-        void triggerHardSignOut();
-      } else if (idleMs >= SOFT_LOCK_MS && !isSoftLocked) {
-        window.sessionStorage.setItem(STORAGE_LOCKED_KEY, "1");
-        setIsSoftLocked(true);
-      }
-    }, 15_000);
-
     return () => {
-      events.forEach((ev) => window.removeEventListener(ev, onUserEvent));
       window.removeEventListener("keydown", onKeyDown);
-      window.clearInterval(interval);
     };
-  }, [isLiveBoardExempt, isSoftLocked, recordActivity, triggerHardSignOut]);
+  }, [isLiveBoardExempt]);
 
   const handleUnlock = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -164,28 +123,28 @@ export function WorkspaceInactivityGuard({
         return;
       }
 
-      window.sessionStorage.removeItem(STORAGE_LOCKED_KEY);
-      setPassword("");
-      recordActivity();
-      setIsSoftLocked(false);
-
       if (switchOperatorMode) {
-        router.refresh();
+        clearSharedStationClientState();
+        window.location.assign(pathname);
+      } else {
+        window.sessionStorage.removeItem(STORAGE_LOCKED_KEY);
+        setPassword("");
+        setIsSoftLocked(false);
       }
-    } catch (err: any) {
-      setError(err?.message ?? "Could not verify credentials.");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Could not verify credentials.");
     } finally {
       setUnlocking(false);
     }
   };
 
-  if (!isSoftLocked || isLiveBoardExempt) return null;
+  if (!effectiveSoftLocked) return null;
 
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Workspace Locked due to Inactivity"
+      aria-label="Workspace Locked"
       className="fixed inset-0 z-[9999] flex items-center justify-center bg-[#12261E]/80 p-4 backdrop-blur-md"
     >
       <div className="w-full max-w-md overflow-hidden rounded-2xl border border-[#D8E4DC] bg-white shadow-2xl">
@@ -193,7 +152,7 @@ export function WorkspaceInactivityGuard({
           <div className="flex items-center justify-between">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-amber-900">
               <Lock className="size-3.5" />
-              Session Locked (Inactivity)
+              Session Locked
             </span>
             <span className="text-[11px] font-semibold text-[#786D61] capitalize">
               {role.replace(/_/g, " ")} Workspace

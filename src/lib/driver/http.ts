@@ -18,10 +18,20 @@ export function driverError(e: unknown) {
       );
 }
 export function validDriverMutation(request: Request) {
-  return (
-    request.headers.get("origin") === new URL(request.url).origin &&
-    request.headers.get("content-type")?.startsWith("application/json")
-  );
+  if (!request.headers.get("content-type")?.startsWith("application/json")) {
+    return false;
+  }
+  const origin = request.headers.get("origin");
+  if (origin) {
+    return origin === new URL(request.url).origin;
+  }
+  // Allow native mobile requests authenticated via Bearer token without a browser Origin.
+  const secFetchSite = request.headers.get("sec-fetch-site");
+  if (secFetchSite === "cross-site") {
+    return false;
+  }
+  const authHeader = request.headers.get("authorization") ?? "";
+  return /^Bearer\s+\S+/i.test(authHeader);
 }
 export async function readDriverBody(request: Request) {
   const body = await request.text();

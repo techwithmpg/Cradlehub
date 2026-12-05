@@ -270,7 +270,14 @@ begin
     left join driver_unified_private.journeys j on j.booking_id = b.id
     where b.delivery_type = 'home_service'
       and b.branch_id = s.branch_id
-      and b.status in ('confirmed', 'in_progress', 'completed')
+      and (
+        b.status in ('confirmed', 'in_progress', 'completed')
+        or (
+          j.booking_id is not null
+          and j.stage = 'review'
+          and (p_booking_id is not null or j.updated_at >= now() - interval '2 hours')
+        )
+      )
       and b.booking_progress_status <> 'no_show'
       and (p_booking_id is null or b.id = p_booking_id)
       and (
@@ -327,6 +334,8 @@ declare
   v_owner uuid;
   v_prev_stage text;
   v_booking_changed boolean := false;
+  v_last_obs timestamptz;
+  v_rate_limited boolean := false;
 begin
   s := driver_unified_private.actor();
   perform pg_advisory_xact_lock(hashtext('driver_unified_transport'), hashtext(s.id::text));
@@ -394,6 +403,21 @@ begin
     end if;
     if v_obs > now() + interval '5 seconds' or v_obs < now() - interval '30 seconds' then
       raise exception 'observation_stale';
+    end if;
+    if v_action = 'location' then
+      select max(l.recorded_at)
+      into v_last_obs
+      from public.staff_location_snapshots l
+      where l.booking_id = b.id
+        and l.staff_id = s.id;
+      if v_last_obs is not null then
+        if v_obs <= v_last_obs then
+          raise exception 'observation_stale';
+        end if;
+        if now() - v_last_obs < interval '20 seconds' then
+          v_rate_limited := true;
+        end if;
+      end if;
     end if;
   end if;
 
@@ -528,7 +552,7 @@ begin
     select * into b from public.bookings where id = b.id;
   end if;
 
-  if v_action in ('location', 'gps_arrival') then
+  if (v_action = 'location' and not v_rate_limited) or v_action = 'gps_arrival' then
     insert into public.staff_location_snapshots(branch_id, staff_id, booking_id, lat, lng, accuracy_meters, recorded_at, source, metadata)
     values (
       b.branch_id,
@@ -606,6 +630,9 @@ begin
   v_target_driver := coalesce(new.driver_id, j.driver_id);
 
   if new.status in ('cancelled', 'no_show') or new.booking_progress_status = 'no_show' then
+    if j.stage = 'review' and j.reason = 'booking_cancelled_or_no_show' then
+      return new;
+    end if;
     v_stage := 'review';
     v_reason := 'booking_cancelled_or_no_show';
     v_push_kind := 'booking_changed';
@@ -954,7 +981,8 @@ begin
   left join public.staff d on d.id = j.driver_id
   left join public.staff cd on cd.id = j.collection_driver_id
   where j.branch_id = p_branch_id
-    and b.status not in ('cancelled', 'no_show');
+    and b.status not in ('cancelled', 'no_show')
+    and (j.stage <> 'complete' or j.updated_at >= now() - interval '24 hours');
   return v_rows;
 end;
 $$;
@@ -1347,6 +1375,30 @@ begin
   );
 end;
 $$;
+
+-- Ensure driver_native_claim honors O4 'booking_changed' notifications on unassign/reassign
+create or replace function public.driver_native_claim(p_limit integer default 20) returns jsonb
+language plpgsql security definer set search_path='' as $$
+declare result jsonb;
+begin
+ if p_limit is null or p_limit not between 1 and 50 then raise exception 'invalid_batch';end if;
+ if not exists(select 1 from driver_unified_private.control where id and enabled) then return '[]';end if;
+ with expired as (select id from driver_unified_private.push where state in ('queued','failed','attempted') and (created_at<=now()-interval '5 minutes' or attempts>=5) order by next_attempt_at,id for update skip locked limit 100) update driver_unified_private.push p set state='suppressed' from expired where p.id=expired.id;
+ with due as (select p.id from driver_unified_private.push p where p.state in ('queued','failed','attempted')
+  and p.next_attempt_at<=now() and p.created_at>now()-interval '5 minutes' and p.attempts<5
+  and (p.lease_until is null or p.lease_until<=now()) order by p.next_attempt_at,p.id for update skip locked limit p_limit),
+ claimed as (update driver_unified_private.push p set state='attempted',lease=gen_random_uuid(),lease_until=now()+interval '2 minutes',attempts=attempts+1 from due where p.id=due.id returning p.*)
+ select coalesce(jsonb_agg(jsonb_build_object('id',p.id,'bookingId',p.booking_id,'staffId',p.staff_id,'lease',p.lease,'kind',p.kind,'alreadyAccepted',cardinality(p.accepted_installations)>0,
+  'devices',coalesce((select jsonb_agg(jsonb_build_object('id',d.installation_id,'token',d.token,'tokenHash',encode(sha256(convert_to(d.token,'UTF8')),'hex')))
+   from driver_unified_private.devices d join auth.sessions a on a.id=d.session_id and a.user_id=d.auth_user_id and (a.not_after is null or a.not_after>now())
+   join public.staff s on s.id=d.staff_id and s.auth_user_id=d.auth_user_id and s.is_active and s.archived_at is null and s.merged_into_staff_id is null
+   join public.bookings b on b.id=p.booking_id and (b.driver_id=s.id or p.kind in ('assignment_changed','booking_changed','booking_cancelled','booking_reassigned'))
+   where coalesce((s.system_role='driver' or s.staff_type='driver'),false) and s.system_role not in ('owner','manager','assistant_manager','store_manager','digital_marketer') and s.staff_type<>'managerial'
+   and d.staff_id=p.staff_id and d.disabled_at is null and d.updated_at>now()-interval '7 days' and not(d.installation_id=any(p.accepted_installations))),'[]'::jsonb))), '[]'::jsonb) into result from claimed p;
+ return result;
+end;$$;
+revoke all on function public.driver_native_claim(integer) from public, anon, authenticated;
+grant execute on function public.driver_native_claim(integer) to service_role;
 
 revoke all on function driver_unified_private.crm_actor(uuid),
   driver_unified_private.project(public.bookings, driver_unified_private.journeys),

@@ -1,5 +1,5 @@
 import 'server-only';
-import { DiscountReceiptSchema, type DiscountSelection } from './discount-contract';
+import { DiscountReceiptSchema } from './discount-contract';
 
 import {
   PostOrderPaymentPayloadSchema,
@@ -7,97 +7,53 @@ import {
   type PostOrderPaymentResult,
 } from './financial-contract';
 
+export interface CombinedBoutiquePayableItem {
+  id: string;
+  description: string;
+  amount: number;
+  chargeType: string;
+}
+
 export type RecordOrderPaymentResult =
-  | { ok: true; data: PostOrderPaymentResult }
+  | {
+      ok: true;
+      data: PostOrderPaymentResult & {
+        payableItems?: CombinedBoutiquePayableItem[];
+      };
+    }
   | { ok: false; error: string; code?: string };
+
+export interface PostOrderPaymentWithBoutiquePayload extends PostOrderPaymentPayload {
+  retailItems?: Array<{ sku: string; quantity: number }>;
+  attachedBoutiqueOrderId?: string | null;
+}
 
 interface SupabaseRpcClient {
   rpc: (
-    fn: 'post_order_payment_atomic' | 'post_order_payment_with_discounts_atomic',
-    args: {
-      p_order_id: string;
-      p_idempotency_key: string;
-      p_payments: Array<{
-        amount: number;
-        payment_method: string;
-        financial_account_id: string;
-        external_reference: string | null;
-      }>;
-      p_allocations: Array<{
-        payable_item_id: string;
-        amount: number;
-      }> | null;
-      p_business_date: string | null;
-      p_external_reference: string | null;
-      p_notes: string | null;
-      p_selections?: DiscountSelection[];
-      p_quote_version?: string;
-    }
+    fn:
+      | 'post_order_payment_atomic'
+      | 'post_order_payment_with_discounts_atomic'
+      | 'post_order_payment_with_boutique_atomic',
+    args: Record<string, unknown>
   ) => Promise<{ data: unknown; error: { message: string; code?: string } | null }>;
 }
 
-/**
- * Server-authoritative adapter for posting customer order payments atomically.
- * Validates payload schema, marshals payment tenders and allocation parts,
- * and calls public.post_order_payment_atomic RPC.
- */
-export async function recordOrderPayment(
-  client: unknown,
-  payload: PostOrderPaymentPayload
-): Promise<RecordOrderPaymentResult> {
-  const parsed = PostOrderPaymentPayloadSchema.safeParse(payload);
-  if (!parsed.success) {
-    const errorMsg = parsed.error.issues.map((i) => i.message).join('; ');
-    return { ok: false, error: `VALIDATION_FAILED: ${errorMsg}` };
-  }
-
-  const data = parsed.data;
-  if (data.discount && process.env.CRADLEHUB_DISCOUNTS_ENABLED !== 'true') {
-    return {ok: false, error: 'DISCOUNT_RELEASE_PENDING: Discount checkout is awaiting backend release.'};
-  }
-
-  const paymentsJson = data.payments.map((p) => ({
-    amount: p.amount,
-    payment_method: p.paymentMethod,
-    financial_account_id: p.financialAccountId,
-    external_reference: p.externalReference ?? null,
-  }));
-
-  const allocationsJson =
-    data.allocations && data.allocations.length > 0
-      ? data.allocations.map((a) => ({
-          payable_item_id: a.payableItemId,
-          amount: a.amount,
-        }))
-      : null;
-
-  const { data: rpcData, error } = await (client as SupabaseRpcClient).rpc(
-    data.discount ? 'post_order_payment_with_discounts_atomic' : 'post_order_payment_atomic',
-    {
-      p_order_id: data.orderId,
-      p_idempotency_key: data.idempotencyKey,
-      p_payments: paymentsJson,
-      p_allocations: allocationsJson,
-      p_business_date: data.businessDate ?? null,
-      p_external_reference: data.externalReference ?? null,
-      p_notes: data.notes ?? null,
-      ...(data.discount ? {p_selections: data.discount.selections, p_quote_version: data.discount.quoteVersion} : {}),
-    }
-  );
-
-  if (error) {
-    return { ok: false, error: error.message, code: error.code };
-  }
-
-  if (!rpcData || typeof rpcData !== 'object') {
-    return { ok: false, error: 'PAYMENT_RPC_NO_DATA: RPC returned empty or invalid response' };
-  }
-
-  const raw = rpcData as Record<string, unknown>;
+function normalizePostOrderPaymentRpcResult(
+  raw: Record<string, unknown>
+): PostOrderPaymentResult & { payableItems?: CombinedBoutiquePayableItem[] } {
   const receipt = DiscountReceiptSchema.safeParse(raw.discount_receipt);
+  const rawPayableItems = Array.isArray(raw.payable_items)
+    ? (raw.payable_items as Array<Record<string, unknown>>).map((it) => ({
+        id: String(it.id),
+        description: String(it.description),
+        amount: Number(it.amount),
+        chargeType: String(it.charge_type ?? 'service'),
+      }))
+    : undefined;
 
-  const result: PostOrderPaymentResult = {
-    ...(receipt.success ? {discountReceipt: receipt.data} : {}),
+  return {
+    ...(receipt.success ? { discountReceipt: receipt.data } : {}),
+    ...(rawPayableItems ? { payableItems: rawPayableItems } : {}),
     success: Boolean(raw.success),
     isIdempotentReplay: Boolean(raw.is_idempotent_replay),
     transactionId:
@@ -130,6 +86,121 @@ export async function recordOrderPayment(
         }))
       : [],
   };
+}
 
-  return { ok: true, data: result };
+/**
+ * Server-authoritative adapter for posting customer order payments atomically.
+ * Validates payload schema, marshals payment tenders and allocation parts,
+ * and calls public.post_order_payment_atomic RPC.
+ */
+export async function recordOrderPayment(
+  client: unknown,
+  payload: PostOrderPaymentPayload
+): Promise<RecordOrderPaymentResult> {
+  const parsed = PostOrderPaymentPayloadSchema.safeParse(payload);
+  if (!parsed.success) {
+    const errorMsg = parsed.error.issues.map((i) => i.message).join('; ');
+    return { ok: false, error: `VALIDATION_FAILED: ${errorMsg}` };
+  }
+
+  const data = parsed.data;
+  if (data.discount && process.env.CRADLEHUB_DISCOUNTS_ENABLED !== 'true') {
+    return { ok: false, error: 'DISCOUNT_RELEASE_PENDING: Discount checkout is awaiting backend release.' };
+  }
+
+  const paymentsJson = data.payments.map((p) => ({
+    amount: p.amount,
+    payment_method: p.paymentMethod,
+    financial_account_id: p.financialAccountId,
+    external_reference: p.externalReference ?? null,
+  }));
+
+  const allocationsJson =
+    data.allocations && data.allocations.length > 0
+      ? data.allocations.map((a) => ({
+          payable_item_id: a.payableItemId,
+          amount: a.amount,
+        }))
+      : null;
+
+  const { data: rpcData, error } = await (client as SupabaseRpcClient).rpc(
+    data.discount ? 'post_order_payment_with_discounts_atomic' : 'post_order_payment_atomic',
+    {
+      p_order_id: data.orderId,
+      p_idempotency_key: data.idempotencyKey,
+      p_payments: paymentsJson,
+      p_allocations: allocationsJson,
+      p_business_date: data.businessDate ?? null,
+      p_external_reference: data.externalReference ?? null,
+      p_notes: data.notes ?? null,
+      ...(data.discount ? { p_selections: data.discount.selections, p_quote_version: data.discount.quoteVersion } : {}),
+    }
+  );
+
+  if (error) {
+    return { ok: false, error: error.message, code: error.code };
+  }
+
+  if (!rpcData || typeof rpcData !== 'object') {
+    return { ok: false, error: 'PAYMENT_RPC_NO_DATA: RPC returned empty or invalid response' };
+  }
+
+  return { ok: true, data: normalizePostOrderPaymentRpcResult(rpcData as Record<string, unknown>) };
+}
+
+/**
+ * Server-authoritative adapter for combined Spa Service + Boutique Retail checkout
+ * inside a single atomic database transaction.
+ */
+export async function recordOrderPaymentWithBoutique(
+  client: unknown,
+  payload: PostOrderPaymentWithBoutiquePayload
+): Promise<RecordOrderPaymentResult> {
+  const parsed = PostOrderPaymentPayloadSchema.safeParse(payload);
+  if (!parsed.success) {
+    const errorMsg = parsed.error.issues.map((i) => i.message).join('; ');
+    return { ok: false, error: `VALIDATION_FAILED: ${errorMsg}` };
+  }
+
+  const data = parsed.data;
+  if (data.discount && process.env.CRADLEHUB_DISCOUNTS_ENABLED !== 'true') {
+    return { ok: false, error: 'DISCOUNT_RELEASE_PENDING: Discount checkout is awaiting backend release.' };
+  }
+
+  const paymentsJson = data.payments.map((p) => ({
+    amount: p.amount,
+    payment_method: p.paymentMethod,
+    financial_account_id: p.financialAccountId,
+    external_reference: p.externalReference ?? null,
+  }));
+
+  const retailItems = (payload.retailItems ?? [])
+    .filter((i) => i.sku.trim().length > 0 && Number.isInteger(i.quantity) && i.quantity > 0)
+    .map((i) => ({ sku: i.sku.trim(), quantity: i.quantity }));
+
+  const { data: rpcData, error } = await (client as SupabaseRpcClient).rpc(
+    'post_order_payment_with_boutique_atomic',
+    {
+      p_order_id: data.orderId,
+      p_idempotency_key: data.idempotencyKey,
+      p_payments: paymentsJson,
+      p_retail_items: retailItems,
+      p_attached_boutique_order_id: payload.attachedBoutiqueOrderId ?? null,
+      p_discount_selections: data.discount ? data.discount.selections : null,
+      p_discount_quote_version: data.discount ? data.discount.quoteVersion : null,
+      p_business_date: data.businessDate ?? null,
+      p_external_reference: data.externalReference ?? null,
+      p_notes: data.notes ?? null,
+    }
+  );
+
+  if (error) {
+    return { ok: false, error: error.message, code: error.code };
+  }
+
+  if (!rpcData || typeof rpcData !== 'object') {
+    return { ok: false, error: 'PAYMENT_RPC_NO_DATA: RPC returned empty or invalid response' };
+  }
+
+  return { ok: true, data: normalizePostOrderPaymentRpcResult(rpcData as Record<string, unknown>) };
 }

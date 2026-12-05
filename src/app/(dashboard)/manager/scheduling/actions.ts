@@ -4,6 +4,8 @@ import { createClient } from "@/lib/supabase/server";
 import { isDevAuthBypassEnabled } from "@/lib/dev-bypass";
 import { resolveSuperAdminContext, resolveDevBypassBranchId } from "@/lib/auth/super-admin";
 import { revalidatePath } from "next/cache";
+import { invalidateCrmWorkspace, invalidateManagerWorkspace } from "@/lib/cache/cache-tags";
+import { scheduleBranchOptimizationReevaluation } from "@/lib/optimization/auto-reevaluate";
 import { logBusinessEvent } from "@/lib/logger";
 import {
   SchedulingRulesUpsertSchema,
@@ -102,8 +104,13 @@ export async function upsertSchedulingRulesAction(rawInput: unknown) {
 
   if (error) return { success: false, error: error.message };
 
+  invalidateCrmWorkspace(branchId);
+  invalidateManagerWorkspace(branchId);
   revalidatePath("/manager/settings");
   revalidatePath("/manager");
+  revalidatePath("/crm/schedule");
+  revalidatePath("/crm/live-operations");
+  scheduleBranchOptimizationReevaluation({ branchId, reason: "scheduling_rules_updated" });
   logBusinessEvent("scheduling.rules_updated", { branchId, actorId: ctx.me.id, workspace: ctx.me.system_role });
   return { success: true };
 }
@@ -225,7 +232,12 @@ export async function approveSuggestionAction(rawInput: unknown) {
 
   revalidatePath("/manager");
   revalidatePath("/manager/scheduling");
+  revalidatePath("/crm/schedule");
+  revalidatePath("/crm/live-operations");
   revalidatePath("/staff-portal/schedule");
+  invalidateCrmWorkspace(ctx.me.branch_id);
+  invalidateManagerWorkspace(ctx.me.branch_id);
+  scheduleBranchOptimizationReevaluation({ branchId: ctx.me.branch_id, reason: "schedule_suggestion_approved" });
   logBusinessEvent("scheduling.suggestion_approved", {
     suggestionId: parsed.data.suggestion_id,
     branchId: ctx.me.branch_id,

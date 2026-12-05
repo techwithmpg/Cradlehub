@@ -11,10 +11,7 @@ import {
 } from "@/components/shared/overlays";
 import { WorkspaceNotice } from "@/components/features/crm/shared/crm-workspace-primitives";
 import { Button } from "@/components/ui/button";
-import {
-  assignBookingTherapistAction,
-  rescheduleBookingAction,
-} from "@/app/(dashboard)/crm/bookings/actions";
+import { rescheduleBookingAction } from "@/app/(dashboard)/crm/bookings/actions";
 import { getTherapistRecommendationsAction } from "@/lib/actions/assignment-recommendations";
 import { AssignmentRecommendationPanel } from "@/components/features/assignments/assignment-recommendation-panel";
 import {
@@ -146,6 +143,9 @@ function RescheduleBookingModalContent({
   const [startTime, setStartTime] = useState(() => timeInputValue(booking?.start_time ?? ""));
   const [selectedStaffId, setSelectedStaffId] = useState(() => currentStaffId);
   const [selectedStaffName, setSelectedStaffName] = useState(() => currentStaffName);
+  const [selectedOverrideReason, setSelectedOverrideReason] = useState<string | undefined>(
+    undefined
+  );
   const [homeServiceAddress, setHomeServiceAddress] = useState(() =>
     readHomeServiceAddress(booking)
   );
@@ -195,12 +195,12 @@ function RescheduleBookingModalContent({
     (Boolean(homeServicePlace) ||
       homeServiceAddress.trim() !== readHomeServiceAddress(currentBooking).trim() ||
       homeServiceAccessNote.trim() !== readHomeServiceAccessNote(currentBooking).trim());
-  const dateChanged = date !== currentBooking.booking_date;
   const requiresReason = timeChanged || staffChanged || addressChanged;
 
   function chooseTherapist(candidate: ScoredStaff, overrideReason?: string) {
     setSelectedStaffId(candidate.staffId);
     setSelectedStaffName(candidate.displayName);
+    setSelectedOverrideReason(overrideReason);
     if (!note.trim()) {
       setNote(
         overrideReason
@@ -236,51 +236,40 @@ function RescheduleBookingModalContent({
       return;
     }
 
+    if (staffChanged && !selectedStaffId) {
+      setFeedback("Choose a replacement therapist before saving.");
+      return;
+    }
+
     setFeedback(null);
 
     startTransition(async () => {
-      const shouldUpdateScheduleOrAddress = dateChanged || timeChanged || addressChanged;
+      const result = await rescheduleBookingAction({
+        bookingId: currentBooking.id,
+        date,
+        startTime,
+        note: note.trim() || undefined,
+        ...(staffChanged && selectedStaffId
+          ? {
+              therapistId: selectedStaffId,
+              overrideReason: selectedOverrideReason ?? "other",
+            }
+          : {}),
+        homeServiceAddress:
+          isHomeService && homeServicePlace ? homeServiceAddress.trim() : undefined,
+        homeServiceAccessNote:
+          isHomeService && addressChanged ? homeServiceAccessNote.trim() : undefined,
+        homeServicePlaceId: homeServicePlace?.placeId,
+        homeServiceFormattedAddress: homeServicePlace?.formattedAddress,
+        homeServiceLat: homeServicePlace?.lat,
+        homeServiceLng: homeServicePlace?.lng,
+        homeServiceMapUrl: homeServicePlace?.mapUrl,
+        homeServiceAddressComponents: homeServicePlace?.addressComponents,
+      });
 
-      if (shouldUpdateScheduleOrAddress) {
-        const result = await rescheduleBookingAction({
-          bookingId: currentBooking.id,
-          date,
-          startTime,
-          note: note.trim() || undefined,
-          homeServiceAddress:
-            isHomeService && homeServicePlace ? homeServiceAddress.trim() : undefined,
-          homeServiceAccessNote:
-            isHomeService && addressChanged ? homeServiceAccessNote.trim() : undefined,
-          homeServicePlaceId: homeServicePlace?.placeId,
-          homeServiceFormattedAddress: homeServicePlace?.formattedAddress,
-          homeServiceLat: homeServicePlace?.lat,
-          homeServiceLng: homeServicePlace?.lng,
-          homeServiceMapUrl: homeServicePlace?.mapUrl,
-          homeServiceAddressComponents: homeServicePlace?.addressComponents,
-        });
-
-        if (!result.success) {
-          setFeedback(safeRescheduleError(result.error));
-          return;
-        }
-      }
-
-      if (staffChanged) {
-        if (!selectedStaffId) {
-          setFeedback("Choose a replacement therapist before saving.");
-          return;
-        }
-
-        const result = await assignBookingTherapistAction({
-          bookingId: currentBooking.id,
-          staffId: selectedStaffId,
-          overrideReason: "other",
-        });
-
-        if (!result.success) {
-          setFeedback(safeRescheduleError(result.error));
-          return;
-        }
+      if (!result.success) {
+        setFeedback(safeRescheduleError(result.error));
+        return;
       }
 
       toast.success("Booking updated successfully.");
@@ -292,7 +281,10 @@ function RescheduleBookingModalContent({
   return (
     <AdminDialog
       open={open}
-      onOpenChange={onOpenChange}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen && isPending) return;
+        onOpenChange(nextOpen);
+      }}
       size="lg"
       placement="center"
       ariaLabel="Reschedule booking"
@@ -376,11 +368,12 @@ function RescheduleBookingModalContent({
             <AssignmentRecommendationPanel
               bookingId={currentBooking.id}
               fetchRecommendations={getTherapistRecommendationsAction}
-              onAssignTherapist={(staffId, overrideReason) => {
+              onAssignTherapist={(staffId, overrideReason, candidate) => {
                 chooseTherapist(
-                  {
+                  candidate ?? {
                     staffId,
-                    displayName: staffId,
+                    displayName:
+                      staffId === currentStaffId ? currentStaffName : "Selected therapist",
                     roleLabel: "Selected therapist",
                     tier: null,
                     recommendationType: "therapist",

@@ -15,6 +15,7 @@ export function FrontDeskDutyBanner({
   branchName: string;
 }) {
   const [later, setLater] = useState(false);
+
   if (!duty) return null;
 
   const showConfirmed = handoverConfirmed && duty.activeOperator;

@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, CheckCircle2, Clock3 } from "lucide-react";
+import { toast } from "sonner";
 import {
   StaffButton,
   StaffCard,
@@ -61,8 +62,14 @@ export function UtilityRoomDetail({
     setFeedback(null);
     startTransition(async () => {
       const result = await startRoomCleaningAction(item.taskId);
-      if (result.ok) updateAfterMutation("in_progress");
-      else setError(result.error ?? "Could not start cleaning. Refresh the task and try again.");
+      if (result.ok) {
+        updateAfterMutation("in_progress");
+        toast.success("Cleaning started", { description: item.roomName });
+      } else {
+        const msg = result.error ?? "Could not start cleaning. Refresh the task and try again.";
+        setError(msg);
+        toast.error(msg);
+      }
     });
   }
 
@@ -71,10 +78,15 @@ export function UtilityRoomDetail({
     setFeedback(null);
     startTransition(async () => {
       const result = await markRoomReadyAction(item.taskId);
-      if (result.ok) updateAfterMutation("completed");
-      else {
+      if (result.ok) {
+        updateAfterMutation("completed");
+        toast.success("Room marked ready", { description: item.roomName });
+      } else {
         setConfirmReady(false);
-        setError(result.error ?? "Could not mark this room ready. Refresh the task and try again.");
+        const msg =
+          result.error ?? "Could not mark this room ready. Refresh the task and try again.";
+        setError(msg);
+        toast.error(msg);
       }
     });
   }

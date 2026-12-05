@@ -192,6 +192,7 @@ vi.mock("@/lib/bookings/service-transition-notifications", () => ({
   publishServiceTransition: vi.fn(async () => undefined),
 }));
 vi.mock("@/lib/staff-pwa/utility-turnover", () => ({
+  isResourceInActiveTurnover: vi.fn(async () => false),
   triggerUtilityRoomTurnoverOnServiceCompletion: vi.fn(async () => ({ ok: true, skipped: false })),
 }));
 vi.mock("@/lib/bookings/revalidate-booking-surfaces", () => ({
@@ -646,5 +647,46 @@ describe("Stage WEB-1 Borrowed Stage C Therapist & Notification Stabilization", 
     );
     expect(enablePage).toContain("AbortController");
     expect(enablePage).toContain("Retry check");
+  });
+
+  it("blocks therapist session_started when assigned room is in active Utility turnover or check fails closed", async () => {
+    const turnoverModule = await import("@/lib/staff-pwa/utility-turnover");
+    const isTurnoverMock = vi.mocked(turnoverModule.isResourceInActiveTurnover);
+
+    state.booking = {
+      id: "booking-room-turnover",
+      staff_id: "therapist-home",
+      branch_id: "branch-home",
+      resource_id: "room-1",
+      booking_date: "2026-11-27",
+      type: "appointment",
+      delivery_type: "in_spa",
+      status: "confirmed",
+      booking_progress_status: "checked_in",
+      driver_id: null,
+    };
+
+    isTurnoverMock.mockResolvedValueOnce(true);
+    const blockedTurnover = await updateBookingProgressAction({
+      bookingId: "booking-room-turnover",
+      nextStatus: "session_started",
+    });
+    expect(blockedTurnover).toMatchObject({ ok: false, code: "ROOM_IN_TURNOVER" });
+    expect(state.rpcCalls).toHaveLength(0);
+
+    isTurnoverMock.mockRejectedValueOnce(new Error("DB unavailable"));
+    const blockedFailClosed = await updateBookingProgressAction({
+      bookingId: "booking-room-turnover",
+      nextStatus: "session_started",
+    });
+    expect(blockedFailClosed).toMatchObject({ ok: false, code: "TURNOVER_CHECK_UNAVAILABLE" });
+    expect(state.rpcCalls).toHaveLength(0);
+
+    isTurnoverMock.mockResolvedValueOnce(false);
+    const allowedClean = await updateBookingProgressAction({
+      bookingId: "booking-room-turnover",
+      nextStatus: "session_started",
+    });
+    expect(allowedClean).toMatchObject({ ok: true, status: "session_started" });
   });
 });

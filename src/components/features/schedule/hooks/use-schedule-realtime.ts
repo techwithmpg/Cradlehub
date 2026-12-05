@@ -116,6 +116,15 @@ export function useScheduleRealtime({
         {
           event: "*",
           schema: "public",
+          table: "staff_schedules",
+        },
+        handleStructureChange("staff_schedules")
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
           table: "schedule_overrides",
         },
         handleStructureChange("schedule_overrides")
@@ -139,7 +148,11 @@ export function useScheduleRealtime({
         },
         handleAttendance
       )
-      .subscribe();
+      .subscribe((status) => {
+        if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+          invalidate();
+        }
+      });
 
     return () => {
       if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);

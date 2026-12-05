@@ -111,6 +111,7 @@ function PrimaryAction({
     return (
       <PaymentActionMenu
         bookingId={booking.id}
+        orderId={booking.order_id}
         paymentStatus={booking.payment_status ?? "unpaid"}
         paymentMethod={booking.payment_method ?? "pay_on_site"}
         amountPaid={booking.amount_paid ?? 0}
@@ -574,6 +575,7 @@ export function WorkQueuePanel({
                       {paymentAction && !isPrimaryKind(action.primaryKind, "payment") && (
                         <PaymentActionMenu
                           bookingId={booking.id}
+                          orderId={booking.order_id}
                           paymentStatus={booking.payment_status ?? "unpaid"}
                           paymentMethod={booking.payment_method ?? "pay_on_site"}
                           amountPaid={booking.amount_paid ?? 0}

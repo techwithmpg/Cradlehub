@@ -12,7 +12,6 @@ import {
 } from "react";
 import { CalendarPlus, Loader2 } from "lucide-react";
 import { toast } from "sonner";
-import { notifyBookingsChanged } from "@/lib/bookings/bookings-client-events";
 import {
   AdminDialog,
   AdminOverlayBody,
@@ -237,26 +236,45 @@ export function AdministrativeBookingModalProvider({
         showCloseButton={false}
         className="top-0 left-0 h-[100dvh] max-h-[100dvh] w-full max-w-full translate-x-0 translate-y-0 rounded-none border-0 bg-[var(--cs-surface)] sm:top-1/2 sm:left-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl sm:border sm:h-[min(86dvh,820px)] sm:max-h-[min(86dvh,820px)] sm:w-[min(1180px,calc(100vw-40px))] sm:max-w-[min(1180px,calc(100vw-40px))]"
       >
-        <AdminOverlayBody padded={false} className="overflow-hidden bg-[var(--cs-bg)]">
+        <AdminOverlayBody padded={false} className="overflow-y-auto bg-[var(--cs-bg)]">
           {!bookingContext || loadingCustomer ? (
-            <div className="flex min-h-[360px] items-center justify-center gap-2 text-sm font-semibold text-[var(--cs-text-muted)]">
+            <div className="flex min-h-[360px] flex-col items-center justify-center gap-3 p-6 text-sm font-semibold text-[var(--cs-text-muted)]">
               {optionsError ? (
                 <div className="grid justify-items-center gap-3">
                   <p role="alert">{optionsError}</p>
-                  <Button
-                    type="button"
-                    onClick={() => {
-                      setOptionsError(null);
-                      setOptionsRetryKey((key) => key + 1);
-                    }}
-                  >
-                    Retry
-                  </Button>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={closeBookingModal}
+                    >
+                      Close
+                    </Button>
+                    <Button
+                      type="button"
+                      onClick={() => {
+                        setOptionsError(null);
+                        setOptionsRetryKey((key) => key + 1);
+                      }}
+                    >
+                      Retry
+                    </Button>
+                  </div>
                 </div>
               ) : (
                 <>
-                  <Loader2 className="size-4 animate-spin" />
-                  {!bookingContext ? "Loading booking options…" : "Loading customer…"}
+                  <div className="flex items-center gap-2">
+                    <Loader2 className="size-4 animate-spin" />
+                    {!bookingContext ? "Loading booking options…" : "Loading customer…"}
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={closeBookingModal}
+                  >
+                    Close
+                  </Button>
                 </>
               )}
             </div>
@@ -288,13 +306,14 @@ export function AdministrativeBookingModalProvider({
               onCancel={requestClose}
               onSuccess={(result) => {
                 closeBookingModal();
-                notifyBookingsChanged();
                 toast.success(
                   request?.rescheduleBookingId ? "Booking rescheduled successfully." : "Booking created",
                   {
-                    description: result.isHomeService
-                      ? "Home service surfaces will refresh shortly."
-                      : "Schedule and booking queues will refresh shortly.",
+                    description:
+                      (result as { warning?: string }).warning ??
+                      (result.isHomeService
+                        ? "Home service surfaces will refresh shortly."
+                        : "Schedule and booking queues will refresh shortly."),
                   }
                 );
               }}

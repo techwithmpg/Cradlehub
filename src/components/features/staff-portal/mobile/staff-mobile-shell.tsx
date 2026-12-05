@@ -30,7 +30,9 @@ export function StaffMobileShell({
     </div>
   ) : (
     <StaffCanvas className="min-h-full pb-[calc(88px+env(safe-area-inset-bottom))] md:contents md:pb-0">
-      <MobileRetainedTabHost branchId={branchId}>{children}</MobileRetainedTabHost>
+      <MobileRetainedTabHost branchId={branchId} identity={identity}>
+        {children}
+      </MobileRetainedTabHost>
       <StaffMobileBottomNav profile={profile} />
     </StaffCanvas>
   );

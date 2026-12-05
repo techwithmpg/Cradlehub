@@ -12,12 +12,13 @@ import {
   QrCode,
   ShieldAlert,
 } from "lucide-react";
+import { toast } from "sonner";
 import {
   shouldExposeRemoteClockOut,
   type RemoteClockOutAvailabilityView,
 } from "@/lib/staff-pwa/remote-clock-out-ui";
-import { NotificationSettingsDialog } from "@/components/features/notifications/notification-settings-dialog";
-import { StaffInstallGuide } from "@/components/features/staff-pwa/install-guide";
+import { NotificationSettingsPanel } from "@/components/features/notifications/notification-settings-dialog";
+import { StaffInstallInstructions } from "@/components/features/staff-pwa/install-guide";
 
 function formatLocalTime(value: string | null, timezone: string): string | null {
   if (!value) return null;
@@ -72,14 +73,19 @@ export function StaffMoreRemoteClockOutSection({
         setResult(next);
         if (next.ok) {
           completed.current = true;
+          toast.success(next.title, { description: next.message });
           router.refresh();
+        } else {
+          toast.error(next.title, { description: next.message });
         }
       } catch {
-        setResult({
+        const fallback = {
           ok: false,
           title: "Clock-out unavailable",
           message: "Please retry or ask CRM for help.",
-        });
+        };
+        setResult(fallback);
+        toast.error(fallback.title, { description: fallback.message });
       } finally {
         submitting.current = false;
       }
@@ -191,7 +197,7 @@ export function StaffMorePreferencesRows({
 
       {settingsExpanded ? (
         <div className="border-t border-[#DEDFD5]/75 bg-[#F7F3EB]/60 px-4 py-3">
-          <NotificationSettingsDialog role={role} />
+          <NotificationSettingsPanel role={role} compact />
           <div className="mt-2.5 flex justify-end">
             <Link
               href={noticesHref}
@@ -207,7 +213,8 @@ export function StaffMorePreferencesRows({
 
       <button
         type="button"
-        onClick={() => setInstallOpen(true)}
+        onClick={() => setInstallOpen((prev) => !prev)}
+        aria-expanded={installOpen}
         className="flex min-h-[58px] w-full items-center gap-3 px-4 text-left transition active:bg-[#F7F3EB]"
       >
         <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-[#EDF0E7] text-[#163A2B]">
@@ -219,10 +226,20 @@ export function StaffMorePreferencesRows({
             Add CradleHub to your phone home screen
           </div>
         </div>
-        <ChevronRight size={17} className="shrink-0 text-[#8F733D]" aria-hidden="true" />
+        <ChevronRight
+          size={17}
+          className={`shrink-0 text-[#8F733D] transition-transform ${
+            installOpen ? "rotate-90" : ""
+          }`}
+          aria-hidden="true"
+        />
       </button>
 
-      <StaffInstallGuide open={installOpen} onClose={() => setInstallOpen(false)} isIOS={isIOS} />
+      {installOpen ? (
+        <div className="border-t border-[#DEDFD5]/75 bg-[#F7F3EB]/60 px-4 py-3">
+          <StaffInstallInstructions isIOS={isIOS} />
+        </div>
+      ) : null}
     </>
   );
 }

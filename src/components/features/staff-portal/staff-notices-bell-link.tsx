@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Bell } from "lucide-react";
 import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
 import { StaffNotificationCenter } from "@/components/features/staff-pwa/staff-notification-center";
+import { useStaffNotifications } from "@/components/features/staff-pwa/staff-notifications-provider";
 
 type StaffNoticesBellLinkProps = {
   staffId: string;
@@ -19,9 +20,9 @@ type StaffNoticesBellLinkProps = {
 };
 
 /**
- * Staff PWA header bell with live unread count and Supabase Realtime updates.
- * Automatically refreshes the active view and pops a toast when CRM or the
- * backend creates a new assignment/transition notice for this staff member.
+ * Staff PWA header bell with live unread count and anchored notification popover.
+ * Inside /staff/* layout, delegates foreground Realtime + push toast handling to
+ * StaffNotificationsProvider to prevent duplicate listeners and stacked banners.
  */
 export function StaffNoticesBellLink({
   staffId,
@@ -34,11 +35,17 @@ export function StaffNoticesBellLink({
   badgeClassName = "bg-[#E25343] text-white",
 }: StaffNoticesBellLinkProps) {
   const router = useRouter();
-  const [unreadCount, setUnreadCount] = useState(0);
+  const shared = useStaffNotifications();
+  const bellButtonRef = useRef<HTMLButtonElement>(null);
+  const [localUnreadCount, setLocalUnreadCount] = useState(0);
   const [open, setOpen] = useState(false);
 
+  const hasSharedCoordinator = Boolean(shared);
+  const unreadCount = shared ? shared.unreadCount : localUnreadCount;
+  const setUnreadCount = shared ? shared.setUnreadCount : setLocalUnreadCount;
+
   useEffect(() => {
-    if (!staffId) return;
+    if (hasSharedCoordinator || !staffId) return;
     let active = true;
     let supabase: ReturnType<typeof createClient>;
     try {
@@ -66,7 +73,7 @@ export function StaffNoticesBellLink({
           .is("resolved_at", null);
 
         if (active && !error && typeof count === "number") {
-          setUnreadCount(count);
+          setLocalUnreadCount(count);
         }
       } catch {
         // Ignore transient count fetch errors
@@ -129,13 +136,14 @@ export function StaffNoticesBellLink({
       active = false;
       void supabase.removeChannel(channel);
     };
-  }, [staffId, branchId, workspace, href, router]);
+  }, [hasSharedCoordinator, staffId, branchId, workspace, href, router]);
 
   return (
     <>
       <button
+        ref={bellButtonRef}
         type="button"
-        onClick={() => setOpen(true)}
+        onClick={() => setOpen((prev) => !prev)}
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-label={unreadCount > 0 ? `Notifications (${unreadCount} unread)` : "Notifications"}
@@ -155,6 +163,7 @@ export function StaffNoticesBellLink({
       <StaffNotificationCenter
         open={open}
         onClose={() => setOpen(false)}
+        anchorRef={bellButtonRef}
         fallbackHref={href}
         unreadCount={unreadCount}
         onUnreadCountChange={setUnreadCount}

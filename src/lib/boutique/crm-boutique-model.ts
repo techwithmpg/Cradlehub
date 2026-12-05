@@ -47,19 +47,19 @@ export const CRM_BOUTIQUE_TABS: readonly CrmBoutiqueTabDefinition[] = [
     key: "gift-cards",
     label: "Gift Certificates",
     description:
-      "Inspect approved gift denominations and formats while serialized issuance and redemption await authorization.",
+      "Issue serialized Gift Certificates through Cash Flow and look up redeemable voucher balances.",
   },
   {
     key: "orders",
     label: "Orders",
     description:
-      "Review the in-spa concierge pickup workflow; online payment and persistent boutique order ledgers are pending authorization.",
+      "Retrieve customer pickup reservations, record standalone reception retail sales, and track fulfillment.",
   },
   {
     key: "stock",
     label: "Stock",
     description:
-      "Audit SKU tracking readiness across active branches without fabricated inventory counts or unapproved ledger mutations.",
+      "Manage branch-aware SKU availability, opening stock counts, restocks, transfers, and reserved holds.",
   },
   {
     key: "branches",
@@ -300,6 +300,80 @@ export type CrmBoutiqueBranchRecord = {
   pickupConciergeStatus: string;
 };
 
+export type BoutiqueLiveInventoryCell = {
+  branchId: string;
+  sku: string;
+  isAvailable: boolean;
+  onHand: number;
+  reserved: number;
+  available: number;
+};
+
+export type BoutiqueLiveProductRow = {
+  sku: string;
+  name: string;
+  subtitle: string;
+  category: string;
+  skuType: BoutiqueSkuKind;
+  formatVolume: string;
+  retailPrice: number;
+  badge: string | null;
+  trackInventory: boolean;
+  isActive: boolean;
+};
+
+export type BoutiqueLiveOrderRow = {
+  id: string;
+  orderNumber: string;
+  branchId: string;
+  source: string;
+  customerName: string;
+  customerPhone: string | null;
+  status: string;
+  paymentStatus: string;
+  subtotalAmount: number;
+  voucherDiscountAmount: number;
+  totalAmount: number;
+  customerNotes?: string | null;
+  paymentReference?: string | null;
+  bookingOrderId: string | null;
+  financialTransactionId: string | null;
+  reservedUntil: string | null;
+  createdAt: string;
+  items: Array<{
+    sku: string;
+    productName: string;
+    skuType: BoutiqueSkuKind;
+    optionKey: string | null;
+    quantity: number;
+    unitPrice: number;
+    lineTotal: number;
+  }>;
+};
+
+export type BoutiqueLiveVoucherRow = {
+  id: string;
+  voucherCode: string;
+  optionKey: string;
+  deliveryFormat: string;
+  branchId: string;
+  recipientName: string | null;
+  purchaserName: string | null;
+  initialAmount: number;
+  remainingBalance: number;
+  status: string;
+  issuedAt: string;
+};
+
+export type BoutiqueFinancialAccountOption = {
+  id: string;
+  branchId: string | null;
+  name: string;
+  accountType: string;
+  identifierMask: string;
+  hasOpenSession?: boolean;
+};
+
 export type BoutiqueStockMatrixRow = {
   productId: string;
   productName: string;
@@ -313,36 +387,84 @@ export type BoutiqueStockMatrixRow = {
     branchName: string;
     trackingLabel: string;
     canMutate: boolean;
+    onHand: number;
+    reserved: number;
+    available: number;
+    isAvailable: boolean;
   }>;
 };
 
 export function buildBoutiqueStockMatrix(
-  branches: readonly CrmBoutiqueBranchRecord[]
+  branches: readonly CrmBoutiqueBranchRecord[],
+  inventoryCells: readonly BoutiqueLiveInventoryCell[] = [],
+  products: readonly BoutiqueLiveProductRow[] = []
 ): BoutiqueStockMatrixRow[] {
-  return BOUTIQUE_PRODUCTS.map((product) => {
-    const skuKind: BoutiqueSkuKind = product.isGiftCertificate
-      ? "voucher"
-      : product.category === "wellness-kits"
-        ? "kit"
-        : "retail";
-    const trackingLabel = product.isGiftCertificate
+  const cellMap = new Map<string, BoutiqueLiveInventoryCell>();
+  for (const cell of inventoryCells) {
+    cellMap.set(`${cell.sku}::${cell.branchId}`, cell);
+  }
+
+  const catalogList: Array<{
+    id: string;
+    name: string;
+    categoryLabel: string;
+    skuKind: BoutiqueSkuKind;
+    sizeOrVolume: string;
+    priceLabel: string;
+    isTracked: boolean;
+  }> =
+    products.length > 0
+      ? products
+          .filter((p) => p.isActive)
+          .map((p) => ({
+            id: p.sku,
+            name: p.name,
+            categoryLabel: p.category,
+            skuKind: p.skuType,
+            sizeOrVolume: p.formatVolume || "Standard",
+            priceLabel: p.sku === "gift-certificate" ? `From ${formatPhp(p.retailPrice)}` : formatPhp(p.retailPrice),
+            isTracked: p.trackInventory && p.skuType !== "voucher",
+          }))
+      : BOUTIQUE_PRODUCTS.map((product) => ({
+          id: product.id,
+          name: product.name,
+          categoryLabel: getBoutiqueCategoryLabel(product.category),
+          skuKind: product.isGiftCertificate
+            ? "voucher"
+            : product.category === "wellness-kits"
+              ? "kit"
+              : "retail",
+          sizeOrVolume: product.sizeOrVolume,
+          priceLabel: product.priceLabel,
+          isTracked: !product.isGiftCertificate,
+        }));
+
+  return catalogList.map((product) => {
+    const trackingLabel = !product.isTracked
       ? "Voucher SKU (No Physical Stock)"
-      : "Not Tracked (Manual Shelf Check)";
+      : "Tracked in Branch Ledger";
 
     return {
       productId: product.id,
       productName: product.name,
-      categoryLabel: getBoutiqueCategoryLabel(product.category),
-      skuKind,
+      categoryLabel: product.categoryLabel,
+      skuKind: product.skuKind,
       sizeOrVolume: product.sizeOrVolume,
       priceLabel: product.priceLabel,
-      isTracked: false,
-      branchAssignments: branches.map((branch) => ({
-        branchId: branch.id,
-        branchName: branch.name,
-        trackingLabel,
-        canMutate: BOUTIQUE_OPERATIONAL_CAPABILITIES.stockMutationsEnabled,
-      })),
+      isTracked: product.isTracked,
+      branchAssignments: branches.map((branch) => {
+        const cell = cellMap.get(`${product.id}::${branch.id}`);
+        return {
+          branchId: branch.id,
+          branchName: branch.name,
+          trackingLabel,
+          canMutate: BOUTIQUE_OPERATIONAL_CAPABILITIES.stockMutationsEnabled && product.isTracked,
+          onHand: cell?.onHand ?? 0,
+          reserved: cell?.reserved ?? 0,
+          available: cell?.available ?? 0,
+          isAvailable: cell?.isAvailable ?? true,
+        };
+      }),
     };
   });
 }
@@ -409,52 +531,52 @@ export function buildBoutiqueCapabilityMatrix(role: string): BoutiqueCapabilityE
     },
     {
       id: "boutique-payments",
-      group: "pending_authorization",
-      title: "Online & POS Boutique Payment Settlement",
+      group: "functional",
+      title: "Reception Retail & Combined Checkout Settlement",
       summary:
-        "Collecting online card/e-wallet charges or recording paid retail POS receipts for boutique SKUs is disabled.",
-      statusLabel: "Pending Operational Authorization",
+        "Standalone POS retail sales and combined spa + Boutique checkouts post to Cash Flow ledger & cash drawers.",
+      statusLabel: "Active",
       isEnabled: BOUTIQUE_OPERATIONAL_CAPABILITIES.paymentsEnabled,
       ownerApprovalRequired: true,
     },
     {
       id: "boutique-orders",
-      group: "pending_authorization",
-      title: "Persistent Boutique Orders & Fulfillment Queue",
+      group: "functional",
+      title: "Persistent Boutique Orders & Pickup Fulfillment Queue",
       summary:
-        "Public cart reservations remain guest browser concierge lists (localStorage) until database order schema is authorized.",
-      statusLabel: "Pending Operational Authorization",
+        "Online customer pickup orders persist in public.boutique_orders with branch reservations and reception lookup.",
+      statusLabel: "Active",
       isEnabled: BOUTIQUE_OPERATIONAL_CAPABILITIES.orderProcessingEnabled,
       ownerApprovalRequired: true,
     },
     {
       id: "boutique-stock-ledger",
-      group: "pending_authorization",
-      title: "Inventory Stock Counts, Adjustments & Transfers",
+      group: "functional",
+      title: "Branch Inventory Ledger, Holds & Transfers",
       summary:
-        "No inventory ledger exists yet; stock quantities are never fabricated and stock mutation actions remain locked.",
-      statusLabel: "Pending Operational Authorization",
+        "All branch inventory movements, online reservations, sales deductions, and refunds are logged atomically starting from 0.",
+      statusLabel: "Active",
       isEnabled: BOUTIQUE_OPERATIONAL_CAPABILITIES.stockMutationsEnabled,
       ownerApprovalRequired: true,
     },
     {
       id: "gift-issuance",
-      group: "pending_authorization",
+      group: "functional",
       title: "Serialized Gift Certificate Issuance & Redemption",
       summary:
-        "Voucher code generation, balance tracking, and reception redemption workflows await operational authorization.",
-      statusLabel: "Pending Operational Authorization",
+        "Gift vouchers issue with Cash Flow voucher_sale ledger posting and support atomic balance redemption.",
+      statusLabel: "Active",
       isEnabled: BOUTIQUE_OPERATIONAL_CAPABILITIES.giftIssuanceEnabled,
       ownerApprovalRequired: true,
     },
     {
       id: "branch-sku-overrides",
-      group: "pending_authorization",
-      title: "Per-Branch Pricing & SKU Visibility Overrides",
+      group: "functional",
+      title: "Per-Branch SKU Availability Controls",
       summary:
-        "Branch-level SKU toggling and localized price overrides require database backing and owner approval.",
-      statusLabel: "Pending Operational Authorization",
-      isEnabled: false,
+        "CRM staff and managers can toggle pickup availability per branch; SKU pricing remains Owner-governed.",
+      statusLabel: "Active",
+      isEnabled: true,
       ownerApprovalRequired: true,
     },
   ];
@@ -497,6 +619,11 @@ export type CrmBoutiqueWorkspaceData = {
   capabilityMatrix: BoutiqueCapabilityEntry[];
   governance: CrmBoutiqueStorefrontGovernance;
   overview: CrmBoutiqueOverviewMetrics;
+  liveProducts?: BoutiqueLiveProductRow[];
+  liveOrders?: BoutiqueLiveOrderRow[];
+  liveGiftRequests?: BoutiqueLiveOrderRow[];
+  liveVouchers?: BoutiqueLiveVoucherRow[];
+  financialAccounts?: BoutiqueFinancialAccountOption[];
   notices: {
     branchLoadError: string | null;
     marketingLoadError: string | null;

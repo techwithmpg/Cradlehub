@@ -4,6 +4,7 @@ import React, { useMemo, useState } from "react";
 import { ArrowLeftRight, Loader2, X } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { handoverCashSessionAction } from "@/lib/cash-flow/cash-flow-actions";
+import { canonicalizeSystemRole } from "@/constants/staff";
 import type { CashSessionSummary, StaffOption } from "@/lib/cash-flow/cash-flow-types";
 
 interface HandoverDrawerModalProps {
@@ -31,7 +32,9 @@ export function HandoverDrawerModal({
     return staffOptions.filter(
       (s) =>
         s.id !== currentCustodianId &&
-        ["owner", "manager", "assistant_manager", "store_manager", "crm"].includes(s.role)
+        ["owner", "manager", "assistant_manager", "store_manager", "crm"].includes(
+          canonicalizeSystemRole(s.role)
+        )
     );
   }, [staffOptions, currentCustodianId]);
 

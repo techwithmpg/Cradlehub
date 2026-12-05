@@ -15,7 +15,7 @@ describe("two-minute therapist reminder recipient isolation", () => {
     expect(candidatePushWorkspaces({ target_workspace: "staff", metadata: {} })).toEqual(["staff"]);
     expect(candidatePushWorkspaces({ target_workspace: "crm", metadata: {} })).toEqual(["crm"]);
     expect(candidatePushWorkspaces({ target_workspace: "owner", metadata: {} })).toEqual(["owner"]);
-    expect(candidatePushWorkspaces({ target_workspace: "manager", metadata: {} })).toEqual([]);
+    expect(candidatePushWorkspaces({ target_workspace: "manager", metadata: {} })).toEqual(["manager"]);
   });
 
 });

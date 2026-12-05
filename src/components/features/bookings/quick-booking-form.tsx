@@ -25,8 +25,7 @@ import { getBranchWalkInDefaults, parseBookingTime } from "@/lib/bookings/bookin
 import { createInhouseBookingMultiAction } from "@/lib/actions/inhouse-booking";
 import {
   rescheduleBookingAction,
-  assignBookingTherapistAction,
-  assignBookingRoomAction,
+  updateBookingNotesAction,
 } from "@/app/(dashboard)/crm/bookings/actions";
 import { getAdministrativeBookingCustomerPrefillAction } from "@/lib/actions/administrative-booking";
 import { getAttendanceQueueSuggestionAction } from "@/lib/actions/attendance-queue";
@@ -128,6 +127,7 @@ type QuickBookingFormProps = {
     mode: QuickBookingMode;
     customerId?: string;
     isHomeService: boolean;
+    warning?: string;
   }) => void;
   onDirtyChange?: (dirty: boolean) => void;
   onGroupBookingChange?: (groupBooking: boolean) => void;
@@ -315,6 +315,7 @@ async function requestCrmAvailability(params: {
   date: string;
   time: string;
   staffId?: string;
+  excludeBookingId?: string;
   bookingMode: QuickBookingMode;
   deliveryType: "in_spa" | "home_service";
   signal?: AbortSignal;
@@ -331,6 +332,7 @@ async function requestCrmAvailability(params: {
       date: params.date,
       time: normalizeTime(params.time),
       staffId: params.staffId || undefined,
+      excludeBookingId: params.excludeBookingId || undefined,
       bookingMode: params.bookingMode,
       deliveryType: params.deliveryType,
     }),
@@ -440,6 +442,8 @@ export function QuickBookingForm({
     key: string;
     fingerprint: string;
     snapshot: {
+      mode: QuickBookingMode;
+      selectedCustomer: QuickBookingCustomerOption | null;
       fullName: string;
       phone: string;
       email: string;
@@ -447,11 +451,18 @@ export function QuickBookingForm({
       date: string;
       time: string;
       staffId: string;
+      customerRequestedTherapist: boolean;
       resourceId: string;
       paymentMethod: "cash" | "gcash" | "maya" | "card" | "";
       paymentReceived: boolean;
       selectedServiceIds: string[];
       additionalGuests: BookingOrderAttendeeInput[];
+      lineQuotes: Record<string, ServiceLineQuote>;
+      homeServiceAddress: string;
+      homeServicePlace: PlaceSelectResult | null;
+      homeServiceBarangay: string;
+      homeServiceCity: string;
+      homeServiceAccessNote: string;
     };
   } | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<"cash" | "gcash" | "maya" | "card" | "">("");
@@ -761,6 +772,7 @@ export function QuickBookingForm({
         })),
         date,
         time,
+        excludeBookingId: rescheduleBookingId || undefined,
         bookingMode: mode,
         deliveryType: isHomeService ? "home_service" : "in_spa",
         signal: controller.signal,
@@ -852,6 +864,7 @@ export function QuickBookingForm({
     isHomeService,
     isPhoneFuture,
     mode,
+    rescheduleBookingId,
     selectedServiceIds,
     providerCandidates,
     staff,
@@ -889,6 +902,7 @@ export function QuickBookingForm({
             })),
             date,
             time,
+            excludeBookingId: rescheduleBookingId || undefined,
             bookingMode: mode,
             deliveryType: isHomeService ? "home_service" : "in_spa",
             signal: controller.signal,
@@ -919,6 +933,7 @@ export function QuickBookingForm({
     mode,
     isHomeService,
     lineQuotes,
+    rescheduleBookingId,
     services,
     groupBooking,
   ]);
@@ -1431,6 +1446,7 @@ export function QuickBookingForm({
       date: availabilityDate,
       time: availabilityTime,
       staffId: candidateStaffId || undefined,
+      excludeBookingId: rescheduleBookingId || undefined,
       bookingMode: mode,
       deliveryType: isHomeService ? "home_service" : "in_spa",
     });
@@ -1505,22 +1521,58 @@ export function QuickBookingForm({
     unresolvedSubmission && unresolvedSubmission.fingerprint !== currentDraftFingerprint
   );
 
+  function captureSubmissionSnapshot() {
+    return {
+      mode,
+      selectedCustomer,
+      fullName,
+      phone,
+      email,
+      notes,
+      date,
+      time,
+      staffId,
+      customerRequestedTherapist,
+      resourceId,
+      paymentMethod,
+      paymentReceived,
+      selectedServiceIds,
+      additionalGuests,
+      lineQuotes,
+      homeServiceAddress,
+      homeServicePlace,
+      homeServiceBarangay,
+      homeServiceCity,
+      homeServiceAccessNote,
+    };
+  }
+
   function restoreSubmittedDraft() {
     if (!unresolvedSubmission) return;
     const s = unresolvedSubmission.snapshot;
+    setMode(s.mode);
+    setSelectedCustomer(s.selectedCustomer);
     setFullName(s.fullName);
-    setCustomerQuery(s.fullName);
+    setCustomerQuery(s.selectedCustomer?.fullName ?? s.fullName);
     setPhone(s.phone);
     setEmail(s.email);
     setNotes(s.notes);
     setDate(s.date);
     setTime(s.time);
     setStaffId(s.staffId);
+    setTherapistSelectionMode(s.staffId ? "manual" : "automatic");
+    setCustomerRequestedTherapist(s.customerRequestedTherapist);
     setResourceId(s.resourceId);
     setPaymentReceived(s.paymentReceived);
     setPaymentMethod(s.paymentMethod);
     setSelectedServiceIds(s.selectedServiceIds);
     setAdditionalGuests(s.additionalGuests);
+    setLineQuotes(s.lineQuotes);
+    setHomeServiceAddress(s.homeServiceAddress);
+    setHomeServicePlace(s.homeServicePlace);
+    setHomeServiceBarangay(s.homeServiceBarangay);
+    setHomeServiceCity(s.homeServiceCity);
+    setHomeServiceAccessNote(s.homeServiceAccessNote);
   }
 
   function clearUnresolvedSubmissionState() {
@@ -1591,6 +1643,71 @@ export function QuickBookingForm({
         });
         return;
       }
+    } else {
+      setSlotChecking(true);
+      try {
+        const guestResults = await Promise.all(
+          attendeeDrafts.map(async (attendee, idx) => {
+            const attendeeStaffId =
+              idx === 0 ? staffId || undefined : guestSelectedStaffIds[attendee.id] || undefined;
+            const res = await requestCrmAvailability({
+              branchId,
+              serviceIds: attendee.serviceIds,
+              serviceLines: attendee.serviceIds.map((serviceId) => ({
+                serviceId,
+                requestedDurationMinutes:
+                  lineQuotes[`${attendee.id}:${serviceId}`]?.selectedDurationMinutes,
+                expectedQuoteVersion:
+                  lineQuotes[`${attendee.id}:${serviceId}`]?.quoteVersion ??
+                  services.find((service) => service.id === serviceId)?.quoteVersion,
+              })),
+              date,
+              time,
+              staffId: attendeeStaffId,
+              excludeBookingId: rescheduleBookingId || undefined,
+              bookingMode: mode,
+              deliveryType: isHomeService ? "home_service" : "in_spa",
+            });
+            return { attendee, idx, res };
+          })
+        );
+        const unavailableGuest = guestResults.find((item) => !item.res.available);
+        if (unavailableGuest) {
+          const guestLabel =
+            unavailableGuest.attendee.name?.trim() ||
+            (unavailableGuest.idx === 0 ? "Organizer" : `Guest ${unavailableGuest.idx + 1}`);
+          const message =
+            unavailableGuest.res.message ??
+            `${guestLabel}'s selected services are not available at this time.`;
+          setFieldErrors((current) => ({ ...current, time: message }));
+          setFormError(message);
+          setFormDiagnostic({
+            title: "Group slot unavailable",
+            message,
+            field: "time",
+            guestIndex: unavailableGuest.idx,
+            guestName: guestLabel,
+            correctiveAction: "Choose another time or adjust services for each guest.",
+            retrySafety: "safe",
+          });
+          setSlotChecking(false);
+          return;
+        }
+      } catch {
+        setSlotChecking(false);
+        const message = "Unable to check group CRM availability. Choose another time or try again.";
+        setFieldErrors((current) => ({ ...current, time: message }));
+        setFormError(message);
+        setFormDiagnostic({
+          title: "Availability check failed",
+          message,
+          field: "time",
+          correctiveAction: "Check your network connection and try again.",
+          retrySafety: "safe",
+        });
+        return;
+      }
+      setSlotChecking(false);
     }
 
     setIsSaving(true);
@@ -1602,26 +1719,29 @@ export function QuickBookingForm({
         const trimmedAddress = homeServiceAddress.trim();
         const trimmedAccessNote = homeServiceAccessNote.trim();
 
-        const scheduleOrDetailsChanged =
+        const therapistChanged = Boolean(staffId) && staffId !== baseline.staffId;
+        const roomChanged = !isHomeService && resourceId !== baseline.resourceId;
+        const addressChanged =
+          isHomeService &&
+          (trimmedAddress !== baseline.homeServiceAddress ||
+            trimmedAccessNote !== baseline.homeServiceAccessNote ||
+            Boolean(homeServicePlace));
+        const scheduleOrAssignmentChanged =
           date !== baseline.date ||
           normalizedTime !== baseline.time ||
-          trimmedNotes !== baseline.notes ||
-          (isHomeService &&
-            (trimmedAddress !== baseline.homeServiceAddress ||
-              trimmedAccessNote !== baseline.homeServiceAccessNote ||
-              Boolean(homeServicePlace)));
-        const therapistChanged = Boolean(staffId) && staffId !== baseline.staffId;
-        const roomChanged = !isHomeService && Boolean(resourceId) && resourceId !== baseline.resourceId;
-        const shouldRunReschedule = scheduleOrDetailsChanged || (!therapistChanged && !roomChanged);
+          therapistChanged ||
+          roomChanged ||
+          addressChanged;
+        const noteChanged = trimmedNotes !== baseline.notes;
 
-        const completedSteps: string[] = [];
-
-        if (shouldRunReschedule) {
+        if (scheduleOrAssignmentChanged || !noteChanged) {
           const rescheduleResult = await rescheduleBookingAction({
             bookingId: rescheduleBookingId,
             date,
             startTime: normalizedTime,
             note: trimmedNotes || undefined,
+            ...(therapistChanged ? { therapistId: staffId, overrideReason: "other" } : {}),
+            ...(roomChanged ? { resourceId: resourceId || null } : {}),
             homeServiceAddress: isHomeService ? trimmedAddress : undefined,
             homeServiceAccessNote: isHomeService ? trimmedAccessNote || undefined : undefined,
             homeServicePlaceId: homeServicePlace?.placeId,
@@ -1642,61 +1762,29 @@ export function QuickBookingForm({
 
           baseline.date = date;
           baseline.time = normalizedTime;
-          baseline.notes = trimmedNotes;
           baseline.homeServiceAddress = trimmedAddress;
           baseline.homeServiceAccessNote = trimmedAccessNote;
-          completedSteps.push("schedule");
+          if (therapistChanged) baseline.staffId = staffId;
+          if (roomChanged) baseline.resourceId = resourceId;
         }
 
-        if (therapistChanged) {
-          const staffResult = await assignBookingTherapistAction({
+        if (noteChanged) {
+          const notesRes = await updateBookingNotesAction({
             bookingId: rescheduleBookingId,
-            staffId,
-            overrideReason: "other",
+            notes: trimmedNotes,
           });
-          if (!staffResult.success) {
-            const errorMsg = staffResult.error || "Failed to assign therapist.";
-            if (completedSteps.length > 0) {
+          if (!notesRes.success) {
+            if (scheduleOrAssignmentChanged) {
               notifyBookingsChanged();
-              const partialMsg = `Partial update (${completedSteps.join(", ")} saved): ${errorMsg}`;
-              setFormError(partialMsg);
-              toast.error("Booking partially updated", { description: partialMsg });
-            } else {
-              setFormError(errorMsg);
-              toast.error("Therapist assignment failed", { description: errorMsg });
             }
+            const message = notesRes.error || "Could not save booking notes.";
+            setFormError(message);
+            toast.error("Notes update failed", { description: message });
             return;
           }
-          baseline.staffId = staffId;
-          completedSteps.push("therapist");
+          baseline.notes = trimmedNotes;
         }
 
-        if (roomChanged) {
-          const roomResult = await assignBookingRoomAction({
-            bookingId: rescheduleBookingId,
-            resourceId,
-            overrideReason: "other",
-          });
-          if (!roomResult.success) {
-            const errorMsg = roomResult.error || "Failed to assign room.";
-            if (completedSteps.length > 0) {
-              notifyBookingsChanged();
-              const partialMsg = `Partial update (${completedSteps.join(", ")} saved): ${errorMsg}`;
-              setFormError(partialMsg);
-              toast.error("Booking partially updated", { description: partialMsg });
-            } else {
-              setFormError(errorMsg);
-              toast.error("Room assignment failed", { description: errorMsg });
-            }
-            return;
-          }
-          baseline.resourceId = resourceId;
-          completedSteps.push("room");
-        }
-
-        toast.success("Booking updated successfully", {
-          description: "The booking schedule has been updated.",
-        });
         notifyBookingsChanged();
         if (onSuccess) {
           onSuccess({
@@ -1706,14 +1794,19 @@ export function QuickBookingForm({
             customerId: selectedCustomer?.id,
             isHomeService,
           });
-        } else if (onCancel) {
-          onCancel();
-        } else if (successBehavior === "redirect") {
-          const params = new URLSearchParams({
-            date,
-            bookingId: rescheduleBookingId,
+        } else {
+          toast.success("Booking updated successfully", {
+            description: "The booking schedule has been updated.",
           });
-          router.push(`/crm/bookings?${params.toString()}`);
+          if (onCancel) {
+            onCancel();
+          } else if (successBehavior === "redirect") {
+            const params = new URLSearchParams({
+              date,
+              bookingId: rescheduleBookingId,
+            });
+            router.push(`/crm/bookings?${params.toString()}`);
+          }
         }
         return;
       }
@@ -1759,20 +1852,7 @@ export function QuickBookingForm({
           setUnresolvedSubmission({
             key: activeSubmissionKey,
             fingerprint,
-            snapshot: {
-              fullName,
-              phone,
-              email,
-              notes,
-              date,
-              time,
-              staffId,
-              resourceId,
-              paymentMethod,
-              paymentReceived,
-              selectedServiceIds,
-              additionalGuests,
-            },
+            snapshot: captureSubmissionSnapshot(),
           });
         } else {
           setUnresolvedSubmission(null);
@@ -1784,25 +1864,29 @@ export function QuickBookingForm({
         return;
       }
 
-      toast.success("Booking saved", {
-        description: result.warning ?? "The booking is now in the CRM workspace.",
-      });
       submissionKey.current = null;
       setUnresolvedSubmission(null);
-      onSuccess?.({
-        bookingId: result.bookingId,
-        date,
-        mode,
-        customerId: selectedCustomer?.id,
-        isHomeService,
-      });
       notifyBookingsChanged();
-      if (successBehavior === "redirect") {
-        const params = new URLSearchParams({
-          date,
+      if (onSuccess) {
+        onSuccess({
           bookingId: result.bookingId,
+          date,
+          mode,
+          customerId: selectedCustomer?.id,
+          isHomeService,
+          warning: result.warning,
         });
-        router.push(`/crm/bookings?${params.toString()}`);
+      } else {
+        toast.success("Booking saved", {
+          description: result.warning ?? "The booking is now in the CRM workspace.",
+        });
+        if (successBehavior === "redirect") {
+          const params = new URLSearchParams({
+            date,
+            bookingId: result.bookingId,
+          });
+          router.push(`/crm/bookings?${params.toString()}`);
+        }
       }
     } catch {
       const message = "The request may have reached the server, but confirmation was interrupted.";
@@ -1810,20 +1894,7 @@ export function QuickBookingForm({
         setUnresolvedSubmission({
           key: submissionKey.current.key,
           fingerprint: submissionKey.current.fingerprint,
-          snapshot: {
-            fullName,
-            phone,
-            email,
-            notes,
-            date,
-            time,
-            staffId,
-            resourceId,
-            paymentMethod,
-            paymentReceived,
-            selectedServiceIds,
-            additionalGuests,
-          },
+          snapshot: captureSubmissionSnapshot(),
         });
       }
       setFormError(message);
@@ -1906,7 +1977,7 @@ export function QuickBookingForm({
             <button
               type="button"
               onClick={() => copyServicesToNextGuest(attendee.id)}
-              disabled={isSaving || attendee.serviceIds.length === 0}
+              disabled={isSaving || Boolean(rescheduleBookingId) || attendee.serviceIds.length === 0}
               className="ml-auto h-7 rounded-md border border-[var(--cs-border)] bg-white px-2 text-[11px] disabled:opacity-50"
             >
               Copy to Guest {index + 2}
@@ -1916,7 +1987,7 @@ export function QuickBookingForm({
             <button
               type="button"
               onClick={() => removeGuest(attendee.id)}
-              disabled={isSaving}
+              disabled={isSaving || Boolean(rescheduleBookingId)}
               className="inline-flex h-7 items-center gap-1 rounded-md border border-red-200 bg-white px-2 text-xs font-semibold text-red-700"
             >
               <Trash2 size={12} /> Remove
@@ -1931,7 +2002,7 @@ export function QuickBookingForm({
           onSelectQuote={(service, quote) => handleDurationChange(attendee.id, service, quote)}
           onChange={(ids) => setGuestServiceIds(attendee.id, ids)}
           isHomeService={isHomeService}
-          disabled={isSaving}
+          disabled={isSaving || Boolean(rescheduleBookingId)}
           error={
             fieldErrors.service && attendee.serviceIds.length === 0
               ? fieldErrors.service
@@ -1974,7 +2045,7 @@ export function QuickBookingForm({
                   branchId={branchId}
                   service={editingService}
                   deliveryMode={isHomeService ? "home_service" : "in_spa"}
-                  disabled={isSaving}
+                  disabled={isSaving || Boolean(rescheduleBookingId)}
                   onSelectQuote={(quote) =>
                     handleDurationChange(attendee.id, editingService, quote)
                   }
@@ -2362,7 +2433,7 @@ export function QuickBookingForm({
                       onClick={() =>
                         changeMode(item.value === "phone" && initialMode === "standard_future" ? "standard_future" : item.value)
                       }
-                      disabled={isSaving}
+                      disabled={isSaving || Boolean(rescheduleBookingId)}
                       className={cn(
                         "flex min-h-[46px] items-center gap-2.5 rounded-xl border px-3 py-1.5 text-left transition",
                         isSelected
@@ -2507,7 +2578,7 @@ export function QuickBookingForm({
                           }
                         }
                       }}
-                      disabled={isSaving || loadingCustomerIdentity}
+                      disabled={isSaving || loadingCustomerIdentity || Boolean(rescheduleBookingId)}
                       placeholder="Enter name or find an existing customer"
                       className={cn(inputClassName(Boolean(fieldErrors.fullName)), "pl-9")}
                     />
@@ -2533,7 +2604,7 @@ export function QuickBookingForm({
                       <button
                         type="button"
                         onClick={clearSelectedCustomer}
-                        disabled={isSaving}
+                        disabled={isSaving || Boolean(rescheduleBookingId)}
                         className="cs-btn cs-btn-secondary h-8 rounded-lg px-3 text-xs"
                       >
                         Change
@@ -2635,7 +2706,7 @@ export function QuickBookingForm({
                       aria-label="Phone"
                       value={phone}
                       onChange={(event) => setPhone(event.target.value)}
-                      disabled={isSaving || Boolean(selectedCustomer)}
+                      disabled={isSaving || Boolean(selectedCustomer) || Boolean(rescheduleBookingId)}
                       placeholder={mode === "walkin" ? "Phone number (optional)" : "Phone number"}
                       className={cn(
                         inputClassName(Boolean(fieldErrors.phone)),
@@ -2664,8 +2735,8 @@ export function QuickBookingForm({
                       type="email"
                       value={email}
                       onChange={(event) => setEmail(event.target.value)}
-                      disabled={isSaving}
                       placeholder="customer@email.com"
+                      disabled={isSaving || Boolean(rescheduleBookingId)}
                       className={cn(inputClassName(false), "h-8 text-xs")}
                     />
                   </div>
@@ -2744,7 +2815,7 @@ export function QuickBookingForm({
                     <button
                       type="button"
                       onClick={addGuest}
-                      disabled={isSaving}
+                      disabled={isSaving || Boolean(rescheduleBookingId)}
                       className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#006044] bg-white px-2 text-xs font-semibold text-[#006044] disabled:opacity-50"
                     >
                       <Plus size={13} /> Add Guest
@@ -2753,7 +2824,7 @@ export function QuickBookingForm({
                       type="button"
                       onClick={() => copyServicesToNextGuest(firstAttendeeId)}
                       disabled={
-                        isSaving || additionalGuests.length === 0 || selectedServiceIds.length === 0
+                        isSaving || Boolean(rescheduleBookingId) || additionalGuests.length === 0 || selectedServiceIds.length === 0
                       }
                       className="inline-flex h-8 items-center gap-1 rounded-lg border border-[var(--cs-border)] bg-white px-2 text-xs disabled:opacity-50"
                     >
@@ -2764,6 +2835,7 @@ export function QuickBookingForm({
                       onClick={clearBookingGuests}
                       disabled={
                         isSaving ||
+                        Boolean(rescheduleBookingId) ||
                         (selectedServiceIds.length === 0 && additionalGuests.length === 0)
                       }
                       className="inline-flex h-8 items-center gap-1 rounded-lg border border-[var(--cs-border)] bg-white px-2 text-xs text-[#8C2828] disabled:opacity-50"
@@ -3114,7 +3186,7 @@ export function QuickBookingForm({
                         setPaymentReceived(event.target.checked);
                         setPaymentMethod("");
                       }}
-                      disabled={isSaving}
+                      disabled={isSaving || Boolean(rescheduleBookingId)}
                     />{" "}
                     Full advance payment received
                   </label>
@@ -3124,7 +3196,7 @@ export function QuickBookingForm({
                       onChange={(event) =>
                         setPaymentMethod(event.target.value as typeof paymentMethod)
                       }
-                      disabled={isSaving}
+                      disabled={isSaving || Boolean(rescheduleBookingId)}
                       aria-label="Payment method"
                       className={cn(
                         selectClassName(Boolean(fieldErrors.paymentMethod)),

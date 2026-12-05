@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useContext, useMemo, useState } from "react";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { CrmStatCard } from "@/components/features/crm/shared/crm-cards";
 import { CrmModuleTabs } from "@/components/features/crm/shared/crm-module-tabs";
 import {
@@ -28,8 +29,13 @@ export function CrmBoutiqueWorkspace({
   data: CrmBoutiqueWorkspaceData;
   initialTab?: CrmBoutiqueTabId;
 }) {
+  const appRouter = useContext(AppRouterContext);
   const [activeTab, setActiveTab] = useState<CrmBoutiqueTabId>(initialTab);
   const [selectedCategory, setSelectedCategory] = useState<BoutiqueCategoryId>("all");
+
+  const handleMutated = useCallback(() => {
+    appRouter?.refresh();
+  }, [appRouter]);
 
   const syncTabUrl = useCallback((nextTab: CrmBoutiqueTabId) => {
     if (typeof window === "undefined") return;
@@ -61,14 +67,27 @@ export function CrmBoutiqueWorkspace({
     [syncTabUrl]
   );
 
+  const liveOrders = useMemo(() => data.liveOrders ?? [], [data.liveOrders]);
+  const liveGiftRequests = useMemo(() => data.liveGiftRequests ?? [], [data.liveGiftRequests]);
+  const liveVouchers = useMemo(() => data.liveVouchers ?? [], [data.liveVouchers]);
+  const financialAccounts = useMemo(() => data.financialAccounts ?? [], [data.financialAccounts]);
+
+  const pendingPickupsCount = useMemo(
+    () =>
+      liveOrders.filter(
+        (o) => o.paymentStatus === "unpaid" && (o.status === "pending_pickup" || o.status === "ready_for_pickup")
+      ).length,
+    [liveOrders]
+  );
+
   const moduleTabs = useMemo(
     () =>
       CRM_BOUTIQUE_TABS.map((tab) => {
         let count: number | undefined;
         if (tab.key === "products") count = data.overview.totalSkus;
         else if (tab.key === "categories") count = data.categories.length;
-        else if (tab.key === "gift-cards") count = data.overview.giftOptionsCount;
-        else if (tab.key === "orders") count = 0;
+        else if (tab.key === "gift-cards") count = liveGiftRequests.filter((r) => r.status === "pending_issuance").length || liveVouchers.length || data.overview.giftOptionsCount;
+        else if (tab.key === "orders") count = liveOrders.length;
         else if (tab.key === "branches") count = data.branches.length;
 
         return {
@@ -79,21 +98,13 @@ export function CrmBoutiqueWorkspace({
           controls: `boutique-panel-${tab.key}`,
         };
       }),
-    [data.branches.length, data.categories.length, data.overview.giftOptionsCount, data.overview.totalSkus]
+    [data.branches.length, data.categories.length, data.overview.giftOptionsCount, data.overview.totalSkus, liveGiftRequests, liveOrders.length, liveVouchers.length]
   );
-
-  const activeTabMeta =
-    CRM_BOUTIQUE_TABS.find((tab) => tab.key === activeTab) ?? CRM_BOUTIQUE_TABS[0]!;
 
   return (
     <div className="space-y-5">
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-        <CrmStatCard
-          compact
-          title="Catalog SKUs"
-          value={data.overview.totalSkus}
-          tone="success"
-        />
+        <CrmStatCard compact title="Catalog SKUs" value={data.overview.totalSkus} tone="success" />
         <CrmStatCard
           compact
           title="Retail & Kit SKUs"
@@ -102,9 +113,9 @@ export function CrmBoutiqueWorkspace({
         />
         <CrmStatCard
           compact
-          title="Gift Denominations"
-          value={data.overview.giftOptionsCount}
-          tone="info"
+          title="Pending Pickups"
+          value={pendingPickupsCount}
+          tone={pendingPickupsCount > 0 ? "warning" : "info"}
         />
         <CrmStatCard
           compact
@@ -114,9 +125,9 @@ export function CrmBoutiqueWorkspace({
         />
         <CrmStatCard
           compact
-          title="Write Operations"
-          value="Locked"
-          tone="warning"
+          title="Ledger Status"
+          value={data.operationalCapabilities.paymentsEnabled ? "Operational" : "Locked"}
+          tone={data.operationalCapabilities.paymentsEnabled ? "success" : "warning"}
         />
       </div>
 
@@ -142,6 +153,8 @@ export function CrmBoutiqueWorkspace({
           items={data.catalog}
           selectedCategory={selectedCategory}
           onCategoryChange={setSelectedCategory}
+          canApproveCatalogChanges={data.canApproveCatalogChanges}
+          onMutated={handleMutated}
         />
       </CrmTabPanel>
 
@@ -162,7 +175,15 @@ export function CrmBoutiqueWorkspace({
         labelledBy="boutique-tab-gift-cards"
         active={activeTab === "gift-cards"}
       >
-        <BoutiqueGiftCardsTab overview={data.giftCards} />
+        <BoutiqueGiftCardsTab
+          overview={data.giftCards}
+          branches={data.branches}
+          currentBranchId={data.currentBranchId}
+          initialVouchers={liveVouchers}
+          initialGiftRequests={liveGiftRequests}
+          financialAccounts={financialAccounts}
+          onMutated={handleMutated}
+        />
       </CrmTabPanel>
 
       <CrmTabPanel
@@ -172,7 +193,13 @@ export function CrmBoutiqueWorkspace({
       >
         <BoutiqueOrdersTab
           branches={data.branches}
+          currentBranchId={data.currentBranchId}
+          catalog={data.catalog}
+          stockMatrix={data.stockMatrix}
+          initialOrders={liveOrders}
+          financialAccounts={financialAccounts}
           conciergeStorageKey={data.governance.conciergeStorageKey}
+          onOrdersChanged={handleMutated}
         />
       </CrmTabPanel>
 
@@ -181,7 +208,11 @@ export function CrmBoutiqueWorkspace({
         labelledBy="boutique-tab-stock"
         active={activeTab === "stock"}
       >
-        <BoutiqueStockTab rows={data.stockMatrix} />
+        <BoutiqueStockTab
+          rows={data.stockMatrix}
+          currentBranchId={data.currentBranchId}
+          onMutated={handleMutated}
+        />
       </CrmTabPanel>
 
       <CrmTabPanel
@@ -191,8 +222,11 @@ export function CrmBoutiqueWorkspace({
       >
         <BoutiqueBranchAssignmentTab
           branches={data.branches}
+          catalog={data.catalog}
+          stockMatrix={data.stockMatrix}
           currentBranchName={data.currentBranchName}
           totalSkus={data.overview.totalSkus}
+          onMutated={handleMutated}
         />
       </CrmTabPanel>
 

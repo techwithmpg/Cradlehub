@@ -64,8 +64,8 @@ describe("crm-boutique-model", () => {
 
     const gifts = buildBoutiqueGiftCardOverview();
     expect(gifts.options).toEqual(BOUTIQUE_GIFT_CARD_OPTIONS);
-    expect(gifts.issuanceEnabled).toBe(false);
-    expect(gifts.redemptionEnabled).toBe(false);
+    expect(gifts.issuanceEnabled).toBe(true);
+    expect(gifts.redemptionEnabled).toBe(true);
   });
 
   it("reports stock readiness truthfully without synthetic counts or active mutations", () => {
@@ -85,15 +85,19 @@ describe("crm-boutique-model", () => {
 
     expect(matrix).toHaveLength(BOUTIQUE_PRODUCTS.length);
     for (const row of matrix) {
-      expect(row.isTracked).toBe(false);
+      const isVoucher = row.skuKind === "voucher";
+      expect(row.isTracked).toBe(!isVoucher);
       for (const cell of row.branchAssignments) {
-        expect(cell.canMutate).toBe(false);
-        expect(cell.trackingLabel).toMatch(/Not Tracked|Voucher SKU/);
+        expect(cell.canMutate).toBe(!isVoucher);
+        expect(cell.onHand).toBe(0);
+        expect(cell.reserved).toBe(0);
+        expect(cell.available).toBe(0);
+        expect(cell.trackingLabel).toMatch(/Tracked in Branch Ledger|Voucher SKU/);
       }
     }
   });
 
-  it("enforces owner vs CRM capability distinctions with pending operations disabled", () => {
+  it("enforces owner vs CRM capability distinctions with operational flows active", () => {
     const crmMatrix = buildBoutiqueCapabilityMatrix("crm");
     const ownerMatrix = buildBoutiqueCapabilityMatrix("owner");
 
@@ -103,8 +107,8 @@ describe("crm-boutique-model", () => {
     expect(crmMarketing?.isEnabled).toBe(false);
     expect(ownerMarketing?.isEnabled).toBe(true);
 
-    const pending = ownerMatrix.filter((c) => c.group === "pending_authorization");
-    expect(pending.length).toBeGreaterThanOrEqual(4);
-    expect(pending.every((c) => c.isEnabled === false)).toBe(true);
+    const activeOps = ownerMatrix.filter((c) => c.group === "functional");
+    expect(activeOps.length).toBeGreaterThanOrEqual(7);
+    expect(activeOps.every((c) => c.isEnabled === true)).toBe(true);
   });
 });

@@ -23,6 +23,8 @@ import { canonicalizeSystemRole } from "@/constants/staff";
 import { canAccessCrmWorkspace } from "@/lib/auth/crm-permissions";
 import { recordBookingPaymentChange } from "@/lib/bookings/payment-transaction";
 import { getBookingPaymentGate } from "@/lib/bookings/payment-gate";
+import { triggerUtilityRoomTurnoverOnServiceCompletion } from "@/lib/staff-pwa/utility-turnover";
+import { processDriverNativePush } from "@/lib/driver/native-push";
 
 const DEV_BYPASS_STAFF_ID = "00000000-0000-0000-0000-000000000000";
 
@@ -172,10 +174,10 @@ export async function updateBookingStatusAction(rawInput: unknown) {
     }
   }
 
-  // Fetch booking before updating so we have staff_id + date
+  // Fetch booking before updating so we have staff_id + driver_id + date
   const _statusBeforeQ = supabase
     .from("bookings")
-    .select("staff_id, branch_id, booking_date, start_time, status, metadata")
+    .select("staff_id, driver_id, delivery_type, branch_id, booking_date, start_time, status, metadata")
     .eq("id", parsed.data.bookingId);
   const { data: bookingBefore } = await (
     me.system_role !== "owner" ? _statusBeforeQ.eq("branch_id", me.branch_id) : _statusBeforeQ
@@ -237,7 +239,32 @@ export async function updateBookingStatusAction(rawInput: unknown) {
     nextStatus: parsed.data.status,
   });
 
-  // Notify the assigned therapist on cancel or customer_arrived
+  // Notify assigned therapist and driver on cancel or customer_arrived
+  if (parsed.data.status === "completed") {
+    await triggerUtilityRoomTurnoverOnServiceCompletion({
+      bookingId: parsed.data.bookingId,
+      actorStaffId: me.id === DEV_BYPASS_STAFF_ID ? null : me.id,
+    }).catch((err) =>
+      logError("manager.turnover_sync_failed", { bookingId: parsed.data.bookingId, error: err })
+    );
+  }
+  if (parsed.data.status === "cancelled" && bookingBefore?.driver_id) {
+    const sameDay = bookingBefore.booking_date === new Date().toISOString().split("T")[0];
+    await createNotification({
+      branchId: bookingBefore.branch_id,
+      targetWorkspace: "driver",
+      recipientStaffId: bookingBefore.driver_id,
+      type: "booking_cancelled",
+      title: "Home Service Cancelled",
+      body: `Trip on ${bookingBefore.booking_date} at ${bookingBefore.start_time} has been cancelled.`,
+      entityType: "booking",
+      entityId: parsed.data.bookingId,
+      actionHref: "/staff/driver",
+      priority: sameDay ? "high" : "normal",
+      requiresAction: sameDay,
+    });
+    await processDriverNativePush().catch(() => null);
+  }
   if (bookingBefore?.staff_id) {
     const status = parsed.data.status;
     if (status === "cancelled") {
@@ -570,7 +597,7 @@ export async function updateBookingPaymentAction(rawInput: unknown) {
   const _paymentBeforeQ = supabase
     .from("bookings")
     .select(
-      "branch_id, status, booking_progress_status, session_completed_at, payment_method, payment_status, amount_paid, payment_reference"
+      "order_id, branch_id, status, booking_progress_status, session_completed_at, payment_method, payment_status, amount_paid, payment_reference"
     )
     .eq("id", bookingId);
   const { data: before } = await (
@@ -579,6 +606,13 @@ export async function updateBookingPaymentAction(rawInput: unknown) {
 
   if (!before) {
     return { success: false, error: "Booking not found" };
+  }
+
+  if ((before as { order_id?: string | null }).order_id) {
+    return {
+      success: false,
+      error: "Order-backed bookings must be settled through Cash Flow / Order Payment.",
+    };
   }
 
   const paymentGate = getBookingPaymentGate({

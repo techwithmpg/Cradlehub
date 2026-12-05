@@ -1,9 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { createBrowserClient } from "@supabase/ssr";
 import { ExternalLink, Eye, Pencil, Plus, Sparkles, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -23,7 +22,6 @@ import {
 } from "@/components/features/crm/shared/crm-workspace-primitives";
 import {
   BOUTIQUE_CATEGORIES,
-  formatPhp,
   type BoutiqueCategoryId,
 } from "@/lib/public/boutique-catalog";
 import {
@@ -31,31 +29,24 @@ import {
   type BoutiqueCatalogItemView,
   type BoutiqueProductSortKey,
 } from "@/lib/boutique/crm-boutique-model";
+import { upsertBoutiqueProductAction } from "@/lib/boutique/boutique-actions";
 
 export function BoutiqueProductsTab({
   items,
   selectedCategory,
   onCategoryChange,
+  canApproveCatalogChanges = false,
+  onMutated,
 }: {
   items: readonly BoutiqueCatalogItemView[];
   selectedCategory: BoutiqueCategoryId;
   onCategoryChange: (category: BoutiqueCategoryId) => void;
+  canApproveCatalogChanges?: boolean;
+  onMutated?: () => void;
 }) {
   const [searchQuery, setSearchQuery] = useState("");
   const [sortBy, setSortBy] = useState<BoutiqueProductSortKey>("catalog");
   const [inspectedItemId, setInspectedItemId] = useState<string | null>(null);
-
-  const [dbOverrides, setDbOverrides] = useState<Record<string, {
-    name: string;
-    subtitle: string | null;
-    category?: string | null;
-    retail_price: number;
-    format_volume: string | null;
-    badge: string | null;
-    track_inventory: boolean;
-    is_active?: boolean;
-  }>>({});
-  const [hiddenSkus, setHiddenSkus] = useState<Record<string, boolean>>({});
   const [deletingSku, setDeletingSku] = useState<string | null>(null);
 
   const [editorOpen, setEditorOpen] = useState(false);
@@ -70,135 +61,23 @@ export function BoutiqueProductsTab({
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
 
-  const supabase = useMemo(
-    () =>
-      createBrowserClient(
-        process.env.NEXT_PUBLIC_SUPABASE_URL!,
-        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-      ),
-    []
-  );
-
-  const loadDbProducts = async () => {
-    const { data } = await supabase.from("boutique_products").select("*");
-    if (data) {
-      const map: typeof dbOverrides = {};
-      const hidden: Record<string, boolean> = {};
-      for (const row of data) {
-        if (row.is_active === false) {
-          hidden[row.sku] = true;
-          continue;
-        }
-        map[row.sku] = {
-          name: row.name,
-          subtitle: row.subtitle,
-          category: row.category,
-          retail_price: Number(row.retail_price),
-          format_volume: row.format_volume,
-          badge: row.badge,
-          track_inventory: Boolean(row.track_inventory),
-          is_active: row.is_active !== false,
-        };
-      }
-      setDbOverrides(map);
-      setHiddenSkus(hidden);
-    }
-  };
-
-  useEffect(() => {
-    loadDbProducts();
-  }, []);
-
-  const mergedItems = useMemo(() => {
-    const baseIds = new Set(items.map((i) => i.product.id));
-    const updatedBase = items
-      .filter((item) => !hiddenSkus[item.product.id])
-      .map((item) => {
-        const override = dbOverrides[item.product.id];
-        if (!override) return item;
-        return {
-          ...item,
-          stockTrackingLabel: item.product.isGiftCertificate
-            ? "Voucher (Serialized Ledger)"
-            : override.track_inventory
-              ? "Tracked in Branch Ledger"
-              : item.stockTrackingLabel,
-          product: {
-            ...item.product,
-            name: override.name || item.product.name,
-            subtitle: override.subtitle ?? item.product.subtitle,
-            sizeOrVolume: override.format_volume ?? item.product.sizeOrVolume,
-            price: override.retail_price,
-            priceLabel: item.product.isGiftCertificate
-              ? `From ${formatPhp(override.retail_price)}`
-              : formatPhp(override.retail_price),
-            badge: override.badge ?? item.product.badge,
-          },
-        };
-      });
-
-    // Include custom SKUs created in public.boutique_products
-    const templateItem = items[0];
-    const customDbItems: BoutiqueCatalogItemView[] = [];
-    if (templateItem) {
-      for (const [sku, override] of Object.entries(dbOverrides)) {
-        if (baseIds.has(sku) || hiddenSkus[sku]) continue;
-        const catLabel = override.category || "Oils";
-        const catId =
-          catLabel.toLowerCase().includes("spray")
-            ? "sprays"
-            : catLabel.toLowerCase().includes("gift")
-              ? "gift-cards"
-              : catLabel.toLowerCase().includes("kit")
-                ? "wellness-kits"
-                : "oils";
-        customDbItems.push({
-          ...templateItem,
-          categoryLabel: catLabel,
-          skuKind:
-            sku === "gift-certificate"
-              ? "voucher"
-              : catId === "wellness-kits"
-                ? "kit"
-                : "retail",
-          stockTrackingLabel: override.track_inventory
-            ? "Tracked in Branch Ledger"
-            : "Voucher (Serialized Ledger)",
-          product: {
-            ...templateItem.product,
-            id: sku,
-            name: override.name,
-            subtitle: override.subtitle || "Boutique Retail SKU",
-            category: catId,
-            sizeOrVolume: override.format_volume || "Standard Format",
-            price: override.retail_price,
-            priceLabel: formatPhp(override.retail_price),
-            badge: override.badge || undefined,
-            isGiftCertificate: sku === "gift-certificate",
-          },
-        });
-      }
-    }
-
-    return [...updatedBase, ...customDbItems];
-  }, [items, dbOverrides, hiddenSkus]);
-
   const filteredItems = useMemo(
     () =>
-      filterAndSortBoutiqueCatalog(mergedItems, {
+      filterAndSortBoutiqueCatalog(items, {
         category: selectedCategory,
         search: searchQuery,
         sort: sortBy,
       }),
-    [mergedItems, selectedCategory, searchQuery, sortBy]
+    [items, selectedCategory, searchQuery, sortBy]
   );
 
   const inspectedItem = useMemo(
-    () => mergedItems.find((item) => item.product.id === inspectedItemId) ?? null,
-    [mergedItems, inspectedItemId]
+    () => items.find((item) => item.product.id === inspectedItemId) ?? null,
+    [items, inspectedItemId]
   );
 
   const openCreateModal = () => {
+    if (!canApproveCatalogChanges) return;
     setEditingSku(null);
     setFormSku("");
     setFormName("");
@@ -212,6 +91,7 @@ export function BoutiqueProductsTab({
   };
 
   const openEditModal = (item: BoutiqueCatalogItemView) => {
+    if (!canApproveCatalogChanges) return;
     setEditingSku(item.product.id);
     setFormSku(item.product.id);
     setFormName(item.product.name);
@@ -231,87 +111,66 @@ export function BoutiqueProductsTab({
     }
     setSaving(true);
     setFeedback(null);
-    const cleanSku = formSku.trim().toLowerCase().replace(/\s+/g, "-");
-    const priceNum = Number(formPrice) || 0;
 
-    const { error } = await supabase.from("boutique_products").upsert(
-      {
-        sku: cleanSku,
-        name: formName.trim(),
-        subtitle: formSubtitle.trim() || null,
-        category: formCategory,
-        sku_type: cleanSku === "gift-certificate" ? "voucher" : "retail",
-        format_volume: formFormat.trim() || null,
-        retail_price: priceNum,
-        badge: formBadge.trim() || null,
-        is_active: true,
-        track_inventory: cleanSku !== "gift-certificate",
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: "sku" }
-    );
+    const cleanSku = formSku.trim().toLowerCase().replace(/\s+/g, "-");
+    const skuType =
+      cleanSku === "gift-certificate" || formCategory === "Gift Cards"
+        ? "voucher"
+        : formCategory === "Wellness Kits"
+          ? "kit"
+          : "retail";
+
+    const result = await upsertBoutiqueProductAction({
+      sku: cleanSku,
+      name: formName.trim(),
+      subtitle: formSubtitle.trim(),
+      category: formCategory,
+      skuType,
+      formatVolume: formFormat.trim(),
+      retailPrice: Math.max(0, Number(formPrice) || 0),
+      badge: formBadge.trim() || null,
+      trackInventory: skuType !== "voucher",
+      isActive: true,
+    });
 
     setSaving(false);
-    if (error) {
-      setFeedback(`Error saving SKU: ${error.message}`);
+    if (!result.ok) {
+      setFeedback(result.error);
       return;
     }
-    await loadDbProducts();
+
     setEditorOpen(false);
+    onMutated?.();
   };
 
-  const handleDeleteProduct = async (item: BoutiqueCatalogItemView) => {
-    const sku = item.product.id;
+  const handleDeactivateProduct = async (item: BoutiqueCatalogItemView) => {
+    if (!canApproveCatalogChanges) return;
     const confirmed = window.confirm(
-      `Are you sure you want to delete "${item.product.name}" (SKU: ${sku})? This will remove it from the Boutique catalogue.`
+      `Deactivate "${item.product.name}" (SKU: ${item.product.id})? Historical orders and ledger entries remain preserved.`
     );
     if (!confirmed) return;
 
-    setDeletingSku(sku);
+    setDeletingSku(item.product.id);
     try {
-      const isCanonical = items.some((base) => base.product.id === sku);
-
-      // Clear any child stock rows referencing this SKU if applicable
-      await supabase.from("boutique_branch_stock").delete().eq("sku", sku);
-
-      if (isCanonical) {
-        // For canonical static items, mark is_active = false in DB so they stay hidden across reloads
-        const { error } = await supabase.from("boutique_products").upsert(
-          {
-            sku,
-            name: item.product.name,
-            subtitle: item.product.subtitle || null,
-            category: item.categoryLabel,
-            sku_type: item.product.isGiftCertificate ? "voucher" : "retail",
-            format_volume: item.product.sizeOrVolume || null,
-            retail_price: item.product.price,
-            badge: item.product.badge || null,
-            is_active: false,
-            track_inventory: !item.product.isGiftCertificate,
-            updated_at: new Date().toISOString(),
-          },
-          { onConflict: "sku" }
-        );
-        if (error) throw error;
-      } else {
-        // For custom SKUs, hard delete from public.boutique_products
-        const { error } = await supabase
-          .from("boutique_products")
-          .delete()
-          .eq("sku", sku);
-        if (error) throw error;
-      }
-
-      setHiddenSkus((prev) => ({ ...prev, [sku]: true }));
-      setDbOverrides((prev) => {
-        const next = { ...prev };
-        delete next[sku];
-        return next;
+      const result = await upsertBoutiqueProductAction({
+        sku: item.product.id,
+        name: item.product.name,
+        subtitle: item.product.subtitle,
+        category: item.categoryLabel,
+        skuType: item.skuKind,
+        formatVolume: item.product.sizeOrVolume,
+        retailPrice: item.product.price,
+        badge: item.product.badge ?? null,
+        trackInventory: !item.product.isGiftCertificate,
+        isActive: false,
       });
-      if (inspectedItemId === sku) setInspectedItemId(null);
-      if (editingSku === sku) setEditorOpen(false);
-    } catch (err: any) {
-      window.alert(`Failed to delete SKU "${sku}": ${err?.message || "Unknown error"}`);
+      if (!result.ok) {
+        window.alert(result.error);
+        return;
+      }
+      if (inspectedItemId === item.product.id) setInspectedItemId(null);
+      if (editingSku === item.product.id) setEditorOpen(false);
+      onMutated?.();
     } finally {
       setDeletingSku(null);
     }
@@ -342,7 +201,13 @@ export function BoutiqueProductsTab({
               <ExternalLink className="size-3.5" aria-hidden="true" />
               <span>View /products</span>
             </Link>
-            <Button type="button" size="sm" onClick={openCreateModal}>
+            <Button
+              type="button"
+              size="sm"
+              disabled={!canApproveCatalogChanges}
+              title={canApproveCatalogChanges ? undefined : "Owner authorization required to add SKUs"}
+              onClick={openCreateModal}
+            >
               <Plus className="size-3.5" aria-hidden="true" />
               <span>Add Product SKU</span>
             </Button>
@@ -463,6 +328,7 @@ export function BoutiqueProductsTab({
                           type="button"
                           variant="outline"
                           size="sm"
+                          disabled={!canApproveCatalogChanges}
                           onClick={() => openEditModal(item)}
                         >
                           <Pencil className="size-3.5" aria-hidden="true" />
@@ -477,17 +343,19 @@ export function BoutiqueProductsTab({
                           <Eye className="size-3.5" aria-hidden="true" />
                           <span>Inspect</span>
                         </Button>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          disabled={deletingSku === item.product.id}
-                          onClick={() => handleDeleteProduct(item)}
-                          className="border-red-200 bg-red-50/60 text-red-700 hover:bg-red-100 hover:text-red-800"
-                        >
-                          <Trash2 className="size-3.5" aria-hidden="true" />
-                          <span>{deletingSku === item.product.id ? "Deleting..." : "Delete"}</span>
-                        </Button>
+                        {canApproveCatalogChanges ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={deletingSku === item.product.id}
+                            onClick={() => handleDeactivateProduct(item)}
+                            className="border-red-200 bg-red-50/60 text-red-700 hover:bg-red-100 hover:text-red-800"
+                          >
+                            <Trash2 className="size-3.5" aria-hidden="true" />
+                            <span>{deletingSku === item.product.id ? "Updating..." : "Deactivate"}</span>
+                          </Button>
+                        ) : null}
                       </div>
                     </td>
                   </tr>
@@ -598,6 +466,7 @@ export function BoutiqueProductsTab({
                   <Button
                     type="button"
                     size="sm"
+                    disabled={!canApproveCatalogChanges}
                     onClick={() => {
                       const current = inspectedItem;
                       setInspectedItemId(null);
@@ -622,7 +491,7 @@ export function BoutiqueProductsTab({
           <DialogHeader>
             <DialogTitle>{editingSku ? `Edit SKU: ${editingSku}` : "Add New Boutique SKU"}</DialogTitle>
             <DialogDescription>
-              Saves directly to <code>public.boutique_products</code>.
+              Owner-governed master update saved to <code>public.boutique_products</code>.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3 text-xs">
@@ -695,7 +564,7 @@ export function BoutiqueProductsTab({
                   type="text"
                   value={formBadge}
                   onChange={(e) => setFormBadge(e.target.value)}
-                  placeholder="Bestseller, New..."
+                  placeholder="Best Seller, Save..."
                   className="mt-1 w-full rounded-lg border border-[var(--cs-border)] bg-[var(--cs-surface)] px-3 py-2 text-sm"
                 />
               </div>

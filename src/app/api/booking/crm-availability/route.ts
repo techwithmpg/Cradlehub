@@ -8,6 +8,7 @@ import { getAvailableSlotsMulti } from "@/lib/engine/availability";
 import { resolveExactCrmBookingTime } from "@/lib/engine/exact-crm-booking-time";
 import { getCrmRoomSummaryAndAlternatives } from "@/lib/optimization/onsite-availability-adapter";
 import { validateBranchServiceEligibility } from "@/lib/services/service-catalog";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { serviceLineRequestSchema } from "@/lib/validations/booking";
 import { resolveBookingLineQuotes } from "@/lib/services/resolve-booking-line-quotes";
@@ -19,6 +20,7 @@ const crmAvailabilitySchema = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   time: z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/),
   staffId: z.guid("Invalid staff ID").optional(),
+  excludeBookingId: z.guid("Invalid booking ID").optional(),
   bookingMode: z.enum(["walkin", "phone", "home_service", "standard_future"]),
   deliveryType: z.enum(["in_spa", "home_service"]),
   includeDebug: z.boolean().optional(),
@@ -112,6 +114,49 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: access.error }, { status: access.status });
     }
 
+    let authorizedExcludeBookingId: string | undefined;
+    if (parsed.data.excludeBookingId) {
+      const admin = createAdminClient();
+      const { data: excludedBooking, error: excludeError } = await admin
+        .from("bookings")
+        .select("id, branch_id, status, booking_progress_status")
+        .eq("id", parsed.data.excludeBookingId)
+        .maybeSingle();
+
+      if (excludeError) {
+        return NextResponse.json(
+          { error: "Could not verify the booking being rescheduled." },
+          { status: 500 }
+        );
+      }
+
+      if (!excludedBooking || excludedBooking.branch_id !== parsed.data.branchId) {
+        return NextResponse.json(
+          {
+            error: "You cannot exclude availability for that booking.",
+            reasonCode: "invalid_exclude_booking",
+          },
+          { status: 403 }
+        );
+      }
+
+      if (
+        ["completed", "cancelled", "no_show", "in_progress"].includes(excludedBooking.status) ||
+        excludedBooking.booking_progress_status === "completed" ||
+        excludedBooking.booking_progress_status === "session_started"
+      ) {
+        return NextResponse.json(
+          {
+            error: "This booking can no longer be rescheduled.",
+            reasonCode: "booking_not_reschedulable",
+          },
+          { status: 400 }
+        );
+      }
+
+      authorizedExcludeBookingId = excludedBooking.id;
+    }
+
     if (!serviceEligibility.ok) {
       return NextResponse.json(
         {
@@ -140,6 +185,7 @@ export async function POST(request: NextRequest) {
         date: parsed.data.date,
         startTime: parsedTime.value.canonicalTime,
         staffId: parsed.data.staffId,
+        excludeBookingId: authorizedExcludeBookingId,
         bookingMode: parsed.data.bookingMode,
         deliveryType: parsed.data.deliveryType,
         includeDebug: Boolean(parsed.data.includeDebug && canSeeDebug),
@@ -151,6 +197,7 @@ export async function POST(request: NextRequest) {
             selectedDurationMinutes,
             date: parsed.data.date,
             deliveryMode: parsed.data.deliveryType,
+            excludeBookingId: authorizedExcludeBookingId,
             requireStaffServiceAssignment: parsed.data.deliveryType === "home_service",
             allowStaffTypeFallbackAlongsideAssignments: parsed.data.deliveryType !== "home_service",
           })
@@ -163,12 +210,28 @@ export async function POST(request: NextRequest) {
         requestedStartTime: parsedTime.value.canonicalTime,
         deliveryType: parsed.data.deliveryType,
         preferredStaffId: parsed.data.staffId,
+        excludeBookingId: authorizedExcludeBookingId,
         findAlternatives: true,
       }).catch(() => ({ roomSummary: null, alternatives: [] })),
     ]);
 
+    const roomBlocked =
+      parsed.data.deliveryType === "in_spa" &&
+      Boolean(unifiedInsight.roomSummary?.enforced) &&
+      (unifiedInsight.roomSummary?.availableRooms ?? 0) <= 0;
+
     return NextResponse.json({
       ...exactAvailability,
+      ...(roomBlocked && exactAvailability.available
+        ? {
+            available: false,
+            reasonCode: "blocked_by_room",
+            message:
+              (unifiedInsight.roomSummary?.activeTurnoverCount ?? 0) > 0
+                ? `No rooms or beds are available at this exact time (${unifiedInsight.roomSummary?.activeTurnoverCount} room(s) awaiting/undergoing cleaning turnover).`
+                : "All configured spa rooms or beds are occupied at this exact time.",
+          }
+        : {}),
       slots,
       roomSummary: unifiedInsight.roomSummary,
       nextBestAlternatives: unifiedInsight.alternatives,

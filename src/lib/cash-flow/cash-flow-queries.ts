@@ -573,7 +573,20 @@ export async function getCashFlowData(
   const unmatchedPayments = findUnmatchedBookingPayments(branchId, todayBookings, allTransactions);
   let bookingInflowTotal = 0;
   let homeServiceInflowTotal = 0;
+  let boutiqueRetailInflowTotal = 0;
+  let boutiqueRetailCount = 0;
   for (const tx of todayTransactions) {
+    const amount = (tx.financial_account_movements || []).reduce(
+      (sum, movement) => sum + Math.max(0, Number(movement.amount) || 0),
+      0
+    );
+    if (tx.transaction_type === "retail_sale" || tx.transaction_type === "voucher_sale") {
+      if (amount > 0) {
+        boutiqueRetailInflowTotal += amount;
+        boutiqueRetailCount += 1;
+      }
+      continue;
+    }
     if (tx.transaction_type !== "customer_payment" && tx.transaction_type !== "customer_deposit")
       continue;
     const linkedBookings =
@@ -583,10 +596,6 @@ export async function getCashFlowData(
           ? todayBookings.filter((booking) => booking.order_id === tx.source_id)
           : [];
     if (linkedBookings.length === 0) continue;
-    const amount = (tx.financial_account_movements || []).reduce(
-      (sum, movement) => sum + Math.max(0, Number(movement.amount) || 0),
-      0
-    );
     if (
       linkedBookings.every(
         (booking) => booking.type === "home_service" || booking.delivery_type === "home_service"
@@ -670,6 +679,26 @@ export async function getCashFlowData(
   }
   const expenseCount = expenseTransactions.length;
 
+  const summarizeTxType = (types: readonly string[], mode: "abs" | "inflow" = "abs") => {
+    const matched = todayTransactions.filter((tx) => types.includes(tx.transaction_type));
+    const total = matched.reduce(
+      (sum, tx) =>
+        sum +
+        (tx.financial_account_movements || []).reduce((mSum, m) => {
+          const val = Number(m.amount) || 0;
+          return mSum + (mode === "inflow" ? Math.max(0, val) : Math.abs(val));
+        }, 0),
+      0
+    );
+    return { count: matched.length, total };
+  };
+
+  const tipSummary = summarizeTxType(["tip_collection", "tip_disbursement"]);
+  const payrollSummary = summarizeTxType(["payroll_disbursement"]);
+  const refundSummary = summarizeTxType(["customer_refund"]);
+  const adjustmentSummary = summarizeTxType(["cash_adjustment"]);
+  const miscIncomeSummary = summarizeTxType(["other_income"], "inflow");
+
   // 5. Build Cash Flow Coverage categories (13 tiles matching visual reference)
   const coverage: CashFlowCoverageCategory[] = [
     {
@@ -697,6 +726,14 @@ export async function getCashFlowData(
       iconType: "credit_card",
     },
     {
+      id: "boutique_retail",
+      label: "Boutique Retail",
+      amount: boutiqueRetailInflowTotal,
+      countLabel: boutiqueRetailCount > 0 ? `${boutiqueRetailCount} sales` : "0 sales",
+      isAvailable: true,
+      iconType: "shopping_cart",
+    },
+    {
       id: "expenses",
       label: "Expenses",
       amount: totalExpenseOutflow,
@@ -708,10 +745,10 @@ export async function getCashFlowData(
     {
       id: "tips",
       label: "Tips",
-      amount: 0,
-      countLabel: "Not yet configured",
-      isAvailable: false,
-      statusText: "Not yet configured",
+      amount: tipSummary.total,
+      countLabel: `${tipSummary.count} logged`,
+      isAvailable: true,
+      statusText: `${tipSummary.count} logged`,
       iconType: "gift",
     },
     {
@@ -726,10 +763,10 @@ export async function getCashFlowData(
     {
       id: "payroll",
       label: "Payroll",
-      amount: 0,
-      countLabel: "Not yet configured",
-      isAvailable: false,
-      statusText: "Not yet configured",
+      amount: payrollSummary.total,
+      countLabel: payrollSummary.count > 0 ? `${payrollSummary.count} disbursements` : "0 disbursements",
+      isAvailable: payrollSummary.count > 0,
+      statusText: payrollSummary.count > 0 ? `${payrollSummary.count} disbursements` : "Fixed monthly (/owner/payroll)",
       iconType: "users",
     },
     {
@@ -754,36 +791,36 @@ export async function getCashFlowData(
       id: "transfers",
       label: "Transfers",
       amount: 0,
-      countLabel: "Not yet configured",
-      isAvailable: false,
-      statusText: "Not yet configured",
+      countLabel: "0 logged",
+      isAvailable: true,
+      statusText: "Recorded on account ledger",
       iconType: "arrows",
     },
     {
       id: "refunds",
       label: "Refunds",
-      amount: 0,
-      countLabel: "Not yet configured",
-      isAvailable: false,
-      statusText: "Not yet configured",
+      amount: refundSummary.total,
+      countLabel: `${refundSummary.count} refunded`,
+      isAvailable: true,
+      statusText: `${refundSummary.count} refunded`,
       iconType: "reply",
     },
     {
       id: "adjustments",
       label: "Adjustments",
-      amount: 0,
-      countLabel: "Not yet configured",
-      isAvailable: false,
-      statusText: "Not yet configured",
+      amount: adjustmentSummary.total,
+      countLabel: `${adjustmentSummary.count} adjusted`,
+      isAvailable: true,
+      statusText: `${adjustmentSummary.count} adjusted`,
       iconType: "sliders",
     },
     {
       id: "misc_income",
       label: "Misc Income",
-      amount: 0,
-      countLabel: "Not yet configured",
-      isAvailable: false,
-      statusText: "Not yet configured",
+      amount: miscIncomeSummary.total,
+      countLabel: `${miscIncomeSummary.count} logged`,
+      isAvailable: true,
+      statusText: `${miscIncomeSummary.count} logged`,
       iconType: "plus",
     },
   ];
@@ -803,13 +840,29 @@ export async function getCashFlowData(
 
     const timeStr = formatTimeString(tx.occurred_at || tx.recorded_at);
 
+    const paymentTypeLabel =
+      tx.transaction_type === "customer_deposit"
+        ? "Deposit"
+        : tx.transaction_type === "retail_sale"
+          ? "Retail Sale"
+          : tx.transaction_type === "voucher_sale"
+            ? "Voucher Sale"
+            : "Payment";
+
     recentPayments.push({
       id: tx.id,
       time: timeStr,
-      type: tx.transaction_type === "customer_deposit" ? "Deposit" : "Payment",
+      type: paymentTypeLabel,
       customerName: tx.notes || "Walk-in Customer",
       reference: tx.external_reference || `#TX-${tx.id.slice(0, 8)}`,
-      serviceDescription: tx.source_type ? `${tx.source_type.replace(/_/g, " ")}` : "Spa Service",
+      serviceDescription:
+        tx.transaction_type === "retail_sale"
+          ? "Boutique Retail Sale"
+          : tx.transaction_type === "voucher_sale"
+            ? "Gift Certificate Issuance"
+            : tx.source_type
+              ? `${tx.source_type.replace(/_/g, " ")}`
+              : "Spa Service",
       durationMinutes: null,
       paymentMethodDisplay,
       amount: totalAmount,
@@ -821,18 +874,33 @@ export async function getCashFlowData(
   // Build a fast lookup of customer names & service details by booking_id and order_id
   const sourceDisplayMap = new Map<string, { title: string; subtitle: string; serviceName: string }>();
 
-  const registerBookingForSourceLookup = (booking: any) => {
+  const registerBookingForSourceLookup = (booking: {
+    id?: string | null;
+    order_id?: string | null;
+    type?: string | null;
+    delivery_type?: string | null;
+    start_time?: string | null;
+    metadata?: unknown;
+    customers?: { full_name?: string | null } | Array<{ full_name?: string | null }> | null;
+    services?: { name?: string | null; duration_minutes?: number | null } | Array<{ name?: string | null; duration_minutes?: number | null }> | null;
+    booking_attendees?: { display_name?: string | null } | Array<{ display_name?: string | null }> | null;
+    booking_orders?: { order_number?: string | null } | Array<{ order_number?: string | null }> | null;
+  }) => {
     const cust = Array.isArray(booking.customers) ? booking.customers[0] : booking.customers;
     const svc = Array.isArray(booking.services) ? booking.services[0] : booking.services;
     const att = Array.isArray(booking.booking_attendees) ? booking.booking_attendees[0] : booking.booking_attendees;
     const ord = Array.isArray(booking.booking_orders) ? booking.booking_orders[0] : booking.booking_orders;
-    const meta = (booking.metadata && typeof booking.metadata === "object" ? booking.metadata : {}) as Record<string, any>;
+    const meta = (booking.metadata && typeof booking.metadata === "object" && !Array.isArray(booking.metadata)
+      ? booking.metadata
+      : {}) as { customer_name?: string | null; booking_order?: { organizer?: { full_name?: string | null } | null } | null };
 
+    // Prefer transaction-time booking/attendee snapshots over mutable customer profile fields
+    // so editing a customer name never rewrites historical ledger displays.
     const rawName =
-      cust?.full_name?.trim() ||
       att?.display_name?.trim() ||
-      meta?.customer_name ||
-      meta?.booking_order?.organizer?.full_name ||
+      meta?.customer_name?.trim() ||
+      meta?.booking_order?.organizer?.full_name?.trim() ||
+      cust?.full_name?.trim() ||
       "Walk-in Guest";
 
     const isHs = booking.type === "home_service" || booking.delivery_type === "home_service";

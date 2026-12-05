@@ -1,7 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { createBrowserClient } from "@supabase/ssr";
+import { useMemo, useRef, useState } from "react";
 import { ArrowLeftRight, Boxes, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -21,70 +20,116 @@ import {
   WorkspaceSection,
 } from "@/components/features/crm/shared/crm-workspace-primitives";
 import type { BoutiqueSkuKind, BoutiqueStockMatrixRow } from "@/lib/boutique/crm-boutique-model";
+import { adjustBoutiqueStockAction, transferBoutiqueStockAction } from "@/lib/boutique/boutique-actions";
+import {
+  clearPinnedIdempotencyKey,
+  resolvePinnedIdempotencyKey,
+  type PinnedAttemptState,
+} from "@/lib/idempotency/pinned-attempt";
 
 export function BoutiqueStockTab({
   rows,
+  currentBranchId,
+  onMutated,
 }: {
   rows: readonly BoutiqueStockMatrixRow[];
+  currentBranchId?: string;
+  onMutated?: () => void;
 }) {
   const [searchQuery, setSearchQuery] = useState("");
   const [kindFilter, setKindFilter] = useState<"all" | BoutiqueSkuKind>("all");
-  const [stockMap, setStockMap] = useState<Record<string, number>>({});
+  const [overrides, setOverrides] = useState<
+    Record<string, { onHand: number; reserved: number; available: number; isAvailable: boolean }>
+  >({});
 
   const [modalOpen, setModalOpen] = useState(false);
   const [isTransfer, setIsTransfer] = useState(false);
-  const [selectedSku, setSelectedSku] = useState("ginger-oil");
+  const [selectedSku, setSelectedSku] = useState(
+    rows.find((r) => r.isTracked)?.productId ?? "ginger-oil"
+  );
+  const branchHeaders = rows[0]?.branchAssignments ?? [];
   const [selectedBranchId, setSelectedBranchId] = useState(
-    rows[0]?.branchAssignments[0]?.branchId ?? "c1000000-0000-0000-0000-000000000001"
+    currentBranchId || branchHeaders[0]?.branchId || ""
   );
   const [targetBranchId, setTargetBranchId] = useState(
-    rows[0]?.branchAssignments[1]?.branchId ?? "c1000000-0000-0000-0000-000000000002"
+    branchHeaders.find((b) => b.branchId !== (currentBranchId || branchHeaders[0]?.branchId))
+      ?.branchId ?? ""
   );
-  const [deltaQty, setDeltaQty] = useState("5");
+  const [movementType, setMovementType] = useState<"opening_count" | "restock" | "adjustment">(
+    "restock"
+  );
+  const [deltaQty, setDeltaQty] = useState("10");
+  const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
-
-  const supabase = useMemo(
-    () =>
-      createBrowserClient(
-        process.env.NEXT_PUBLIC_SUPABASE_URL!,
-        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-      ),
-    []
-  );
-
-  const loadLiveStock = useCallback(async () => {
-    const { data } = await supabase
-      .from("boutique_branch_inventory")
-      .select("branch_id, stock_on_hand, boutique_products!inner(sku)");
-    if (data) {
-      const next: Record<string, number> = {};
-      for (const row of data as unknown as Array<{
-        branch_id: string;
-        stock_on_hand: number;
-        boutique_products: { sku: string };
-      }>) {
-        next[`${row.boutique_products.sku}-${row.branch_id}`] = row.stock_on_hand;
-      }
-      setStockMap(next);
-    }
-  }, [supabase]);
-
-  useEffect(() => {
-    loadLiveStock();
-  }, [loadLiveStock]);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const stockIdempotencyRef = useRef<PinnedAttemptState | null>(null);
 
   const handleSaveStock = async () => {
     setBusy(true);
+    setErrorMsg(null);
     const qty = Number(deltaQty) || 0;
-    await supabase.rpc("crm_adjust_boutique_stock", {
-      p_sku: selectedSku,
-      p_branch_id: selectedBranchId,
-      p_delta: isTransfer ? -Math.abs(qty) : qty,
-      p_transfer_to_branch_id: isTransfer ? targetBranchId : null,
+
+    if (isTransfer) {
+      const idempotencyKey = resolvePinnedIdempotencyKey(stockIdempotencyRef, "trf", {
+        fromBranchId: selectedBranchId,
+        toBranchId: targetBranchId,
+        sku: selectedSku,
+        quantity: Math.abs(qty),
+        reason: reason.trim() || "Inter-branch stock transfer",
+      });
+      const result = await transferBoutiqueStockAction({
+        fromBranchId: selectedBranchId,
+        toBranchId: targetBranchId,
+        sku: selectedSku,
+        quantity: Math.abs(qty),
+        reason: reason.trim() || "Inter-branch stock transfer",
+        idempotencyKey,
+      });
+      setBusy(false);
+      if (!result.ok) {
+        setErrorMsg(result.error);
+        return;
+      }
+      clearPinnedIdempotencyKey(stockIdempotencyRef);
+      setModalOpen(false);
+      setReason("");
+      onMutated?.();
+      return;
+    }
+
+    const adjustKey = resolvePinnedIdempotencyKey(stockIdempotencyRef, "adj", {
+      branchId: selectedBranchId,
+      sku: selectedSku,
+      delta: qty,
+      movementType,
+      reason: reason.trim() || `CRM ${movementType}`,
+    });
+    const result = await adjustBoutiqueStockAction({
+      branchId: selectedBranchId,
+      sku: selectedSku,
+      delta: qty,
+      movementType,
+      reason: reason.trim() || `CRM ${movementType}`,
+      idempotencyKey: adjustKey,
     });
     setBusy(false);
+    if (!result.ok) {
+      setErrorMsg(result.error);
+      return;
+    }
+    clearPinnedIdempotencyKey(stockIdempotencyRef);
+    setOverrides((prev) => ({
+      ...prev,
+      [`${selectedSku}::${selectedBranchId}`]: {
+        onHand: result.onHand,
+        reserved: result.reserved,
+        available: result.available,
+        isAvailable: result.isAvailable,
+      },
+    }));
     setModalOpen(false);
-    await loadLiveStock();
+    setReason("");
+    onMutated?.();
   };
 
   const filteredRows = useMemo(() => {
@@ -100,8 +145,6 @@ export function BoutiqueStockTab({
     });
   }, [rows, searchQuery, kindFilter]);
 
-  const branchHeaders = rows[0]?.branchAssignments ?? [];
-
   return (
     <div className="space-y-4">
       <WorkspaceNotice
@@ -109,21 +152,20 @@ export function BoutiqueStockTab({
         title={
           <span className="inline-flex items-center gap-2">
             <Boxes className="size-4 shrink-0 text-[#1F4E33]" aria-hidden="true" />
-            Live Branch Stock Ledger Enabled
+            Authoritative Branch Inventory Ledger
           </span>
         }
       >
         <p className="m-0 text-xs leading-5">
-          Physical retail and kit SKUs are tracked per branch in{" "}
-          <code>public.boutique_branch_inventory</code>. Use <strong>Adjust Stock</strong> for
-          restocks/audits or <strong>Transfer Stock</strong> to move units between Main Spa and SM
-          Bacolod.
+          All branches initialize at <strong>0 in stock</strong> until physical opening counts or
+          restocks are logged. Online pickup holds increment <code>Reserved</code> cleanly without
+          deducting <code>On Hand</code> until reception settlement.
         </p>
       </WorkspaceNotice>
 
       <WorkspaceSection
         title="Branch SKU Stock Readiness Matrix"
-        description="Live SKU inventory across active Bacolod sanctuaries."
+        description="Live SKU inventory (Available / On Hand / Reserved) across active Bacolod sanctuaries."
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Button
@@ -131,26 +173,28 @@ export function BoutiqueStockTab({
               size="sm"
               onClick={() => {
                 setIsTransfer(false);
-                setDeltaQty("5");
+                setErrorMsg(null);
                 setModalOpen(true);
               }}
             >
               <Plus className="size-3.5" aria-hidden="true" />
               <span>Adjust Stock</span>
             </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                setIsTransfer(true);
-                setDeltaQty("5");
-                setModalOpen(true);
-              }}
-            >
-              <ArrowLeftRight className="size-3.5" aria-hidden="true" />
-              <span>Transfer Stock</span>
-            </Button>
+            {branchHeaders.length > 1 ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setIsTransfer(true);
+                  setErrorMsg(null);
+                  setModalOpen(true);
+                }}
+              >
+                <ArrowLeftRight className="size-3.5" aria-hidden="true" />
+                <span>Transfer Stock</span>
+              </Button>
+            ) : null}
           </div>
         }
       >
@@ -204,21 +248,36 @@ export function BoutiqueStockTab({
                       {row.priceLabel}
                     </td>
                     {row.branchAssignments.map((cell) => {
-                      const count = stockMap[`${row.productId}-${cell.branchId}`];
+                      const live = overrides[`${row.productId}::${cell.branchId}`] ?? cell;
                       return (
                         <td key={`${row.productId}-${cell.branchId}`} className="px-3 py-3">
                           {row.skuKind === "voucher" ? (
                             <CrmStatusBadge
                               variant="info"
-                              label="Voucher (Unlimited Digital/Card)"
+                              label="Voucher (Serialized Ledger)"
                               size="sm"
                             />
                           ) : (
-                            <CrmStatusBadge
-                              variant={(count ?? 20) > 5 ? "active" : "warning"}
-                              label={`${count ?? 20} in stock`}
-                              size="sm"
-                            />
+                            <div className="space-y-1">
+                              <CrmStatusBadge
+                                variant={
+                                  !live.isAvailable
+                                    ? "neutral"
+                                    : live.available > 5
+                                      ? "active"
+                                      : "warning"
+                                }
+                                label={
+                                  live.isAvailable
+                                    ? `${live.available} avail`
+                                    : "Disabled at branch"
+                                }
+                                size="sm"
+                              />
+                              <div className="text-[11px] text-[var(--cs-text-muted)]">
+                                On hand: {live.onHand} · Reserved: {live.reserved}
+                              </div>
+                            </div>
                           )}
                         </td>
                       );
@@ -234,9 +293,10 @@ export function BoutiqueStockTab({
       <Dialog open={modalOpen} onOpenChange={setModalOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>{isTransfer ? "Transfer Branch Stock" : "Adjust Branch Stock"}</DialogTitle>
+            <DialogTitle>{isTransfer ? "Transfer Branch Stock" : "Record Stock Movement"}</DialogTitle>
             <DialogDescription>
-              Updates <code>public.boutique_branch_inventory</code> immediately.
+              Writes an audited movement row in <code>public.boutique_stock_movements</code> and
+              updates branch stock transactionally.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3 text-xs">
@@ -257,9 +317,7 @@ export function BoutiqueStockTab({
               </select>
             </div>
             <div>
-              <label className="block font-semibold">
-                {isTransfer ? "From Branch" : "Branch"}
-              </label>
+              <label className="block font-semibold">{isTransfer ? "From Branch" : "Branch"}</label>
               <select
                 value={selectedBranchId}
                 onChange={(e) => setSelectedBranchId(e.target.value)}
@@ -280,14 +338,31 @@ export function BoutiqueStockTab({
                   onChange={(e) => setTargetBranchId(e.target.value)}
                   className="mt-1 w-full rounded-lg border border-[var(--cs-border)] bg-[var(--cs-surface)] px-3 py-2 text-sm"
                 >
-                  {branchHeaders.map((b) => (
-                    <option key={b.branchId} value={b.branchId}>
-                      {b.branchName}
-                    </option>
-                  ))}
+                  {branchHeaders
+                    .filter((b) => b.branchId !== selectedBranchId)
+                    .map((b) => (
+                      <option key={b.branchId} value={b.branchId}>
+                        {b.branchName}
+                      </option>
+                    ))}
                 </select>
               </div>
-            ) : null}
+            ) : (
+              <div>
+                <label className="block font-semibold">Movement Type</label>
+                <select
+                  value={movementType}
+                  onChange={(e) =>
+                    setMovementType(e.target.value as "opening_count" | "restock" | "adjustment")
+                  }
+                  className="mt-1 w-full rounded-lg border border-[var(--cs-border)] bg-[var(--cs-surface)] px-3 py-2 text-sm"
+                >
+                  <option value="opening_count">Opening Physical Count</option>
+                  <option value="restock">Supplier Restock (+)</option>
+                  <option value="adjustment">Manual Audit Adjustment (+/-)</option>
+                </select>
+              </div>
+            )}
             <div>
               <label className="block font-semibold">
                 {isTransfer ? "Quantity to Transfer" : "Quantity Delta (+ to add, - to deduct)"}
@@ -299,6 +374,17 @@ export function BoutiqueStockTab({
                 className="mt-1 w-full rounded-lg border border-[var(--cs-border)] bg-[var(--cs-surface)] px-3 py-2 text-sm"
               />
             </div>
+            <div>
+              <label className="block font-semibold">Audit Note / Reason</label>
+              <input
+                type="text"
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                placeholder="e.g. Initial shelf count or supplier delivery"
+                className="mt-1 w-full rounded-lg border border-[var(--cs-border)] bg-[var(--cs-surface)] px-3 py-2 text-sm"
+              />
+            </div>
+            {errorMsg ? <p className="font-semibold text-red-600">{errorMsg}</p> : null}
           </div>
           <DialogFooter>
             <Button type="button" variant="outline" size="sm" onClick={() => setModalOpen(false)}>

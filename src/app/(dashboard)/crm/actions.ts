@@ -118,7 +118,13 @@ export async function updateCustomerAction(rawInput: unknown) {
   }
   revalidatePath("/crm/customers");
   revalidatePath(`/crm/${customerId}`);
-  if (ctx.branchId) invalidateTag(cacheTags.crmWorkspace(ctx.branchId));
+  revalidatePath("/crm/today");
+  revalidatePath("/crm/bookings");
+  revalidatePath("/crm/cash-flow");
+  if (ctx.branchId) {
+    invalidateTag(cacheTags.crmWorkspace(ctx.branchId));
+    invalidateTag(cacheTags.crmBookings(ctx.branchId));
+  }
   return { success: true };
 }
 

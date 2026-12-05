@@ -35,6 +35,7 @@ export function CradleLiveBoard({
   const router = useRouter(),
     rootRef = useRef<HTMLDivElement>(null);
   const [now, setNow] = useState(() => Date.parse(initial.refreshedAt));
+  const serverOffsetRef = useRef(0);
   const [expanded, setExpanded] = useState(false),
     [windowError, setWindowError] = useState<string | null>(null);
   const [online, setOnline] = useState(true),
@@ -50,11 +51,16 @@ export function CradleLiveBoard({
     }
     pending.current = window.setTimeout(() => {
       pending.current = null;
-      setTimeoutAt(Date.now());
+      setTimeoutAt(Date.now() + serverOffsetRef.current);
     }, 15000);
     router.refresh();
   }, [router, fixture]);
   useEffect(() => {
+    const parsedRefresh = Date.parse(initial.refreshedAt);
+    if (!fixture && Number.isFinite(parsedRefresh)) {
+      serverOffsetRef.current = parsedRefresh - Date.now();
+      queueMicrotask(() => setNow(parsedRefresh));
+    }
     if (pending.current !== null) {
       clearTimeout(pending.current);
       pending.current = null;
@@ -63,7 +69,7 @@ export function CradleLiveBoard({
       queued.current = false;
       refresh();
     }
-  }, [initial.refreshedAt, refresh]);
+  }, [initial.refreshedAt, refresh, fixture]);
   useEffect(() => {
     const onFull = () => setExpanded(Boolean(document.fullscreenElement));
     const onNet = () => {
@@ -72,13 +78,13 @@ export function CradleLiveBoard({
     };
     const onVisible = () => {
       if (!document.hidden) {
-        if (!fixture) setNow(Date.now());
+        if (!fixture) setNow(Date.now() + serverOffsetRef.current);
         refresh();
       }
     };
     const initialNetwork = window.setTimeout(() => setOnline(navigator.onLine), 0);
     const tick = window.setInterval(() => {
-      if (!document.hidden && !fixture) setNow(Date.now());
+      if (!document.hidden && !fixture) setNow(Date.now() + serverOffsetRef.current);
     }, 1000);
     const poll = window.setInterval(refresh, 15000);
     document.addEventListener("fullscreenchange", onFull);
@@ -125,7 +131,11 @@ export function CradleLiveBoard({
       .on("postgres_changes", { event: "*", schema: "public", table: "financial_transactions", filter }, queueRefresh)
       .on("postgres_changes", { event: "*", schema: "public", table: "workflow_tasks", filter }, queueRefresh)
       .on("postgres_changes", { event: "*", schema: "public", table: "attendance_exceptions", filter }, queueRefresh)
-      .subscribe();
+      .subscribe((status) => {
+        if (!disposed && (status === "CHANNEL_ERROR" || status === "TIMED_OUT")) {
+          queueRefresh();
+        }
+      });
     return () => {
       disposed = true;
       if (debounce !== null) window.clearTimeout(debounce);
@@ -250,9 +260,13 @@ export function CradleLiveBoard({
           {windowError}
         </div>
       )}
-      {initial.errors.length > 0 && (
+      {(initial.errors.length > 0 || !fixture && (!online || timeoutAt > snapshot || now - snapshot > 150000)) && (
         <div className={s.notice} role="alert">
-          {initial.errors.join(" · ")}
+          {!online
+            ? "Offline: Live updates paused until network connection is restored."
+            : timeoutAt > snapshot || now - snapshot > 150000
+              ? `Live feed may be delayed (${age} min since last refresh). Verify connection or tap Refresh.`
+              : initial.errors.join(" · ")}
         </div>
       )}
       <div className={s.main}>

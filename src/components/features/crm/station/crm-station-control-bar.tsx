@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { usePathname, useRouter } from "next/navigation";
 import { createBrowserClient } from "@supabase/ssr";
@@ -20,23 +20,28 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "sonner";
+import { canonicalizeSystemRole } from "@/constants/staff";
+import type { LiveHandoverSignal } from "@/lib/queries/front-desk-duty-contract";
+import type { LiveStationDutySignalsResponse } from "@/app/api/crm/station-duty/route";
+import {
+  closeCashSessionAction,
+  handoverCashSessionAction,
+} from "@/lib/cash-flow/cash-flow-actions";
+import {
+  clearPinnedIdempotencyKey,
+  resolvePinnedIdempotencyKey,
+  type PinnedAttemptState,
+} from "@/lib/idempotency/pinned-attempt";
 
 export type StationRole = "intake" | "cashier";
-
-type StationAssignmentRecord = {
-  station_role: StationRole;
-  terminal_label: string;
-  active_staff_id: string | null;
-  active_staff_name: string | null;
-  shift_label: string | null;
-  updated_at: string;
-};
 
 type ClockedInCrmStaff = {
   staffId: string;
   fullName: string;
   clockedInAt: string;
 };
+
+type LiveAdvisoryAlert = NonNullable<LiveHandoverSignal["recommendedAlert"]>;
 
 const LOCAL_STATION_ROLE_KEY = "cradlehub:pc_station_role";
 const LOCAL_STATION_ASSIGNMENTS_KEY = "cradlehub:branch_station_assignments";
@@ -99,13 +104,21 @@ function StationControls({
   const [handoverWizardOpen, setHandoverWizardOpen] = useState(false);
   const [handoverStep, setHandoverStep] = useState<1 | 2 | 3>(1);
   const [incomingClockInAlert, setIncomingClockInAlert] = useState<ClockedInCrmStaff | null>(null);
+  const [liveAdvisoryAlert, setLiveAdvisoryAlert] = useState<LiveAdvisoryAlert | null>(null);
+  const [dismissedAdvisoryKey, setDismissedAdvisoryKey] = useState<string | null>(null);
   const [targetStationForHandover, setTargetStationForHandover] = useState<StationRole | "both">("both");
   const [incomingOperatorName, setIncomingOperatorName] = useState("");
+  const [incomingStaffId, setIncomingStaffId] = useState("");
   const [incomingStaffList, setIncomingStaffList] = useState<Array<{ id: string; name: string }>>([]);
   const [drawerExpectedCash, setDrawerExpectedCash] = useState<number>(0);
   const [drawerCountedCash, setDrawerCountedCash] = useState<string>("");
   const [activeCashSessionId, setActiveCashSessionId] = useState<string | null>(null);
+  const [activeCashCustodianId, setActiveCashCustodianId] = useState<string | null>(null);
   const [handoverNotes, setHandoverNotes] = useState("");
+  const countedCashEditedRef = useRef(false);
+  const lastToastedSignalKeyRef = useRef<string | null>(null);
+  const handoverKeyRef = useRef<PinnedAttemptState | null>(null);
+  const dayCloseKeyRef = useRef<PinnedAttemptState | null>(null);
   const [queueAudit, setQueueAudit] = useState({
     inServiceCount: 0,
     waitingCount: 0,
@@ -123,40 +136,26 @@ function StationControls({
   // Load PC Station preference + active operators
   const loadStationState = useCallback(async () => {
     if (typeof window === "undefined") return;
-    const savedPcRole = window.localStorage.getItem(LOCAL_STATION_ROLE_KEY) as StationRole | null;
-    if (savedPcRole === "intake" || savedPcRole === "cashier") {
-      setThisPcStation(savedPcRole);
-    } else if (pathname.startsWith("/crm/cash-flow") || pathname.startsWith("/crm/reconciliation")) {
-      setThisPcStation("cashier");
-    }
-
-    // Try reading from crm_station_assignments table first, fallback to localStorage
     try {
-      const { data: rows, error } = await supabase
-        .from("crm_station_assignments")
-        .select("*")
-        .eq("branch_id", branchId);
-      if (!error && rows && rows.length > 0) {
-        for (const r of rows as StationAssignmentRecord[]) {
-          if (r.station_role === "intake" && r.active_staff_name) {
-            setIntakeOperator(r.active_staff_name);
-          }
-          if (r.station_role === "cashier" && r.active_staff_name) {
-            setCashierOperator(r.active_staff_name);
-          }
-        }
-      } else {
-        const localRaw = window.localStorage.getItem(`${LOCAL_STATION_ASSIGNMENTS_KEY}:${branchId}`);
-        if (localRaw) {
-          const parsed = JSON.parse(localRaw);
-          if (parsed.intake) setIntakeOperator(parsed.intake);
-          if (parsed.cashier) setCashierOperator(parsed.cashier);
-        }
+      const savedPcRole = window.localStorage.getItem(LOCAL_STATION_ROLE_KEY) as StationRole | null;
+      if (savedPcRole === "intake" || savedPcRole === "cashier") {
+        setThisPcStation(savedPcRole);
+      } else if (pathname.startsWith("/crm/cash-flow") || pathname.startsWith("/crm/reconciliation")) {
+        setThisPcStation("cashier");
+      }
+
+      const localRaw = window.localStorage.getItem(`${LOCAL_STATION_ASSIGNMENTS_KEY}:${branchId}`);
+      if (localRaw) {
+        const parsed = JSON.parse(localRaw) as { intake?: string; cashier?: string };
+        if (parsed.intake) setIntakeOperator(parsed.intake);
+        if (parsed.cashier) setCashierOperator(parsed.cashier);
       }
     } catch {
-      // fallback silently
+      if (pathname.startsWith("/crm/cash-flow") || pathname.startsWith("/crm/reconciliation")) {
+        setThisPcStation("cashier");
+      }
     }
-  }, [branchId, pathname, supabase]);
+  }, [branchId, pathname]);
 
   // Load live operational counts & active cash drawer for Handover / Day Close wizards
   const loadOperationalSnapshot = useCallback(async () => {
@@ -169,7 +168,7 @@ function StationControls({
         .eq("booking_date", today),
       supabase
         .from("cash_sessions")
-        .select("id, opening_float, current_custodian_id, opened_by")
+        .select("id, opening_float, opened_at, cash_drawer_account_id, current_custodian_id, opened_by")
         .eq("branch_id", branchId)
         .eq("status", "open")
         .order("opened_at", { ascending: false })
@@ -183,7 +182,7 @@ function StationControls({
 
     const bList = bookingsRes.data ?? [];
     setQueueAudit({
-      inServiceCount: bList.filter((b) => b.booking_progress_status === "in_service").length,
+      inServiceCount: bList.filter((b) => b.booking_progress_status === "session_started").length,
       waitingCount: bList.filter((b) => b.booking_progress_status === "checked_in").length,
       unpaidCompletedCount: bList.filter(
         (b) =>
@@ -198,15 +197,38 @@ function StationControls({
     const openDrawer = cashSessionRes.data?.[0];
     if (openDrawer) {
       setActiveCashSessionId(openDrawer.id);
+      setActiveCashCustodianId(openDrawer.current_custodian_id ?? openDrawer.opened_by ?? null);
       const floatAmt = Number(openDrawer.opening_float ?? 0);
-      setDrawerExpectedCash(floatAmt);
-      if (!drawerCountedCash) setDrawerCountedCash(floatAmt.toFixed(2));
+      let computedExpected = floatAmt;
+      if (openDrawer.cash_drawer_account_id) {
+        let movQuery = supabase
+          .from("financial_account_movements")
+          .select("amount, financial_transactions!inner(status, business_date, created_at)")
+          .eq("financial_account_id", openDrawer.cash_drawer_account_id)
+          .eq("financial_transactions.status", "posted")
+          .eq("financial_transactions.business_date", today);
+        if (openDrawer.opened_at) {
+          movQuery = movQuery.gte("financial_transactions.created_at", openDrawer.opened_at);
+        }
+        const { data: movementRows } = await movQuery;
+        if (Array.isArray(movementRows)) {
+          const netCashDelta = movementRows.reduce((sum, row) => sum + (Number(row.amount) || 0), 0);
+          computedExpected = Math.round((floatAmt + netCashDelta) * 100) / 100;
+        }
+      }
+      setDrawerExpectedCash(computedExpected);
+      if (!countedCashEditedRef.current || !drawerCountedCash) {
+        setDrawerCountedCash(computedExpected.toFixed(2));
+      }
+    } else {
+      setActiveCashSessionId(null);
+      setActiveCashCustodianId(null);
     }
 
     const crmEligible = (staffRes.data ?? [])
       .filter((s) =>
         ["crm", "manager", "store_manager", "assistant_manager", "owner"].includes(
-          String(s.system_role)
+          canonicalizeSystemRole(String(s.system_role ?? ""))
         )
       )
       .map((s) => ({
@@ -214,101 +236,248 @@ function StationControls({
         name: s.nickname || s.full_name,
       }));
     setIncomingStaffList(crmEligible);
-    if (!incomingOperatorName && crmEligible.length > 0) {
-      const other = crmEligible.find((s) => s.name !== currentStaffName) ?? crmEligible[0]!;
+    if (!incomingStaffId && crmEligible.length > 0) {
+      const other =
+        crmEligible.find((s) => (currentStaffId ? s.id !== currentStaffId : s.name !== currentStaffName)) ??
+        crmEligible[0]!;
+      setIncomingStaffId(other.id);
       setIncomingOperatorName(other.name);
     }
-  }, [branchId, currentStaffName, drawerCountedCash, incomingOperatorName, supabase]);
+  }, [branchId, currentStaffId, currentStaffName, drawerCountedCash, incomingStaffId, supabase]);
+
+  const evaluateLiveDutySignals = useCallback(async () => {
+    if (typeof fetch !== "function") return;
+    let res: LiveStationDutySignalsResponse | null = null;
+    try {
+      const response = await fetch(
+        `/api/crm/station-duty?branchId=${encodeURIComponent(branchId)}`,
+        { cache: "no-store" }
+      );
+      if (!response.ok) return;
+      const parsed = (await response.json()) as Partial<LiveStationDutySignalsResponse>;
+      if (!parsed.ok || !parsed.signal) return;
+      res = parsed as LiveStationDutySignalsResponse;
+    } catch {
+      return;
+    }
+
+    const liveCustodianName = res.activeCashSession?.custodianName ?? null;
+    if (liveCustodianName) {
+      setCashierOperator(liveCustodianName);
+      setActiveCashSessionId(res.activeCashSession?.id ?? null);
+      setActiveCashCustodianId(res.activeCashSession?.custodianId ?? null);
+    }
+
+    const alert = res.signal.recommendedAlert;
+    setLiveAdvisoryAlert(alert);
+
+    if (alert?.kind === "incoming_clocked_in" && alert.staffId && alert.fullName) {
+      const formattedTime = alert.checkedInAt
+        ? new Date(alert.checkedInAt).toLocaleTimeString("en-PH", {
+            hour: "numeric",
+            minute: "2-digit",
+          })
+        : new Date().toLocaleTimeString("en-PH", { hour: "numeric", minute: "2-digit" });
+      setIncomingClockInAlert({
+        staffId: alert.staffId,
+        fullName: alert.fullName,
+        clockedInAt: formattedTime,
+      });
+      setIncomingStaffId(alert.staffId);
+      setIncomingOperatorName(alert.fullName);
+      const signalKey = `incoming:${alert.staffId}:${alert.checkedInAt ?? ""}`;
+      if (lastToastedSignalKeyRef.current !== signalKey) {
+        lastToastedSignalKeyRef.current = signalKey;
+        toast.info(`Shift Change Detected: ${alert.fullName} is clocked in. Review & start Handover when ready.`);
+      }
+    } else if (!alert || alert.kind !== "incoming_clocked_in") {
+      setIncomingClockInAlert(null);
+    }
+  }, [branchId]);
 
   useEffect(() => {
-    void loadStationState();
-    void loadOperationalSnapshot();
-  }, [loadStationState, loadOperationalSnapshot]);
+    let active = true;
+    queueMicrotask(() => {
+      if (!active) return;
+      void loadStationState();
+      void loadOperationalSnapshot();
+      void evaluateLiveDutySignals();
+    });
+    const interval = window.setInterval(() => {
+      if (!active || document.visibilityState !== "visible") return;
+      void loadOperationalSnapshot();
+      void evaluateLiveDutySignals();
+    }, 60_000);
+    const onFocus = () => {
+      if (!active) return;
+      void loadOperationalSnapshot();
+      void evaluateLiveDutySignals();
+    };
+    window.addEventListener("focus", onFocus);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [evaluateLiveDutySignals, loadOperationalSnapshot, loadStationState]);
 
-  // Listen in realtime for CRM Staff Clock-Ins to automatically trigger Shift Handover!
+  // Listen in realtime for CRM clock-ins, cash drawer custody changes, schedule overrides, and transactions
   useEffect(() => {
-    const channel = supabase
-      .channel(`crm-shift-handover-${branchId}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "INSERT",
-          schema: "public",
-          table: "attendance_checkins",
-          filter: `branch_id=eq.${branchId}`,
-        },
-        async (payload) => {
-          const row = payload.new as { staff_id?: string; check_type?: string; checked_at?: string };
-          if (!row?.staff_id || (row.check_type && row.check_type !== "clock_in" && row.check_type !== "in")) {
-            return;
-          }
-          // Check if the clocked-in staff member is a CRM / Front Desk operator different from the current one
-          const { data: staffRow } = await supabase
-            .from("staff")
-            .select("id, full_name, nickname, system_role")
-            .eq("id", row.staff_id)
-            .maybeSingle();
+    const handleCheckinChange = async (payload: { new?: Record<string, unknown> }) => {
+      const row = payload.new as {
+        staff_id?: string;
+        status?: string;
+        checked_out_at?: string | null;
+        checked_in_at?: string | null;
+        is_test?: boolean | null;
+      };
+      if (!row?.staff_id || row.is_test || row.checked_out_at || row.status !== "checked_in") {
+        void evaluateLiveDutySignals();
+        return;
+      }
+      if (currentStaffId && row.staff_id === currentStaffId) {
+        return;
+      }
 
-          if (
-            staffRow &&
-            ["crm", "manager", "store_manager", "assistant_manager"].includes(
-              String(staffRow.system_role)
-            )
-          ) {
-            const incomingName = staffRow.nickname || staffRow.full_name;
-            if (incomingName !== currentStaffName) {
-              setIncomingClockInAlert({
-                staffId: staffRow.id,
-                fullName: incomingName,
-                clockedInAt: new Date().toLocaleTimeString("en-PH", {
-                  hour: "numeric",
-                  minute: "2-digit",
-                }),
-              });
-              setIncomingOperatorName(incomingName);
-              void loadOperationalSnapshot();
-              toast.info(
-                `Shift Change Detected: ${incomingName} just clocked in. Please initiate Station Handover.`
-              );
-            }
+      const { data: staffRow } = await supabase
+        .from("staff")
+        .select("id, full_name, nickname, system_role")
+        .eq("id", row.staff_id)
+        .maybeSingle();
+
+      if (
+        staffRow &&
+        ["crm", "manager", "store_manager", "assistant_manager"].includes(
+          canonicalizeSystemRole(String(staffRow.system_role ?? ""))
+        )
+      ) {
+        const incomingName = staffRow.nickname || staffRow.full_name;
+        const isDifferentOperator = currentStaffId
+          ? staffRow.id !== currentStaffId
+          : incomingName !== currentStaffName;
+        if (isDifferentOperator) {
+          setIncomingClockInAlert({
+            staffId: staffRow.id,
+            fullName: incomingName,
+            clockedInAt: new Date(row.checked_in_at ?? Date.now()).toLocaleTimeString("en-PH", {
+              hour: "numeric",
+              minute: "2-digit",
+            }),
+          });
+          setIncomingStaffId(staffRow.id);
+          setIncomingOperatorName(incomingName);
+          void loadOperationalSnapshot();
+          void evaluateLiveDutySignals();
+          const signalKey = `incoming:${staffRow.id}:${row.checked_in_at ?? ""}`;
+          if (lastToastedSignalKeyRef.current !== signalKey) {
+            lastToastedSignalKeyRef.current = signalKey;
+            toast.info(
+              `Shift Change Detected: ${incomingName} just clocked in. Please initiate Station Handover.`
+            );
           }
         }
-      )
-      .subscribe();
+      }
+    };
+
+    const channel = supabase.channel(`crm-shift-handover-${branchId}`);
+    const firstSub = channel.on(
+      "postgres_changes",
+      {
+        event: "INSERT",
+        schema: "public",
+        table: "staff_shift_checkins",
+        filter: `branch_id=eq.${branchId}`,
+      },
+      handleCheckinChange
+    );
+
+    const subscribeStatus = (status: string) => {
+      if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+        void loadOperationalSnapshot();
+        void evaluateLiveDutySignals();
+      }
+    };
+
+    if (typeof (firstSub as { on?: unknown }).on === "function") {
+      (firstSub as typeof channel)
+        .on(
+          "postgres_changes",
+          {
+            event: "UPDATE",
+            schema: "public",
+            table: "staff_shift_checkins",
+            filter: `branch_id=eq.${branchId}`,
+          },
+          handleCheckinChange
+        )
+        .on(
+          "postgres_changes",
+          {
+            event: "*",
+            schema: "public",
+            table: "cash_sessions",
+            filter: `branch_id=eq.${branchId}`,
+          },
+          () => {
+            void loadOperationalSnapshot();
+            void evaluateLiveDutySignals();
+          }
+        )
+        .on(
+          "postgres_changes",
+          {
+            event: "*",
+            schema: "public",
+            table: "schedule_overrides",
+          },
+          () => {
+            void evaluateLiveDutySignals();
+          }
+        )
+        .on(
+          "postgres_changes",
+          {
+            event: "INSERT",
+            schema: "public",
+            table: "financial_transactions",
+            filter: `branch_id=eq.${branchId}`,
+          },
+          () => {
+            void loadOperationalSnapshot();
+          }
+        )
+        .subscribe(subscribeStatus);
+    } else {
+      firstSub.subscribe(subscribeStatus);
+    }
 
     return () => {
       void supabase.removeChannel(channel);
     };
-  }, [branchId, currentStaffName, loadOperationalSnapshot, supabase]);
+  }, [
+    branchId,
+    currentStaffId,
+    currentStaffName,
+    evaluateLiveDutySignals,
+    loadOperationalSnapshot,
+    supabase,
+  ]);
 
   const handleBindThisPc = async (stationRole: StationRole) => {
     setThisPcStation(stationRole);
-    window.localStorage.setItem(LOCAL_STATION_ROLE_KEY, stationRole);
-
     const nextIntake = stationRole === "intake" ? currentStaffName : intakeOperator;
     const nextCashier = stationRole === "cashier" ? currentStaffName : cashierOperator;
     if (stationRole === "intake") setIntakeOperator(currentStaffName);
     if (stationRole === "cashier") setCashierOperator(currentStaffName);
 
-    window.localStorage.setItem(
-      `${LOCAL_STATION_ASSIGNMENTS_KEY}:${branchId}`,
-      JSON.stringify({ intake: nextIntake, cashier: nextCashier })
-    );
-
     try {
-      await supabase.from("crm_station_assignments").upsert(
-        {
-          branch_id: branchId,
-          station_role: stationRole,
-          terminal_label: stationRole === "intake" ? "PC-1 (Cradle Intake)" : "PC-2 (Cashier POS)",
-          active_staff_id: currentStaffId ?? null,
-          active_staff_name: currentStaffName,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: "branch_id,station_role" }
+      window.localStorage.setItem(LOCAL_STATION_ROLE_KEY, stationRole);
+      window.localStorage.setItem(
+        `${LOCAL_STATION_ASSIGNMENTS_KEY}:${branchId}`,
+        JSON.stringify({ intake: nextIntake, cashier: nextCashier })
       );
     } catch {
-      // fallback if SQL table not yet migrated
+      // ignore storage restrictions
     }
 
     toast.success(
@@ -325,6 +494,47 @@ function StationControls({
     }
     setBusy(true);
     try {
+      const transfersCashCustody =
+        Boolean(activeCashSessionId) &&
+        (targetStationForHandover === "cashier" || targetStationForHandover === "both");
+      const incomingStaffMember =
+        incomingStaffList.find((s) => s.id === incomingStaffId) ??
+        incomingStaffList.find((s) => s.name === incomingOperatorName);
+
+      if (transfersCashCustody && activeCashSessionId) {
+        if (!incomingStaffMember?.id) {
+          toast.error("Incoming operator staff ID could not be resolved for cash custody handover.");
+          return;
+        }
+        const countedVal = Number(drawerCountedCash);
+        if (!Number.isFinite(countedVal) || countedVal < 0) {
+          toast.error("Enter a valid non-negative physical cash count before transferring custody.");
+          return;
+        }
+        if (activeCashCustodianId && incomingStaffMember.id === activeCashCustodianId) {
+          toast.error("Incoming custodian cannot be the same staff member already holding the drawer.");
+          return;
+        }
+        const handoverKey = resolvePinnedIdempotencyKey(handoverKeyRef, "station_handover", {
+          sessionId: activeCashSessionId,
+          incomingCustodianId: incomingStaffMember.id,
+          countedCash: countedVal,
+          notes: handoverNotes.trim() || null,
+        });
+        const res = await handoverCashSessionAction({
+          sessionId: activeCashSessionId,
+          incomingCustodianId: incomingStaffMember.id,
+          countedCash: countedVal,
+          notes: handoverNotes.trim() || undefined,
+          idempotencyKey: handoverKey,
+        });
+        if (!res.ok) {
+          toast.error(res.error);
+          return;
+        }
+        clearPinnedIdempotencyKey(handoverKeyRef);
+      }
+
       const nextIntake =
         targetStationForHandover === "intake" || targetStationForHandover === "both"
           ? incomingOperatorName
@@ -337,46 +547,58 @@ function StationControls({
       setIntakeOperator(nextIntake);
       setCashierOperator(nextCashier);
 
-      window.localStorage.setItem(
-        `${LOCAL_STATION_ASSIGNMENTS_KEY}:${branchId}`,
-        JSON.stringify({ intake: nextIntake, cashier: nextCashier })
-      );
-
-      // Persist to crm_station_assignments if table exists
       try {
-        if (targetStationForHandover === "intake" || targetStationForHandover === "both") {
-          await supabase.from("crm_station_assignments").upsert(
-            {
-              branch_id: branchId,
-              station_role: "intake",
-              terminal_label: "PC-1 (Cradle Intake)",
-              active_staff_name: nextIntake,
-              updated_at: new Date().toISOString(),
-            },
-            { onConflict: "branch_id,station_role" }
-          );
-        }
-        if (targetStationForHandover === "cashier" || targetStationForHandover === "both") {
-          await supabase.from("crm_station_assignments").upsert(
-            {
-              branch_id: branchId,
-              station_role: "cashier",
-              terminal_label: "PC-2 (Cashier POS)",
-              active_staff_name: nextCashier,
-              updated_at: new Date().toISOString(),
-            },
-            { onConflict: "branch_id,station_role" }
-          );
-        }
+        window.localStorage.setItem(
+          `${LOCAL_STATION_ASSIGNMENTS_KEY}:${branchId}`,
+          JSON.stringify({ intake: nextIntake, cashier: nextCashier })
+        );
       } catch {
-        // ignore if table not yet migrated
+        // ignore storage restrictions
       }
 
       setHandoverWizardOpen(false);
       setIncomingClockInAlert(null);
       setHandoverStep(1);
-      toast.success(`Station handover to ${incomingOperatorName} completed!`);
-      router.refresh();
+      toast.success(
+        transfersCashCustody
+          ? `Drawer custody and station handover to ${incomingOperatorName} recorded.`
+          : `Station handover to ${incomingOperatorName} completed.`
+      );
+      void loadOperationalSnapshot();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCompleteDayCloseWizard = async () => {
+    setBusy(true);
+    try {
+      if (activeCashSessionId) {
+        const counted = Number(dayCloseCashCount);
+        if (dayCloseCashCount === "" || !Number.isFinite(counted) || counted < 0) {
+          toast.error("Enter a valid non-negative physical closing cash count.");
+          return;
+        }
+        const closeKey = resolvePinnedIdempotencyKey(dayCloseKeyRef, "station_day_close", {
+          sessionId: activeCashSessionId,
+          countedCash: counted,
+          closingNote: dayCloseNotes.trim() || null,
+        });
+        const res = await closeCashSessionAction({
+          sessionId: activeCashSessionId,
+          countedCash: counted,
+          closingNote: dayCloseNotes.trim() || undefined,
+          idempotencyKey: closeKey,
+        });
+        if (!res.ok) {
+          toast.error(res.error);
+          return;
+        }
+        clearPinnedIdempotencyKey(dayCloseKeyRef);
+      }
+      setDayCloseWizardOpen(false);
+      toast.success("Cash drawer closed. Opening Daily Reconciliation...");
+      router.push("/crm/reconciliation");
     } finally {
       setBusy(false);
     }
@@ -454,6 +676,7 @@ function StationControls({
             <button
               type="button"
               onClick={() => {
+                countedCashEditedRef.current = false;
                 void loadOperationalSnapshot();
                 setHandoverStep(1);
                 setHandoverWizardOpen(true);
@@ -509,6 +732,8 @@ function StationControls({
               <button
                 type="button"
                 onClick={() => {
+                  countedCashEditedRef.current = false;
+                  setIncomingStaffId(incomingClockInAlert.staffId);
                   setIncomingOperatorName(incomingClockInAlert.fullName);
                   setHandoverStep(1);
                   setHandoverWizardOpen(true);
@@ -520,6 +745,45 @@ function StationControls({
               <button
                 type="button"
                 onClick={() => setIncomingClockInAlert(null)}
+                className="rounded-lg border border-amber-300 bg-white px-2 py-1 text-[11px] font-semibold text-amber-900"
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        ) : liveAdvisoryAlert &&
+          (liveAdvisoryAlert.kind === "incoming_late" || liveAdvisoryAlert.kind === "shift_ended_open_drawer") &&
+          dismissedAdvisoryKey !== `${liveAdvisoryAlert.kind}:${liveAdvisoryAlert.staffId ?? ""}` ? (
+          <div className="fixed left-1/2 top-[58px] z-40 flex w-[min(92vw,760px)] -translate-x-1/2 flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50/95 px-4 py-2.5 text-xs text-amber-950 shadow-lg backdrop-blur-xs">
+            <div className="flex items-center gap-2">
+              <Clock className="size-4 shrink-0 text-amber-700" />
+              <span>
+                <strong>Handover Advisory:</strong> {liveAdvisoryAlert.message}
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  countedCashEditedRef.current = false;
+                  if (liveAdvisoryAlert.staffId && liveAdvisoryAlert.fullName) {
+                    setIncomingStaffId(liveAdvisoryAlert.staffId);
+                    setIncomingOperatorName(liveAdvisoryAlert.fullName);
+                  }
+                  setHandoverStep(1);
+                  setHandoverWizardOpen(true);
+                }}
+                className="rounded-lg bg-[#164B36] px-3 py-1 font-bold text-white hover:bg-[#113A2A]"
+              >
+                Review Queue / Handover
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setDismissedAdvisoryKey(
+                    `${liveAdvisoryAlert.kind}:${liveAdvisoryAlert.staffId ?? ""}`
+                  )
+                }
                 className="rounded-lg border border-amber-300 bg-white px-2 py-1 text-[11px] font-semibold text-amber-900"
               >
                 Dismiss
@@ -628,7 +892,10 @@ function StationControls({
                       type="number"
                       step="0.01"
                       value={drawerCountedCash}
-                      onChange={(e) => setDrawerCountedCash(e.target.value)}
+                      onChange={(e) => {
+                        countedCashEditedRef.current = true;
+                        setDrawerCountedCash(e.target.value);
+                      }}
                       className="mt-1 h-10 w-full rounded-xl border border-[#DCD4CA] bg-white px-3 text-sm font-bold"
                     />
                   </label>
@@ -653,16 +920,22 @@ function StationControls({
                   <label className="block font-bold text-[#493F37]">
                     Incoming CRM Operator
                     <select
-                      value={incomingOperatorName}
-                      onChange={(e) => setIncomingOperatorName(e.target.value)}
+                      value={incomingStaffId || incomingOperatorName}
+                      onChange={(e) => {
+                        const match = incomingStaffList.find(
+                          (st) => st.id === e.target.value || st.name === e.target.value
+                        );
+                        setIncomingStaffId(match?.id ?? "");
+                        setIncomingOperatorName(match?.name ?? e.target.value);
+                      }}
                       className="mt-1 h-10 w-full rounded-xl border border-[#DCD4CA] bg-white px-3 text-sm font-bold text-[#1E1916]"
                     >
                       {incomingStaffList.map((st) => (
-                        <option key={st.id} value={st.name}>
+                        <option key={st.id} value={st.id}>
                           {st.name}
                         </option>
                       ))}
-                      {!incomingStaffList.some((s) => s.name === incomingOperatorName) && incomingOperatorName ? (
+                      {!incomingStaffList.some((s) => s.id === incomingStaffId || s.name === incomingOperatorName) && incomingOperatorName ? (
                         <option value={incomingOperatorName}>{incomingOperatorName}</option>
                       ) : null}
                     </select>
@@ -769,7 +1042,7 @@ function StationControls({
               {dayCloseStep === 1 ? (
                 <>
                   <p className="text-[#5C5349]">
-                    <strong>Step 1 — Unresolved Sessions & Unpaid Bookings Check:</strong> Ensure all today's appointments are completed and settled before closing the day.
+                    <strong>Step 1 — Unresolved Sessions & Unpaid Bookings Check:</strong> Ensure all today&apos;s appointments are completed and settled before closing the day.
                   </p>
                   <div className="grid grid-cols-2 gap-2.5 rounded-xl border border-[#EAE4DC] bg-[#FAF8F5] p-3.5">
                     <div>
@@ -825,7 +1098,7 @@ function StationControls({
               {dayCloseStep === 3 ? (
                 <>
                   <p className="text-[#5C5349]">
-                    <strong>Step 3 — Seal Ledger & Submit Day Close:</strong> Proceed to final reconciliation sign-off to lock today's Cash Flow & Close Drawer.
+                    <strong>Step 3 — Seal Ledger & Submit Day Close:</strong> Proceed to final reconciliation sign-off to lock today&apos;s Cash Flow & Close Drawer.
                   </p>
                   <div className="rounded-xl border border-[#EAE4DC] bg-[#FAF8F5] p-3.5 space-y-1.5">
                     <div className="flex justify-between">
@@ -874,15 +1147,18 @@ function StationControls({
                   <>
                     <button
                       type="button"
-                      onClick={() => {
-                        setDayCloseWizardOpen(false);
-                        toast.success("Opening Day Close & Drawer Seal...");
-                        router.push("/crm/cash-flow?tab=day-close");
-                      }}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#164B36] px-4 py-2 font-bold text-white"
+                      disabled={busy}
+                      onClick={() => void handleCompleteDayCloseWizard()}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#164B36] px-4 py-2 font-bold text-white disabled:opacity-50"
                     >
                       <CheckCircle2 className="size-4" />
-                      <span>Finalize in Cash Flow Day Close</span>
+                      <span>
+                        {busy
+                          ? "Closing Drawer…"
+                          : activeCashSessionId
+                            ? "Close Drawer & Open Reconciliation"
+                            : "Open Reconciliation Sheet"}
+                      </span>
                     </button>
                     <button
                       type="button"

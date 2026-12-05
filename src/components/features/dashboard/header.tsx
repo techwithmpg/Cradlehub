@@ -2,7 +2,8 @@ import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import Link from "next/link";
-import { ChevronDown, HelpCircle, LogOut, Settings, Shuffle, UserRound } from "lucide-react";
+import { ChevronDown, HelpCircle, Settings, Shuffle, UserRound } from "lucide-react";
+import { HeaderLogoutSubmitButton } from "./header-logout-button";
 import { WorkspaceSwitchLink } from "@/components/shared/workspace-switch-link";
 import { UserAvatar } from "@/components/shared/user-avatar";
 import { NotificationBell } from "@/components/features/notifications/notification-bell";
@@ -184,13 +185,7 @@ export function Header({
 
             <div className="my-1 h-px bg-[var(--cs-border-soft)]" />
             <form action={logoutAction}>
-              <button
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm text-[var(--cs-text-muted)] transition hover:bg-[var(--cs-surface-warm)] focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-[var(--cs-sand)]/30"
-                type="submit"
-              >
-                <LogOut className="size-4" />
-                Logout
-              </button>
+              <HeaderLogoutSubmitButton />
             </form>
           </div>
         </details>

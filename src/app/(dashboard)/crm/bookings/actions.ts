@@ -12,6 +12,8 @@ import {
   prepareHomeServiceDispatch,
   recordBookingFollowup,
   rescheduleBooking,
+  updateBookingNotes,
+  mapBookingConflictError,
   type BookingOperationResult,
   confirmCrmBooking,
   confirmHomeServiceHandoff,
@@ -40,6 +42,8 @@ import {
 import { resolveStaffScheduleExceptionSignals } from "@/lib/bookings/staff-schedule-exception-signals";
 import { getDevBypassLayoutStaff, isDevAuthBypassEnabled } from "@/lib/dev-bypass";
 import { autoAssignBookingResource, isResourceAvailable } from "@/lib/engine/resource-availability";
+import { getBranchBusinessDate } from "@/lib/engine/slot-time";
+import { isResourceInActiveTurnover } from "@/lib/staff-pwa/utility-turnover";
 import { logError } from "@/lib/logger";
 import { createNotification, resolveNotificationsForEntity } from "@/lib/notifications/create";
 import { getNotificationTargetPath } from "@/lib/notifications/notification-targets";
@@ -222,6 +226,12 @@ export async function rescheduleBookingAction(rawInput: unknown): Promise<Bookin
   return rescheduleBooking(ctx, rawInput);
 }
 
+export async function updateBookingNotesAction(rawInput: unknown): Promise<BookingOperationResult> {
+  const ctx = await getCrmActionsContext();
+  if (!ctx) return { success: false, error: "Unauthorized" };
+  return updateBookingNotes(ctx, rawInput);
+}
+
 export async function resolveStaffScheduleExceptionAction(
   rawInput: unknown
 ): Promise<{ success: boolean; error?: string }> {
@@ -266,7 +276,12 @@ export async function resolveStaffScheduleExceptionAction(
     .eq("branch_id", booking.branch_id)
     .select("id");
 
-  if (error) return { success: false, error: error.message };
+  if (error) {
+    return {
+      success: false,
+      error: error.code === "23P01" ? mapBookingConflictError(error) : error.message,
+    };
+  }
   if (!updatedRows || updatedRows.length === 0) {
     return { success: false, error: "Staff review could not be resolved." };
   }
@@ -365,27 +380,52 @@ export async function getRoomAssignmentOptionsAction(
           excludeBookingId: booking.id,
         });
 
+  const isTodayBooking = booking.booking_date === getBranchBusinessDate();
   const resourceOptions: RoomAssignmentResourceOption[] = [];
   for (const resource of activeResources) {
-    const available = await isResourceAvailable({
-      resourceId: resource.id,
-      date: booking.booking_date,
-      startTime: booking.start_time,
-      endTime: booking.end_time ?? booking.start_time,
-      excludeBookingId: booking.id,
-    });
+    const [available, turnoverState] = await Promise.all([
+      isResourceAvailable({
+        resourceId: resource.id,
+        date: booking.booking_date,
+        startTime: booking.start_time,
+        endTime: booking.end_time ?? booking.start_time,
+        excludeBookingId: booking.id,
+      }),
+      isTodayBooking
+        ? isResourceInActiveTurnover(resource.id)
+            .then((active): "clear" | "in_turnover" | "unavailable" =>
+              active ? "in_turnover" : "clear"
+            )
+            .catch((err): "unavailable" => {
+              logError("crm.room_options_turnover_check_failed", {
+                bookingId: booking.id,
+                resourceId: resource.id,
+                error: err,
+              });
+              return "unavailable";
+            })
+        : Promise.resolve<"clear" | "in_turnover" | "unavailable">("clear"),
+    ]);
 
+    const usable = available && turnoverState === "clear";
     const isCurrent = resource.id === booking.resource_id;
-    const isRecommended = resource.id === recommendedResourceId;
+    const isRecommended = resource.id === recommendedResourceId && usable;
     resourceOptions.push({
       id: resource.id,
       name: resource.name,
       type: resource.type ?? null,
       capacity: resource.capacity ?? null,
-      isAvailable: available || isCurrent,
+      isAvailable: usable || isCurrent,
       isCurrent,
       isRecommended,
-      reason: available || isCurrent ? "Available for this time" : "Unavailable for this time",
+      reason:
+        turnoverState === "in_turnover"
+          ? "Undergoing cleaning turnover"
+          : turnoverState === "unavailable"
+            ? "Could not verify room cleaning status"
+            : available || isCurrent
+              ? "Available for this time"
+              : "Unavailable for this time",
     });
   }
 
@@ -437,14 +477,42 @@ export async function assignBookingRoomAction(
     return { success: false, error: "Selected room is not available for this branch." };
   }
 
-  const available = await isResourceAvailable({
-    resourceId: resource.id,
-    date: booking.booking_date,
-    startTime: booking.start_time,
-    endTime: booking.end_time ?? booking.start_time,
-    excludeBookingId: booking.id,
-  });
+  const [available, turnoverState] = await Promise.all([
+    isResourceAvailable({
+      resourceId: resource.id,
+      date: booking.booking_date,
+      startTime: booking.start_time,
+      endTime: booking.end_time ?? booking.start_time,
+      excludeBookingId: booking.id,
+    }),
+    booking.booking_date === getBranchBusinessDate()
+      ? isResourceInActiveTurnover(resource.id)
+          .then((active): "clear" | "in_turnover" | "unavailable" =>
+            active ? "in_turnover" : "clear"
+          )
+          .catch((err): "unavailable" => {
+            logError("crm.assign_room_turnover_check_failed", {
+              bookingId: booking.id,
+              resourceId: resource.id,
+              error: err,
+            });
+            return "unavailable";
+          })
+      : Promise.resolve<"clear" | "in_turnover" | "unavailable">("clear"),
+  ]);
 
+  if (turnoverState === "unavailable") {
+    return {
+      success: false,
+      error: "Could not verify room cleaning status. Check Utility rooms before assigning.",
+    };
+  }
+  if (turnoverState === "in_turnover") {
+    return {
+      success: false,
+      error: "Selected room is still undergoing turnover cleaning. Wait for Utility to mark it ready.",
+    };
+  }
   if (!available) {
     return { success: false, error: "The selected room is no longer available for this time." };
   }
@@ -456,7 +524,12 @@ export async function assignBookingRoomAction(
     .eq("branch_id", booking.branch_id)
     .select("id");
 
-  if (error) return { success: false, error: error.message };
+  if (error) {
+    return {
+      success: false,
+      error: error.code === "23P01" ? mapBookingConflictError(error) : error.message,
+    };
+  }
   if (!updatedRows || updatedRows.length === 0) {
     return {
       success: false,
@@ -684,7 +757,7 @@ export async function confirmBookingPaymentAction(
       body: `A confirmed Home Service trip is assigned to you on ${booking.booking_date} at ${booking.start_time}.`,
       entityType: "booking",
       entityId: bookingId,
-      actionHref: `/driver/jobs/${bookingId}`,
+      actionHref: `/staff/driver/trips/${bookingId}`,
       priority: "high",
       requiresAction: true,
       dedupeKey: `booking:${bookingId}:driver_assignment_confirmed`,

@@ -28,6 +28,7 @@ import { resolveConfiguredWorkbookSources } from "@/lib/integrations/google-shee
 import { ownerScopeSearch, resolveOwnerOperationalScope } from "@/lib/owner/operational-scope";
 import { toWorkspaceBookingRow } from "@/lib/owner/owner-bookings-query";
 import type { WorkspaceBookingRow } from "@/components/features/bookings/booking-workspace-types";
+import { triggerUtilityRoomTurnoverOnServiceCompletion } from "@/lib/staff-pwa/utility-turnover";
 
 // ── Auth: owner only ──────────────────────────────────────────────────────
 async function requireOwner() {
@@ -122,6 +123,12 @@ export async function ownerUpdateBookingStatusAction(rawInput: unknown) {
     .eq("id", parsed.data.bookingId);
 
   if (error) return { success: false, error: error.message };
+  if (parsed.data.status === "completed") {
+    await triggerUtilityRoomTurnoverOnServiceCompletion({
+      bookingId: parsed.data.bookingId,
+      actorStaffId: ctx.me.id ?? null,
+    }).catch(() => null);
+  }
   revalidatePath("/owner");
   revalidatePath("/owner/bookings");
   if (booking?.branch_id) {
@@ -331,13 +338,20 @@ export async function ownerUpdateBookingPaymentAction(rawInput: unknown) {
   const { data: before } = await ctx.supabase
     .from("bookings")
     .select(
-      "branch_id, status, booking_progress_status, session_completed_at, payment_method, payment_status, amount_paid, payment_reference"
+      "order_id, branch_id, status, booking_progress_status, session_completed_at, payment_method, payment_status, amount_paid, payment_reference"
     )
     .eq("id", bookingId)
     .single();
 
   if (!before) {
     return { success: false, error: "Booking not found" };
+  }
+
+  if ((before as { order_id?: string | null }).order_id) {
+    return {
+      success: false,
+      error: "Order-backed bookings must be settled through Cash Flow / Order Payment.",
+    };
   }
 
   const paymentGate = getBookingPaymentGate({

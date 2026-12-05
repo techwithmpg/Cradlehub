@@ -273,6 +273,18 @@ export function CrmBookingsOperationsGrid({
   const [expanded, setExpanded] = useState<string | null>(null);
   const [modal, setModal] = useState<BookingModalState>(null);
   const groups = useMemo(() => groupCrmBookings(bookings, true), [bookings]);
+  const reconciledModal = useMemo<BookingModalState>(() => {
+    if (!modal) return null;
+    if (modal.type === "details") {
+      const targetId = modal.selectedLineId ?? modal.group.primaryBookingId;
+      const freshGroup =
+        groups.find((item) => item.displayId === modal.group.displayId) ??
+        groups.find((item) => item.lines.some((line) => line.id === targetId));
+      return freshGroup ? { ...modal, group: freshGroup } : modal;
+    }
+    const freshBooking = bookings.find((item) => item.id === modal.booking.id);
+    return freshBooking ? { ...modal, booking: freshBooking } : modal;
+  }, [modal, groups, bookings]);
   const entries = useMemo(() => {
     const base = groups.flatMap<Entry>((group) => mode === "grouped" && group.lines.length > 1
       ? [{ group, line: group.lines[0]!, grouped: true }]
@@ -460,7 +472,7 @@ export function CrmBookingsOperationsGrid({
         onOpen={(group, line) => openDetails(group, line)}
         onRefresh={onChanged} /></div>
     </div>
-    <BookingsModalStack state={modal} onStateChange={setModal} onChanged={onChanged} onArrived={() => onChanged?.()} paymentAction={paymentAction} />
+    <BookingsModalStack state={reconciledModal} onStateChange={setModal} onChanged={onChanged} onArrived={() => onChanged?.()} paymentAction={paymentAction} />
     {initialSelectedId && <span className="sr-only">Selected booking loaded</span>}
   </div>;
 }

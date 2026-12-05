@@ -19,6 +19,7 @@ type JsonRecord = Record<string, unknown>;
 
 export type DailyScheduleBooking = {
   id: string;
+  order_id?: string | null;
   start_time: string;
   end_time: string;
   service_id?: string | null;
@@ -93,6 +94,7 @@ type ScheduleStaffMetaRow = OperationalStaffFlags & {
 
 type BookingQueryRow = {
   id: string;
+  order_id?: string | null;
   staff_id: string | null;
   start_time: string | null;
   end_time: string | null;
@@ -197,6 +199,7 @@ function buildBookingsByStaff(rows: BookingQueryRow[]): Map<string, DailySchedul
     const list = bookingsByStaff.get(row.staff_id) ?? [];
     list.push({
       id: row.id,
+      order_id: row.order_id ?? null,
       start_time: row.start_time,
       end_time: row.end_time,
       service_id: row.service_id ?? null,
@@ -350,7 +353,7 @@ export async function getDailySchedule(params: {
     supabase
       .from("bookings")
       .select(
-        "id, staff_id, start_time, end_time, status, type, delivery_type, resource_id, service_id, payment_method, payment_status, amount_paid, services(name, metadata), customers(full_name), resource:branch_resources!bookings_resource_id_fkey(name, type, capacity)"
+        "id, order_id, staff_id, start_time, end_time, status, type, delivery_type, resource_id, service_id, payment_method, payment_status, amount_paid, services(name, metadata), customers(full_name), resource:branch_resources!bookings_resource_id_fkey(name, type, capacity)"
       )
       .eq("branch_id", params.branchId)
       .eq("booking_date", params.date)
@@ -375,16 +378,16 @@ export async function getDailySchedule(params: {
       .or(`attendance_business_date.eq.${params.date},shift_date.eq.${params.date}`),
     homeStaffRows.length > 0
       ? getResolvedStaffSchedulesForDate({
-          supabase,
-          branchId: params.branchId,
-          date: params.date,
-          staff: homeStaffRows.map((staff) => ({
-            id: staff.id,
-            staff_type: staff.staff_type,
-            system_role: staff.system_role,
-            operational: true,
-          })),
-        })
+        supabase,
+        branchId: params.branchId,
+        date: params.date,
+        staff: homeStaffRows.map((staff) => ({
+          id: staff.id,
+          staff_type: staff.staff_type,
+          system_role: staff.system_role,
+          operational: true,
+        })),
+      })
       : Promise.resolve(new Map()),
   ]);
 

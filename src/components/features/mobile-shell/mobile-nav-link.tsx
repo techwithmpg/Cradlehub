@@ -79,7 +79,6 @@ export function MobileNavLink({
     } catch {
       // Best-effort prefetch
     }
-    emitMobileInstantNav(targetHref);
   }
 
   function handleClick(event: MouseEvent<HTMLAnchorElement>) {

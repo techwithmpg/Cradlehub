@@ -13,7 +13,6 @@ function bearerToken(request: NextRequest): string | null {
 }
 
 function isAuthorized(request: NextRequest): boolean {
-  if (process.env.NODE_ENV !== "production") return true;
   const secret = process.env.CRON_SECRET;
   if (!secret) {
     logError("attendance.closing_interventions.missing_cron_secret");

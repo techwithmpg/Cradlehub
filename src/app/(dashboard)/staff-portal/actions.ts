@@ -7,6 +7,7 @@ import { z } from "zod";
 import { cookies } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { hasActiveReceivingAssistanceAssignment } from "@/lib/staff/interbranch-assistance-eligibility";
 import { getMyUpcomingBookings, getMyMonthlyStats } from "@/lib/queries/bookings";
 import { attachBranchResources } from "@/lib/queries/booking-resources";
 import { getStaffSchedule, getStaffOverrides, getBlockedTimes } from "@/lib/queries/staff";
@@ -35,7 +36,10 @@ import {
   portalAvailabilityCopy,
   type StaffPortalClockOutAvailability,
 } from "@/lib/staff-portal/attendance";
-import { triggerUtilityRoomTurnoverOnServiceCompletion } from "@/lib/staff-pwa/utility-turnover";
+import {
+  isResourceInActiveTurnover,
+  triggerUtilityRoomTurnoverOnServiceCompletion,
+} from "@/lib/staff-pwa/utility-turnover";
 import { publishServiceTransition } from "@/lib/bookings/service-transition-notifications";
 import { getProviderBusinessDate } from "@/lib/staff-pwa/provider-date";
 import { getActiveAssistanceAssignmentForStaffAtBranch } from "@/lib/staff/interbranch-assistance-eligibility";
@@ -184,17 +188,52 @@ export async function resolvePortalClockOutEligibilityAction(): Promise<StaffPor
 
   let registeredDevice = false;
   if (rawCredential) {
+    const credentialHash = hashSecret(rawCredential);
     const device = await admin
       .from("staff_devices")
       .select("id")
       .eq("staff_id", staff.id)
       .eq("branch_id", openCheckinResult.data.branch_id)
-      .eq("device_fingerprint_hash", hashSecret(rawCredential))
+      .eq("device_fingerprint_hash", credentialHash)
       .eq("status", "active")
       .lte("trusted_after", new Date().toISOString())
       .is("revoked_at", null)
       .maybeSingle();
     registeredDevice = Boolean(device.data && !device.error);
+
+    // Borrowed staff clocked in at a non-home branch may clock out using their registered
+    // home-branch device when backed by an active Priority 1 attendance assignment or Stage C assistance.
+    if (!registeredDevice && staff.branch_id && staff.branch_id !== openCheckinResult.data.branch_id) {
+      const [hasReceivingAssistance, branchAssignRes] = await Promise.all([
+        hasActiveReceivingAssistanceAssignment({
+          staffId: staff.id,
+          receivingBranchId: openCheckinResult.data.branch_id,
+          supabase: admin,
+        }).catch(() => false),
+        admin
+          .from("staff_attendance_branch_assignments")
+          .select("id")
+          .eq("staff_id", staff.id)
+          .eq("branch_id", openCheckinResult.data.branch_id)
+          .eq("status", "active")
+          .is("revoked_at", null)
+          .limit(1)
+          .maybeSingle(),
+      ]);
+      if (hasReceivingAssistance || Boolean(branchAssignRes.data && !branchAssignRes.error)) {
+        const homeDevice = await admin
+          .from("staff_devices")
+          .select("id")
+          .eq("staff_id", staff.id)
+          .eq("branch_id", staff.branch_id)
+          .eq("device_fingerprint_hash", credentialHash)
+          .eq("status", "active")
+          .lte("trusted_after", new Date().toISOString())
+          .is("revoked_at", null)
+          .maybeSingle();
+        registeredDevice = Boolean(homeDevice.data && !homeDevice.error);
+      }
+    }
   }
 
   try {
@@ -836,6 +875,8 @@ export type BookingProgressResult =
         | "INVALID_TRANSITION"
         | "ALREADY_COMPLETED"
         | "PERMISSION_DENIED"
+        | "ROOM_IN_TURNOVER"
+        | "TURNOVER_CHECK_UNAVAILABLE"
         | "DATABASE_ERROR";
       message: string;
     };
@@ -864,7 +905,7 @@ export async function updateBookingProgressAction({
   const { data: booking, error: fetchError } = await supabase
     .from("bookings")
     .select(
-      "id, staff_id, branch_id, booking_date, type, delivery_type, status, booking_progress_status, driver_id"
+      "id, staff_id, branch_id, resource_id, booking_date, type, delivery_type, status, booking_progress_status, driver_id"
     )
     .eq("id", bookingId)
     .single();
@@ -1079,6 +1120,35 @@ export async function updateBookingProgressAction({
   let alreadyTransitioned = false;
 
   if (nextStatus === "session_started") {
+    const resourceId = (booking as { resource_id?: string | null }).resource_id ?? null;
+    if (resourceId && bookingType !== "home_service") {
+      let inTurnover = false;
+      try {
+        inTurnover = await isResourceInActiveTurnover(resourceId);
+      } catch (turnoverError) {
+        logError("staff_progress.start_service_turnover_check_failed", {
+          bookingId,
+          resourceId,
+          actorId: me.id,
+          error: turnoverError,
+        });
+        return {
+          ok: false,
+          code: "TURNOVER_CHECK_UNAVAILABLE",
+          message:
+            "Could not verify room cleaning status. Check Utility rooms before starting service.",
+        };
+      }
+      if (inTurnover) {
+        return {
+          ok: false,
+          code: "ROOM_IN_TURNOVER",
+          message:
+            "Assigned room is awaiting or undergoing cleaning turnover. Complete room turnover in Utility before starting service.",
+        };
+      }
+    }
+
     const result = await supabase.rpc("start_booking_service_session", {
       p_booking_id: bookingId,
       p_source: "staff_portal",
@@ -1122,6 +1192,14 @@ export async function updateBookingProgressAction({
   }
 
   if (rpcError) {
+    if (rpcError.message.includes("ROOM_IN_TURNOVER")) {
+      return {
+        ok: false,
+        code: "ROOM_IN_TURNOVER",
+        message:
+          "Assigned room is awaiting or undergoing cleaning turnover. Complete room turnover in Utility before starting service.",
+      };
+    }
     logError("staff_progress.update_failed", {
       bookingId,
       actorId: me.id,

@@ -5,6 +5,10 @@ import { afterEach, expect, it, vi } from "vitest";
 import { CrmStationControlBar } from "@/components/features/crm/station/crm-station-control-bar";
 
 const { channel, pathname } = vi.hoisted(() => ({ channel: vi.fn(), pathname: vi.fn() }));
+vi.mock("@/lib/cash-flow/cash-flow-actions", () => ({
+  closeCashSessionAction: vi.fn(),
+  handoverCashSessionAction: vi.fn(),
+}));
 vi.mock("next/navigation", () => ({ usePathname: pathname, useRouter: () => ({}) }));
 vi.mock("@supabase/ssr", () => ({
   createBrowserClient: () => {

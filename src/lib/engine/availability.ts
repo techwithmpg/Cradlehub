@@ -78,6 +78,7 @@ type ScheduleOverrideRow = {
 };
 
 type BlockingBookingRow = {
+  id?: string;
   staff_id: string;
   start_time: string;
   end_time: string;
@@ -243,24 +244,131 @@ function totalBlockMinutes(
   }, 0);
 }
 
+function normalizeMinuteWindow(startTime: string, endTime: string): { start: number; end: number } {
+  const start = timeToMinutes(startTime);
+  let end = timeToMinutes(endTime);
+  if (end <= start) end += 1440;
+  return { start, end };
+}
+
+function slotOverlapsNormalizedWindow(
+  slotStart: number,
+  checkMinutes: number,
+  window: { start: number; end: number }
+): boolean {
+  if (rangesOverlap(slotStart, slotStart + checkMinutes, window.start, window.end)) {
+    return true;
+  }
+  return (
+    window.end > 1440 &&
+    rangesOverlap(slotStart + 1440, slotStart + 1440 + checkMinutes, window.start, window.end)
+  );
+}
+
+/**
+ * When rescheduling an existing booking, `get_available_slots` SQL RPC still sees
+ * the target booking row as busy. Re-enable slots on that staff member that were
+ * blocked solely by `excludeBookingId` (after verifying no other blocking booking
+ * or blocked_times entry occupies the window).
+ */
+async function unblockSlotsBlockedOnlyByExcludedBooking(input: {
+  supabase: AdminClient;
+  date: string;
+  slots: AvailabilitySlot[];
+  blockMinutes: number;
+  defaultBlockMinutes: number;
+  excludeBookingId?: string;
+}): Promise<AvailabilitySlot[]> {
+  if (!input.excludeBookingId || input.slots.length === 0 || !input.slots.some((s) => !s.available)) {
+    return input.slots;
+  }
+
+  const { data: dayBookings, error } = await input.supabase
+    .from("bookings")
+    .select("id, staff_id, start_time, end_time, status, hold_expires_at")
+    .eq("booking_date", input.date);
+  if (error || !Array.isArray(dayBookings)) {
+    return input.slots;
+  }
+
+  const rows = dayBookings as BlockingBookingRow[];
+  const excludedBooking = rows.find((row) => row.id === input.excludeBookingId);
+  if (!excludedBooking?.staff_id) {
+    return input.slots;
+  }
+
+  const targetStaffId = excludedBooking.staff_id;
+  if (!input.slots.some((slot) => !slot.available && slot.staff_id === targetStaffId)) {
+    return input.slots;
+  }
+
+  let blockedTimeRows: Array<{ start_time: string; end_time: string }> = [];
+  try {
+    const blockedRes = await input.supabase
+      .from("blocked_times")
+      .select("start_time, end_time")
+      .eq("staff_id", targetStaffId)
+      .eq("block_date", input.date);
+    if (!blockedRes?.error && Array.isArray(blockedRes?.data)) {
+      blockedTimeRows = blockedRes.data as Array<{ start_time: string; end_time: string }>;
+    }
+  } catch {
+    blockedTimeRows = [];
+  }
+
+  const now = new Date();
+  const excludedWindow = normalizeMinuteWindow(
+    excludedBooking.start_time,
+    excludedBooking.end_time
+  );
+  const otherWindows = [
+    ...rows
+      .filter(
+        (row) =>
+          row.id !== input.excludeBookingId &&
+          row.staff_id === targetStaffId &&
+          bookingBlocksAvailability(row, now)
+      )
+      .map((row) => normalizeMinuteWindow(row.start_time, row.end_time)),
+    ...blockedTimeRows.map((row) => normalizeMinuteWindow(row.start_time, row.end_time)),
+  ];
+  const excludedCheckMinutes = Math.max(input.blockMinutes, input.defaultBlockMinutes);
+
+  return input.slots.map((slot) => {
+    if (slot.available || slot.staff_id !== targetStaffId) {
+      return slot;
+    }
+    const slotStart = timeToMinutes(slot.slot_time);
+    if (!slotOverlapsNormalizedWindow(slotStart, excludedCheckMinutes, excludedWindow)) {
+      return slot;
+    }
+    const blockedByOther = otherWindows.some((window) =>
+      slotOverlapsNormalizedWindow(slotStart, input.blockMinutes, window)
+    );
+    return blockedByOther ? slot : { ...slot, available: true };
+  });
+}
+
 async function filterSlotsForFullBookingWindow(input: {
   supabase: AdminClient;
   date: string;
   slots: AvailabilitySlot[];
   blockMinutes: number;
+  excludeBookingId?: string;
 }): Promise<AvailabilitySlot[]> {
   const staffIds = Array.from(new Set(input.slots.map((slot) => slot.staff_id)));
   if (staffIds.length === 0) return input.slots;
   const { data, error } = await input.supabase.from("bookings")
-    .select("staff_id, start_time, end_time, status, hold_expires_at")
+    .select("id, staff_id, start_time, end_time, status, hold_expires_at")
     .eq("booking_date", input.date).in("staff_id", staffIds);
   if (error) throw new Error(`Could not verify full booking window: ${error.message}`);
   const now = new Date();
   const blocked = new Map<string, Array<{ start: number; end: number }>>();
   for (const booking of (data ?? []) as BlockingBookingRow[]) {
+    if (input.excludeBookingId && booking.id === input.excludeBookingId) continue;
     if (!bookingBlocksAvailability(booking, now)) continue;
     const windows = blocked.get(booking.staff_id) ?? [];
-    windows.push({ start: timeToMinutes(booking.start_time), end: timeToMinutes(booking.end_time) });
+    windows.push(normalizeMinuteWindow(booking.start_time, booking.end_time));
     blocked.set(booking.staff_id, windows);
   }
   return input.slots.map((slot) => {
@@ -578,6 +686,7 @@ export async function getAvailableSlots(params: {
   requireStaffServiceAssignment?: boolean;
   allowStaffTypeFallbackAlongsideAssignments?: boolean;
   selectedDurationMinutes?: number;
+  excludeBookingId?: string;
 }): Promise<AvailabilitySlot[]> {
   const today = getBranchBusinessDate();
   if (params.date < today) return [];
@@ -593,6 +702,7 @@ export async function getAvailableSlots(params: {
 
   const supabase = createAdminClient();
   const serviceTimings = await getServiceTimings(supabase, params.branchId, [params.serviceId]);
+  const defaultBlockMinutes = totalBlockMinutes([params.serviceId], serviceTimings);
   const blockMinutes = totalBlockMinutes([params.serviceId], serviceTimings,
     params.selectedDurationMinutes === undefined ? undefined : [params.selectedDurationMinutes]);
 
@@ -626,8 +736,25 @@ export async function getAvailableSlots(params: {
     slots = slotGroups.flat();
   }
 
+  if (params.excludeBookingId) {
+    slots = await unblockSlotsBlockedOnlyByExcludedBooking({
+      supabase,
+      date: params.date,
+      slots,
+      blockMinutes,
+      defaultBlockMinutes,
+      excludeBookingId: params.excludeBookingId,
+    });
+  }
+
   if (params.selectedDurationMinutes !== undefined) {
-    slots = await filterSlotsForFullBookingWindow({ supabase, date: params.date, slots, blockMinutes });
+    slots = await filterSlotsForFullBookingWindow({
+      supabase,
+      date: params.date,
+      slots,
+      blockMinutes,
+      excludeBookingId: params.excludeBookingId,
+    });
   }
   slots = await filterSlotsToWorkingWindows({
     supabase,
@@ -653,6 +780,7 @@ export async function getAvailableSlots(params: {
     date: params.date,
     deliveryMode: params.deliveryMode === "home_service" ? "home_service" : "in_spa",
     blockMinutes,
+    excludeBookingId: params.excludeBookingId,
     slots,
   });
 
@@ -718,6 +846,7 @@ export async function getAvailableSlotsMulti(params: {
   requireStaffServiceAssignment?: boolean;
   allowStaffTypeFallbackAlongsideAssignments?: boolean;
   selectedDurationMinutes?: number[];
+  excludeBookingId?: string;
 }): Promise<AvailabilitySlot[]> {
   const { branchId, serviceIds, date } = params;
 
@@ -731,6 +860,7 @@ export async function getAvailableSlotsMulti(params: {
       requireStaffServiceAssignment: params.requireStaffServiceAssignment,
       allowStaffTypeFallbackAlongsideAssignments: params.allowStaffTypeFallbackAlongsideAssignments,
       selectedDurationMinutes: params.selectedDurationMinutes?.[0],
+      excludeBookingId: params.excludeBookingId,
     });
   }
 
@@ -758,6 +888,7 @@ export async function getAvailableSlotsMulti(params: {
     deliveryMode: params.deliveryMode,
     requireStaffServiceAssignment: params.requireStaffServiceAssignment,
     allowStaffTypeFallbackAlongsideAssignments: params.allowStaffTypeFallbackAlongsideAssignments,
+    excludeBookingId: params.excludeBookingId,
   });
   if (baseSlots.length === 0) return [];
 
@@ -765,14 +896,15 @@ export async function getAvailableSlotsMulti(params: {
   const staffIds = Array.from(new Set(baseSlots.map((slot) => slot.staff_id)));
   const { data: dayBookings, error: dayBookingsError } = await supabase
     .from("bookings")
-    .select("staff_id, start_time, end_time, status, hold_expires_at")
+    .select("id, staff_id, start_time, end_time, status, hold_expires_at")
     .eq("booking_date", date)
     .in("staff_id", staffIds);
   if (dayBookingsError) throw new Error(`Could not verify full booking window: ${dayBookingsError.message}`);
 
   const bookingsByStaff = new Map<string, Array<{ start: number; end: number }>>();
   const now = new Date();
-  for (const b of (dayBookings ?? []) as BlockingBookingRow[]) {
+  for (const b of (dayBookings ?? []) as Array<BlockingBookingRow & { id?: string }>) {
+    if (params.excludeBookingId && b.id === params.excludeBookingId) continue;
     if (!bookingBlocksAvailability(b, now)) continue;
 
     if (!bookingsByStaff.has(b.staff_id)) bookingsByStaff.set(b.staff_id, []);
@@ -819,6 +951,7 @@ export async function getAvailableSlotsMulti(params: {
     date,
     deliveryMode: params.deliveryMode === "home_service" ? "home_service" : "in_spa",
     blockMinutes: totalMinutes,
+    excludeBookingId: params.excludeBookingId,
     slots: qualifiedSlots,
   });
 
@@ -1231,9 +1364,9 @@ export async function assignTherapistsForOrder(params: {
 
   const TIER_ORDER: Record<string, number> = { senior: 0, mid: 1, junior: 2 };
 
-  // For each attendee, get qualified available staff at startTime
+  // If preferred staff is specified and capable for attendee 0, prioritize them
   const candidateLists = await Promise.all(
-    attendees.map(async (attendee) => {
+    attendees.map(async (attendee, idx) => {
       const slots = await getAvailableSlotsMulti({
         branchId,
         serviceIds: attendee.serviceIds,
@@ -1257,7 +1390,7 @@ export async function assignTherapistsForOrder(params: {
       let staffIds = candidates.map((c) => c.staff_id);
 
       // If preferred staff is specified and capable for attendee 0, prioritize them
-      if (preferredStaffId && staffIds.includes(preferredStaffId)) {
+      if (idx === 0 && preferredStaffId && staffIds.includes(preferredStaffId)) {
         staffIds = [
           preferredStaffId,
           ...staffIds.filter((id) => id !== preferredStaffId),

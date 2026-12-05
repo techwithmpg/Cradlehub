@@ -193,10 +193,10 @@ export function CradleFlowBookingDialog({
         const res = await updateWorkQueueBookingStatusAction({
           bookingId: booking.id,
           status: "cancelled",
-          cancellationReason: cancelReason.trim(),
-        } as any);
+          notes: cancelReason.trim(),
+        });
         if (!res?.success) {
-          toast.error((res as any)?.error ?? "Could not cancel booking.");
+          toast.error((res as { error?: string })?.error ?? "Could not cancel booking.");
           return;
         }
         toast.success(`Booking for ${recipientName} cancelled.`);
@@ -252,6 +252,7 @@ export function CradleFlowBookingDialog({
     <AdminDialog
       open={open}
       onOpenChange={(next) => {
+        if (!next && (isCancelling || primaryPending)) return;
         if (!next) setCancelOpen(false);
         onOpenChange(next);
       }}
@@ -559,6 +560,7 @@ export function CradleFlowBookingDialog({
                 return;
               }
               toast.success("Therapist assigned.");
+              setAssignmentOpen(false);
               notifyBookingsChanged();
             }}
             onAssignDriver={async (driverId) => {
@@ -571,6 +573,7 @@ export function CradleFlowBookingDialog({
                 return;
               }
               toast.success(booking.driver_id ? "Driver changed." : "Driver assigned.");
+              setAssignmentOpen(false);
               notifyBookingsChanged();
             }}
             currentTherapistId={booking.staff_id ?? null}
@@ -663,21 +666,23 @@ export function CradleFlowBookingDialog({
             <>
               <button
                 type="button"
+                disabled={isCancelling || primaryPending}
                 onClick={() => {
                   onOpenChange(false);
                   onAssignTherapist(booking);
                 }}
-                className="cs-btn cs-btn-secondary h-10 rounded-xl px-3 text-xs font-bold"
+                className="cs-btn cs-btn-secondary h-10 rounded-xl px-3 text-xs font-bold disabled:opacity-50"
               >
                 {booking.staff_id ? "Change Therapist" : "Assign Therapist"}
               </button>
               <button
                 type="button"
+                disabled={isCancelling || primaryPending}
                 onClick={() => {
                   onOpenChange(false);
                   onAssignRoom(booking);
                 }}
-                className="cs-btn cs-btn-secondary h-10 rounded-xl px-3 text-xs font-bold"
+                className="cs-btn cs-btn-secondary h-10 rounded-xl px-3 text-xs font-bold disabled:opacity-50"
               >
                 {booking.resource_id ? "Change Room" : "Assign Room"}
               </button>
@@ -686,8 +691,9 @@ export function CradleFlowBookingDialog({
 
           <button
             type="button"
+            disabled={isCancelling || primaryPending}
             onClick={() => onOpenChange(false)}
-            className="cs-btn cs-btn-secondary h-10 rounded-xl px-4 text-xs font-bold"
+            className="cs-btn cs-btn-secondary h-10 rounded-xl px-4 text-xs font-bold disabled:opacity-50"
           >
             Close
           </button>

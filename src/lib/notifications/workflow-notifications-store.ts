@@ -77,7 +77,7 @@ export async function createOrUpdateNotification(input: CreateNotificationInput)
     // and respects staffed hours; do not send an immediate night-time push.
     if (!(process.env.CRADLEHUB_PENDING_BOOKING_ALERTS_ENABLED === "true" &&
       inserted.target_workspace === "crm" && inserted.type === "booking_created")) {
-      void deliverWorkspaceNotificationPush(inserted).catch(() => undefined);
+      void Promise.resolve(deliverWorkspaceNotificationPush(inserted)).catch(() => undefined);
     }
     return true;
   }
@@ -120,8 +120,28 @@ export async function createNotificationOnce(input: CreateNotificationInput): Pr
     logError("notification.once_insert_failed", { type: input.type, error });
     return false;
   }
-  void deliverWorkspaceNotificationPush(inserted).catch(() => undefined);
+  void Promise.resolve(deliverWorkspaceNotificationPush(inserted)).catch(() => undefined);
   return true;
+}
+
+/** Dispatches background Web Push for notification rows inserted inside transactional SQL RPCs. */
+export async function dispatchPushForNotificationIds(ids: readonly (string | null | undefined)[]): Promise<void> {
+  const uniqueIds = [...new Set(ids.filter((id): id is string => typeof id === "string" && id.trim().length > 0))];
+  if (uniqueIds.length === 0) return;
+
+  try {
+    const admin = createAdminClient();
+    const { data, error } = await admin
+      .from("workspace_notifications")
+      .select("*")
+      .in("id", uniqueIds);
+    if (error || !Array.isArray(data)) return;
+    await Promise.allSettled(
+      data.map((row) => Promise.resolve(deliverWorkspaceNotificationPush(row)))
+    );
+  } catch {
+    // Non-fatal: notification persistence and Realtime remain intact even if push dispatch fails
+  }
 }
 
 export async function markNotificationResolved(input: MarkNotificationResolvedInput): Promise<void> {

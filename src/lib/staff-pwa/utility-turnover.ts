@@ -775,6 +775,31 @@ export async function markRoomReady(params: {
       () => {}
     );
 
+    const roomName =
+      typeof existingMeta.room_name === "string" && existingMeta.room_name.trim()
+        ? existingMeta.room_name.trim()
+        : "Treatment room";
+    void createNotification({
+      branchId: task.branch_id,
+      targetWorkspace: "crm",
+      actorStaffId: staff.id,
+      type: "booking_status_changed",
+      title: `Room Ready — ${roomName}`,
+      body: `${staff.full_name} marked ${roomName} clean and ready for service.`,
+      entityType: "branch_resource",
+      entityId: task.entity_id,
+      actionHref: "/crm/live-operations",
+      priority: "normal",
+      requiresAction: false,
+      dedupeKey: `utility-room-ready:${task.id}`,
+      metadata: {
+        task_id: task.id,
+        resource_id: task.entity_id,
+        room_name: roomName,
+        ready_at: now,
+      },
+    }).catch(() => undefined);
+
     logBusinessEvent("utility_turnover.completed", {
       taskId: task.id,
       resourceId: task.entity_id,

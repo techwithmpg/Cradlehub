@@ -12,7 +12,12 @@ import {
   makeExpenseReceiptPath,
   validateExpenseReceipt,
 } from './expense-receipt';
-import { recordOrderPayment, type RecordOrderPaymentResult } from './payment-writer';
+import {
+  recordOrderPayment,
+  recordOrderPaymentWithBoutique,
+  type PostOrderPaymentWithBoutiquePayload,
+  type RecordOrderPaymentResult,
+} from './payment-writer';
 import { isBookingClosedForCrm } from '@/lib/bookings/crm-booking-status';
 import {
   PostOrderPaymentPayloadSchema,
@@ -166,6 +171,126 @@ export async function recordOrderPaymentAction(
   const result = await recordOrderPayment(supabase, parsed.data);
 
   if (result.ok) {
+    revalidateOperationalBookingSurfaces(result.data.branchId);
+  }
+
+  return result;
+}
+
+const CombinedRetailItemSchema = z.object({
+  sku: z.string().trim().min(1).max(64),
+  quantity: z.number().int().min(1).max(100),
+});
+
+export async function recordOrderPaymentWithBoutiqueAction(
+  payload: PostOrderPaymentWithBoutiquePayload
+): Promise<RecordOrderPaymentResult> {
+  const supabase = await createClient();
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    return {
+      ok: false,
+      error: 'AUTH_REQUIRED: Authentication required to record payments.',
+      code: 'AUTH_REQUIRED',
+    };
+  }
+
+  const parsedBase = PostOrderPaymentPayloadSchema.safeParse(payload);
+  if (!parsedBase.success) {
+    const errorMsg = parsedBase.error.issues.map((i) => i.message).join('; ');
+    return {
+      ok: false,
+      error: `VALIDATION_FAILED: ${errorMsg}`,
+      code: 'VALIDATION_FAILED',
+    };
+  }
+
+  const parsedItems = z.array(CombinedRetailItemSchema).safeParse(payload.retailItems ?? []);
+  if (!parsedItems.success) {
+    return {
+      ok: false,
+      error: 'VALIDATION_FAILED: Invalid Boutique product selection.',
+      code: 'VALIDATION_FAILED',
+    };
+  }
+
+  if (payload.attachedBoutiqueOrderId && !z.guid().safeParse(payload.attachedBoutiqueOrderId).success) {
+    return {
+      ok: false,
+      error: 'VALIDATION_FAILED: Invalid attached Boutique order reference.',
+      code: 'VALIDATION_FAILED',
+    };
+  }
+
+  const { data: orderRow, error: orderErr } = await supabase
+    .from('booking_orders')
+    .select('id, branch_id')
+    .eq('id', parsedBase.data.orderId)
+    .maybeSingle();
+
+  if (orderErr || !orderRow) {
+    return {
+      ok: false,
+      error: 'ORDER_NOT_FOUND: Booking order could not be loaded.',
+      code: 'ORDER_NOT_FOUND',
+    };
+  }
+
+  const { data: orderBookings, error: bookingsErr } = await supabase
+    .from('bookings')
+    .select('id, status')
+    .eq('order_id', parsedBase.data.orderId);
+
+  if (bookingsErr || !orderBookings || orderBookings.length === 0) {
+    return {
+      ok: false,
+      error: 'ORDER_NOT_PAYABLE: No bookings found associated with this order.',
+      code: 'ORDER_NOT_PAYABLE',
+    };
+  }
+
+  if (!orderBookings.some((b) => !isBookingClosedForCrm(b.status ?? ''))) {
+    return {
+      ok: false,
+      error: 'ORDER_NOT_PAYABLE: All bookings for this order are closed.',
+      code: 'ORDER_NOT_PAYABLE',
+    };
+  }
+
+  const cashParts = parsedBase.data.payments.filter((p) => p.paymentMethod === 'cash');
+  for (const part of cashParts) {
+    const drawerCheck = await requireOpenCashSessionForDrawer(
+      supabase,
+      orderRow.branch_id,
+      part.financialAccountId
+    );
+    if (!drawerCheck.ok) {
+      return drawerCheck;
+    }
+  }
+
+  const mergedRetailMap = new Map<string, { sku: string; quantity: number }>();
+  for (const item of parsedItems.data) {
+    const prev = mergedRetailMap.get(item.sku);
+    if (prev) prev.quantity += item.quantity;
+    else mergedRetailMap.set(item.sku, { sku: item.sku, quantity: item.quantity });
+  }
+
+  const result = await recordOrderPaymentWithBoutique(supabase, {
+    ...parsedBase.data,
+    retailItems: Array.from(mergedRetailMap.values()),
+    attachedBoutiqueOrderId: payload.attachedBoutiqueOrderId ?? null,
+  });
+
+  if (result.ok) {
+    revalidatePath('/crm/boutique');
+    revalidatePath('/owner/cash-flow');
+    revalidatePath('/owner/reports');
+    revalidatePath('/products');
     revalidateOperationalBookingSurfaces(result.data.branchId);
   }
 
@@ -978,6 +1103,73 @@ export async function handoverCashSessionAction(
 
   // 4. Revalidate cache on success
   revalidatePath('/owner/cash-flow');
+
+  if (!data.idempotentReplay) {
+    try {
+      const { createNotificationOnce, resolveNotificationsForEntity } = await import(
+        '@/lib/notifications/create'
+      );
+      await resolveNotificationsForEntity('cash_session', input.sessionId.trim(), undefined, 'reconciliation_submitted');
+      const incomingId = data.incomingCustodianId || input.incomingCustodianId.trim();
+      const outgoingLabel = data.outgoingCustodianName || 'Previous custodian';
+      const typedSupabase = supabase as unknown as {
+        from?: (table: string) => {
+          select: (cols: string) => {
+            eq: (col: string, val: string) => {
+              maybeSingle: () => Promise<{
+                data: { branch_id?: string | null; system_role?: string | null } | null;
+              }>;
+            };
+          };
+        };
+      };
+      const [sessionMeta, incomingStaffMeta] = await Promise.all([
+        typedSupabase
+          .from?.('cash_sessions')
+          ?.select('branch_id')
+          .eq('id', input.sessionId.trim())
+          .maybeSingle()
+          .catch(() => ({ data: null })) ?? Promise.resolve({ data: null }),
+        incomingId
+          ? typedSupabase
+              .from?.('staff')
+              ?.select('system_role')
+              .eq('id', incomingId)
+              .maybeSingle()
+              .catch(() => ({ data: null })) ?? Promise.resolve({ data: null })
+          : Promise.resolve({ data: null }),
+      ]);
+      const sessionBranchId = sessionMeta?.data?.branch_id ?? null;
+      const incomingRole = String(incomingStaffMeta?.data?.system_role ?? '').toLowerCase();
+      const isManagerCustodian = ['manager', 'store_manager', 'assistant_manager'].includes(
+        incomingRole
+      );
+      if (incomingId && sessionBranchId) {
+        await createNotificationOnce({
+          branchId: sessionBranchId,
+          targetWorkspace: isManagerCustodian ? 'manager' : 'crm',
+          recipientStaffId: incomingId,
+          type: 'reconciliation_submitted',
+          title: 'Cash Custody Handed Over to You',
+          body: `${outgoingLabel} handed over cash session custody (counted ₱${(Number(data.countedCash) || 0).toFixed(2)}).`,
+          entityType: 'cash_session',
+          entityId: input.sessionId.trim(),
+          actionHref: isManagerCustodian ? '/manager' : '/crm/cash-flow',
+          priority: 'normal',
+          requiresAction: false,
+          dedupeKey: `cash_session_handover:${data.handoverId}`,
+          metadata: {
+            handover_id: data.handoverId,
+            outgoing_custodian_id: data.outgoingCustodianId || null,
+            incoming_custodian_id: incomingId,
+            variance: Number(data.variance) || 0,
+          },
+        });
+      }
+    } catch {
+      // Non-fatal: financial handover RPC already committed authoritatively
+    }
+  }
 
   return {
     ok: true,

@@ -341,6 +341,8 @@ function PrimaryRowAction({
     return (
       <PaymentActionMenu
         bookingId={booking.id}
+        orderId={booking.order_id}
+        branchId={booking.branch_id}
         paymentStatus={booking.payment_status ?? "unpaid"}
         paymentMethod={booking.payment_method ?? "pay_on_site"}
         amountPaid={booking.amount_paid ?? 0}
@@ -1014,7 +1016,15 @@ function BookingDetailsPanel({
         toast.error(result.error ?? "Could not complete service.");
         return;
       }
-      toast.success("Service completed.");
+      if (result.turnoverSyncStatus === "failed" || result.turnoverWarning) {
+        toast.warning("Service completed, but room turnover sync needs attention.", {
+          description:
+            result.turnoverWarning ??
+            "Please verify the room turnover status manually in the Room Status console.",
+        });
+      } else {
+        toast.success("Service completed.");
+      }
       afterServiceMutation();
     });
   }
@@ -1400,6 +1410,8 @@ function PaymentSummaryPanel({
             ) : null}
             <PaymentActionMenu
               bookingId={booking.id}
+              orderId={booking.order_id}
+              branchId={booking.branch_id}
               paymentStatus={booking.payment_status}
               paymentMethod={booking.payment_method}
               amountPaid={booking.amount_paid}
@@ -1687,6 +1699,8 @@ function SelectedMoreActionsPanel({
           <div className="px-3 py-2">
             <PaymentActionMenu
               bookingId={booking.id}
+              orderId={booking.order_id}
+              branchId={booking.branch_id}
               paymentStatus={booking.payment_status}
               paymentMethod={booking.payment_method}
               amountPaid={booking.amount_paid}

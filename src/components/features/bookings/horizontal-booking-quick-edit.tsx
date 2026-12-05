@@ -19,9 +19,9 @@ import type { CrmBookingGroup } from "@/lib/bookings/crm-booking-groups";
 import { useAdministrativeBookingModal } from "./administrative-booking-modal-provider";
 import {
   rescheduleBookingAction,
-  assignBookingTherapistAction,
   assignBookingRoomAction,
   getRoomAssignmentOptionsAction,
+  updateBookingNotesAction,
   type RoomAssignmentResourceOption,
 } from "@/app/(dashboard)/crm/bookings/actions";
 import { getTherapistRecommendationsAction } from "@/lib/actions/assignment-recommendations";
@@ -116,6 +116,9 @@ export function HorizontalBookingQuickEdit({
   const activeLine: WorkspaceBookingRow = group.lines[selectedLineIndex] ?? group.lines[0]!;
 
   const isHomeService = isHomeServiceBooking(activeLine);
+  const isInProgress =
+    activeLine.status === "in_progress" ||
+    activeLine.booking_progress_status === "session_started";
   const initialCustomer = firstBookingRelation(activeLine.customers);
   const initialService = firstBookingRelation(activeLine.services);
   const initialStaff = firstBookingRelation(activeLine.staff);
@@ -262,14 +265,14 @@ export function HorizontalBookingQuickEdit({
       savedBaselineRef.current = createLineBaseline(activeLine);
     }
     const baseline = savedBaselineRef.current;
-    if (!staffId && baseline.staffId) {
+    if (!isInProgress && !staffId && baseline.staffId) {
       const msg = "Select an available therapist before saving.";
       setSaveError(msg);
       toast.error("Failed to assign therapist", { description: msg });
       return;
     }
 
-    if (!isHomeService && !resourceId && baseline.resourceId) {
+    if (!isInProgress && !isHomeService && !resourceId && baseline.resourceId) {
       const msg = "Select an available room before saving.";
       setSaveError(msg);
       toast.error("Failed to assign room", { description: msg });
@@ -283,100 +286,93 @@ export function HorizontalBookingQuickEdit({
 
       try {
         const currentBaseline = savedBaselineRef.current;
-        const dateChanged = date !== currentBaseline.date;
-        const timeChanged = time !== currentBaseline.time;
+        const dateChanged = !isInProgress && date !== currentBaseline.date;
+        const timeChanged = !isInProgress && time !== currentBaseline.time;
         const noteChanged = notes.trim() !== currentBaseline.notes;
-        const staffChanged = Boolean(staffId) && staffId !== currentBaseline.staffId;
+        const staffChanged = !isInProgress && Boolean(staffId) && staffId !== currentBaseline.staffId;
         const roomChanged =
           !isHomeService && Boolean(resourceId) && resourceId !== currentBaseline.resourceId;
 
-        if (dateChanged || timeChanged || noteChanged) {
-          const rescheduleRes = await rescheduleBookingAction({
-            bookingId: activeLine.id,
-            date,
-            startTime: time.length === 5 ? `${time}:00` : time,
-            note: notes.trim() || undefined,
-          });
-
-          if (!rescheduleRes.success) {
-            const errMsg = rescheduleRes.error || "Unable to save date/time.";
-            setSaveError(errMsg);
-            toast.error("Failed to update schedule", {
-              description: errMsg,
-            });
-            return;
-          }
-
-          completedSteps.push("Schedule");
-          savedBaselineRef.current = {
-            ...savedBaselineRef.current,
-            date,
-            time,
-            notes: notes.trim(),
-          };
-        }
-
-        if (staffChanged) {
-          const staffRes = await assignBookingTherapistAction({
-            bookingId: activeLine.id,
-            staffId,
-            overrideReason: "other",
-          });
-
-          if (!staffRes.success) {
-            const reason = staffRes.error || "Selected therapist could not be assigned.";
-            if (completedSteps.length > 0) {
-              const partialMsg = `Partial update: ${completedSteps.join(" and ")} saved, but therapist assignment failed (${reason}).`;
-              setSaveError(partialMsg);
-              toast.error("Partial update — therapist assignment failed", {
-                description: partialMsg,
-              });
-              onPartialSave?.();
-            } else {
-              setSaveError(reason);
-              toast.error("Failed to assign therapist", {
-                description: reason,
-              });
-            }
-            return;
-          }
-
-          completedSteps.push("Therapist");
-          savedBaselineRef.current = {
-            ...savedBaselineRef.current,
-            staffId,
-          };
-        }
-
-        if (roomChanged) {
+        if (isInProgress && roomChanged) {
           const roomRes = await assignBookingRoomAction({
             bookingId: activeLine.id,
             resourceId,
           });
-
           if (!roomRes.success) {
             const reason = roomRes.error || "Selected room could not be assigned.";
-            if (completedSteps.length > 0) {
-              const partialMsg = `Partial update: ${completedSteps.join(" and ")} saved, but room assignment failed (${reason}).`;
-              setSaveError(partialMsg);
-              toast.error("Partial update — room assignment failed", {
-                description: partialMsg,
-              });
-              onPartialSave?.();
-            } else {
-              setSaveError(reason);
-              toast.error("Failed to assign room", {
-                description: reason,
-              });
-            }
+            setSaveError(reason);
+            toast.error("Failed to assign room", { description: reason });
             return;
           }
-
           completedSteps.push("Room");
           savedBaselineRef.current = {
             ...savedBaselineRef.current,
             resourceId,
           };
+        } else if (!isInProgress && (dateChanged || timeChanged || staffChanged || roomChanged)) {
+          const rescheduleRes = await rescheduleBookingAction({
+            bookingId: activeLine.id,
+            date,
+            startTime: time.length === 5 ? `${time}:00` : time,
+            ...(staffChanged ? { therapistId: staffId, overrideReason: "other" } : {}),
+            ...(roomChanged ? { resourceId } : {}),
+          });
+
+          if (!rescheduleRes.success) {
+            const errMsg = rescheduleRes.error || "Unable to update booking schedule.";
+            setSaveError(errMsg);
+            toast.error("Failed to update booking", {
+              description: errMsg,
+            });
+            return;
+          }
+
+          if (dateChanged || timeChanged) completedSteps.push("Schedule");
+          if (staffChanged) completedSteps.push("Therapist");
+          if (roomChanged) completedSteps.push("Room");
+          savedBaselineRef.current = {
+            ...savedBaselineRef.current,
+            date,
+            time,
+            ...(staffChanged ? { staffId } : {}),
+            ...(roomChanged ? { resourceId } : {}),
+          };
+        }
+
+        if (noteChanged) {
+          const notesRes = await updateBookingNotesAction({
+            bookingId: activeLine.id,
+            notes: notes.trim(),
+          });
+
+          if (!notesRes.success) {
+            const reason = notesRes.error || "Could not save booking notes.";
+            if (completedSteps.length > 0) {
+              const partialMsg = `Partial update: ${completedSteps.join(" and ")} saved, but notes failed (${reason}).`;
+              setSaveError(partialMsg);
+              toast.error("Partial update — notes failed", {
+                description: partialMsg,
+              });
+              onPartialSave?.();
+            } else {
+              setSaveError(reason);
+              toast.error("Failed to update notes", {
+                description: reason,
+              });
+            }
+            return;
+          }
+
+          completedSteps.push("Notes");
+          savedBaselineRef.current = {
+            ...savedBaselineRef.current,
+            notes: notes.trim(),
+          };
+        }
+
+        if (completedSteps.length === 0) {
+          toast.info("No changes to save.");
+          return;
         }
 
         toast.success("Booking updated", {
@@ -410,7 +406,8 @@ export function HorizontalBookingQuickEdit({
           </span>
           {group.lines.map((line, idx) => {
             const guestName =
-              firstBookingRelation(line.customers)?.full_name ??
+              firstBookingRelation(line.booking_attendees)?.display_name?.trim() ||
+              firstBookingRelation(line.customers)?.full_name?.trim() ||
               (idx === 0 ? "Organizer" : `Guest ${idx + 1}`);
             const isSelected = selectedLineIndex === idx;
             return (
@@ -428,6 +425,9 @@ export function HorizontalBookingQuickEdit({
                   setStaffId(line.staff_id ?? newStaff?.id ?? "");
                   setResourceId(line.resource_id ?? newRes?.id ?? "");
                   setNotes(readBookingNote(line));
+                  setRecommendedStaff([]);
+                  setRoomOptions([]);
+                  setSmartOptionsRequestedByLine(null);
                   setSaveError(null);
                   savedBaselineRef.current = createLineBaseline(line);
                 }}
@@ -536,8 +536,9 @@ export function HorizontalBookingQuickEdit({
                 type="date"
                 aria-label="Booking date"
                 value={date}
+                disabled={isSaving || isInProgress}
                 onChange={(e) => setDate(e.target.value)}
-                className="h-9 w-full rounded-lg border border-neutral-200 bg-white pl-8 pr-2 text-xs text-neutral-800 focus:border-[#006044] focus:outline-none focus:ring-1 focus:ring-[#006044]"
+                className="h-9 w-full rounded-lg border border-neutral-200 bg-white pl-8 pr-2 text-xs text-neutral-800 focus:border-[#006044] focus:outline-none focus:ring-1 focus:ring-[#006044] disabled:cursor-not-allowed disabled:bg-neutral-50 disabled:text-neutral-500"
               />
             </div>
             <div className="relative w-28">
@@ -546,8 +547,9 @@ export function HorizontalBookingQuickEdit({
                 type="time"
                 aria-label="Booking time"
                 value={time}
+                disabled={isSaving || isInProgress}
                 onChange={(e) => setTime(e.target.value)}
-                className="h-9 w-full rounded-lg border border-neutral-200 bg-white pl-8 pr-2 text-xs text-neutral-800 focus:border-[#006044] focus:outline-none focus:ring-1 focus:ring-[#006044]"
+                className="h-9 w-full rounded-lg border border-neutral-200 bg-white pl-8 pr-2 text-xs text-neutral-800 focus:border-[#006044] focus:outline-none focus:ring-1 focus:ring-[#006044] disabled:cursor-not-allowed disabled:bg-neutral-50 disabled:text-neutral-500"
               />
             </div>
           </div>
@@ -563,8 +565,9 @@ export function HorizontalBookingQuickEdit({
             <select
               aria-label="Service"
               value={serviceId}
+              disabled={isSaving || isInProgress}
               onChange={(e) => setServiceId(e.target.value)}
-              className={`h-9 w-full appearance-none rounded-lg border bg-white pl-8 pr-7 text-xs text-neutral-800 focus:outline-none focus:ring-1 ${
+              className={`h-9 w-full appearance-none rounded-lg border bg-white pl-8 pr-7 text-xs text-neutral-800 focus:outline-none focus:ring-1 disabled:cursor-not-allowed disabled:bg-neutral-50 disabled:text-neutral-500 ${
                 serviceChanged
                   ? "border-amber-400 focus:ring-amber-400"
                   : "border-neutral-200 focus:border-[#006044] focus:ring-[#006044]"
@@ -592,8 +595,14 @@ export function HorizontalBookingQuickEdit({
             <select
               aria-label="Therapist"
               value={staffId}
-              onChange={(e) => setStaffId(e.target.value)}
-              className="h-9 w-full appearance-none rounded-lg border border-neutral-200 bg-white pl-8 pr-7 text-xs text-neutral-800 focus:border-[#006044] focus:outline-none focus:ring-1 focus:ring-[#006044]"
+              disabled={isSaving || isInProgress}
+              onFocus={() => setSmartOptionsRequestedByLine(activeLine.id)}
+              onMouseDown={() => setSmartOptionsRequestedByLine(activeLine.id)}
+              onChange={(e) => {
+                setSmartOptionsRequestedByLine(activeLine.id);
+                setStaffId(e.target.value);
+              }}
+              className="h-9 w-full appearance-none rounded-lg border border-neutral-200 bg-white pl-8 pr-7 text-xs text-neutral-800 focus:border-[#006044] focus:outline-none focus:ring-1 focus:ring-[#006044] disabled:cursor-not-allowed disabled:bg-neutral-50 disabled:text-neutral-500"
             >
               <option value="">Unassigned</option>
               {/* If we have recommended staff, display them with recommendations */}
@@ -651,8 +660,14 @@ export function HorizontalBookingQuickEdit({
               <select
                 aria-label="Room"
                 value={resourceId}
-                onChange={(e) => setResourceId(e.target.value)}
-                className="h-9 w-full appearance-none rounded-lg border border-neutral-200 bg-white pl-8 pr-7 text-xs text-neutral-800 focus:border-[#006044] focus:outline-none focus:ring-1 focus:ring-[#006044]"
+                disabled={isSaving}
+                onFocus={() => setSmartOptionsRequestedByLine(activeLine.id)}
+                onMouseDown={() => setSmartOptionsRequestedByLine(activeLine.id)}
+                onChange={(e) => {
+                  setSmartOptionsRequestedByLine(activeLine.id);
+                  setResourceId(e.target.value);
+                }}
+                className="h-9 w-full appearance-none rounded-lg border border-neutral-200 bg-white pl-8 pr-7 text-xs text-neutral-800 focus:border-[#006044] focus:outline-none focus:ring-1 focus:ring-[#006044] disabled:cursor-not-allowed disabled:bg-neutral-50"
               >
                 <option value="">No Room Assigned</option>
                 {roomOptions.length > 0 ? (

@@ -10,6 +10,7 @@ import { resolveExactCrmBookingTime } from "@/lib/engine/exact-crm-booking-time"
 import { bookingBlocksAvailability } from "@/lib/bookings/hold-status";
 import { rangesOverlap, timeToMinutes } from "@/lib/engine/slot-time";
 import { createOrUpdateNotification } from "@/lib/notifications/workflow-notifications-store";
+import { logError } from "@/lib/logger";
 import { revalidateOperationalBookingSurfaces } from "@/lib/bookings/revalidate-booking-surfaces";
 import { scheduleBranchOptimizationReevaluation } from "@/lib/optimization/auto-reevaluate";
 import type { Json } from "@/types/supabase";
@@ -519,70 +520,130 @@ export async function commitSessionExtensionAction(input: {
 
   let swappedBookingId: string | null = null;
   let swappedToStaffName: string | null = null;
-  let swapRollbackState: {
-    staffId: string | null;
-    therapistSelectionSource: string | null;
-    metadata: Json;
-  } | null = null;
 
-  // 1. If Domino Auto-Swap is required, reassign the conflicting next booking within the same branch (with rollback snapshot)
-  if (preview.resolution.kind === "domino_auto_swap") {
-    const swap = preview.resolution;
-    const { data: conflictingRow } = await admin
-      .from("bookings")
-      .select("id, staff_id, therapist_selection_source, branch_id, metadata")
-      .eq("id", swap.conflictingBookingId)
-      .eq("branch_id", booking.branch_id)
-      .maybeSingle();
+  const swap =
+    preview.resolution.kind === "domino_auto_swap" ? preview.resolution : null;
 
-    if (!conflictingRow) {
-      return { ok: false, message: "Conflicting booking was not found in this branch." };
+  const currentMeta =
+    booking.metadata && typeof booking.metadata === "object" && !Array.isArray(booking.metadata)
+      ? (booking.metadata as Record<string, unknown>)
+      : {};
+  const existingExtensions = Array.isArray(currentMeta.session_extensions)
+    ? currentMeta.session_extensions
+    : [];
+  const nextPaymentStatus =
+    booking.payment_status === "paid" && preview.additionalPrice > 0
+      ? "pending"
+      : booking.payment_status;
+
+  // Prefer single atomic DB transaction (locks booking_orders + bookings + order_payable_items)
+  const rpcResult = await (
+    admin as unknown as {
+      rpc?: (
+        fn: string,
+        args: Record<string, unknown>
+      ) => Promise<{ data: unknown; error: { message?: string } | null }>;
     }
+  ).rpc?.("commit_ops_session_extension_atomic", {
+    p_booking_id: booking.id,
+    p_branch_id: booking.branch_id,
+    p_operator_staff_id: operator.id,
+    p_extra_minutes: preview.extraMinutes,
+    p_additional_price: roundPhpPrice(preview.additionalPrice),
+    p_expected_end_time: booking.end_time,
+    p_new_end_time: preview.newEndTime,
+    p_new_due_at: preview.newSessionDueAtIso,
+    p_new_duration_minutes: preview.newDurationMinutes,
+    p_new_total_price: preview.newTotalPrice,
+    p_swap_booking_id: swap?.conflictingBookingId ?? null,
+    p_swap_staff_id: swap?.replacementStaffId ?? null,
+  });
 
-    const conflictMeta =
-      conflictingRow.metadata &&
-      typeof conflictingRow.metadata === "object" &&
-      !Array.isArray(conflictingRow.metadata)
-        ? (conflictingRow.metadata as Record<string, unknown>)
-        : {};
-
-    swapRollbackState = {
-      staffId: conflictingRow.staff_id ?? null,
-      therapistSelectionSource:
-        (conflictingRow as { therapist_selection_source?: string | null })
-          .therapist_selection_source ?? null,
-      metadata: conflictingRow.metadata,
-    };
-
-    const { error: swapErr } = await admin
-      .from("bookings")
-      .update({
-        staff_id: swap.replacementStaffId,
-        therapist_selection_source: "front_desk_selected",
-        metadata: {
-          ...conflictMeta,
-          domino_reassigned_at: new Date().toISOString(),
-          domino_reassigned_by: operator.id,
-          domino_reassigned_reason: `Auto-reassigned to accommodate +${preview.extraMinutes}m session extension on prior booking`,
-        } as Json,
-      })
-      .eq("id", swap.conflictingBookingId)
-      .eq("branch_id", booking.branch_id);
-
-    if (swapErr) {
+  if (rpcResult?.error) {
+    const msg = rpcResult.error.message ?? "";
+    if (msg.includes("CONCURRENT_MODIFICATION")) {
       return {
         ok: false,
-        message: "Could not reassign the overlapping upcoming booking. Please try again.",
+        message: "Booking schedule changed concurrently. Refresh and retry if an extension is still needed.",
       };
     }
-
-    swappedBookingId = swap.conflictingBookingId;
-    swappedToStaffName = swap.replacementStaffName;
+    if (msg.includes("SWAP_BOOKING_NOT_FOUND")) {
+      return { ok: false, message: "Conflicting booking was not found in this branch." };
+    }
+    // Fall back only when the atomic RPC is absent in partial mock/local test harnesses
+    if (!msg.includes("Could not find the function") && !msg.includes("does not exist")) {
+      return { ok: false, message: "Could not save session extension." };
+    }
   }
 
-  const rollbackSwap = async () => {
-    if (swappedBookingId && swapRollbackState) {
-      await admin
+  if (rpcResult && !rpcResult.error && rpcResult.data) {
+    if (swap) {
+      swappedBookingId = swap.conflictingBookingId;
+      swappedToStaffName = swap.replacementStaffName;
+    }
+  } else {
+    let swapRollbackState: {
+      staffId: string | null;
+      therapistSelectionSource: string | null;
+      metadata: Json;
+    } | null = null;
+
+    if (swap) {
+      const { data: conflictingRow } = await admin
+        .from("bookings")
+        .select("id, staff_id, therapist_selection_source, branch_id, metadata")
+        .eq("id", swap.conflictingBookingId)
+        .eq("branch_id", booking.branch_id)
+        .maybeSingle();
+
+      if (!conflictingRow) {
+        return { ok: false, message: "Conflicting booking was not found in this branch." };
+      }
+
+      const conflictMeta =
+        conflictingRow.metadata &&
+        typeof conflictingRow.metadata === "object" &&
+        !Array.isArray(conflictingRow.metadata)
+          ? (conflictingRow.metadata as Record<string, unknown>)
+          : {};
+
+      swapRollbackState = {
+        staffId: conflictingRow.staff_id ?? null,
+        therapistSelectionSource:
+          (conflictingRow as { therapist_selection_source?: string | null })
+            .therapist_selection_source ?? null,
+        metadata: conflictingRow.metadata,
+      };
+
+      const { error: swapErr } = await admin
+        .from("bookings")
+        .update({
+          staff_id: swap.replacementStaffId,
+          therapist_selection_source: "front_desk_selected",
+          metadata: {
+            ...conflictMeta,
+            domino_reassigned_at: new Date().toISOString(),
+            domino_reassigned_by: operator.id,
+            domino_reassigned_reason: `Auto-reassigned to accommodate +${preview.extraMinutes}m session extension on prior booking`,
+          } as Json,
+        })
+        .eq("id", swap.conflictingBookingId)
+        .eq("branch_id", booking.branch_id);
+
+      if (swapErr) {
+        return {
+          ok: false,
+          message: "Could not reassign the overlapping upcoming booking. Please try again.",
+        };
+      }
+
+      swappedBookingId = swap.conflictingBookingId;
+      swappedToStaffName = swap.replacementStaffName;
+    }
+
+    const rollbackSwap = async (): Promise<boolean> => {
+      if (!swappedBookingId || !swapRollbackState) return true;
+      const { error: swapRollbackError } = await admin
         .from("bookings")
         .update({
           staff_id: swapRollbackState.staffId as never,
@@ -593,89 +654,71 @@ export async function commitSessionExtensionAction(input: {
         })
         .eq("id", swappedBookingId)
         .eq("branch_id", booking.branch_id);
+      if (swapRollbackError) {
+        logError("session_extension_rollback_swap_failed", {
+          bookingId: booking.id,
+          swappedBookingId,
+          error: swapRollbackError.message,
+        });
+        return false;
+      }
+      return true;
+    };
+
+    const updatedMeta: Record<string, unknown> = {
+      ...currentMeta,
+      duration_minutes: preview.newDurationMinutes,
+      price_paid: preview.newTotalPrice,
+      session_extensions: [
+        ...existingExtensions,
+        {
+          added_minutes: preview.extraMinutes,
+          additional_price: preview.additionalPrice,
+          previous_end_time: preview.currentEndTime,
+          new_end_time: preview.newEndTime,
+          extended_at: new Date().toISOString(),
+          extended_by: operator.id,
+          swapped_booking_id: swappedBookingId,
+        },
+      ],
+    };
+
+    const { data: updatedBookingRows, error: updateError } = await admin
+      .from("bookings")
+      .update({
+        end_time: preview.newEndTime,
+        ...(preview.newSessionDueAtIso ? { session_due_at: preview.newSessionDueAtIso } : {}),
+        payment_status: nextPaymentStatus,
+        metadata: updatedMeta as Json,
+      })
+      .eq("id", booking.id)
+      .eq("branch_id", booking.branch_id)
+      .eq("end_time", booking.end_time)
+      .select("id");
+
+    if (updateError) {
+      const swapOk = await rollbackSwap();
+      return {
+        ok: false,
+        message: swapOk
+          ? "Could not save session extension."
+          : "Could not save session extension and compensating swap rollback failed; verify therapist assignments manually.",
+      };
     }
-  };
 
-  // 2. Update the extended booking's end_time, session_due_at, duration_minutes, price_paid, and payment_status
-  const currentMeta =
-    booking.metadata && typeof booking.metadata === "object" && !Array.isArray(booking.metadata)
-      ? (booking.metadata as Record<string, unknown>)
-      : {};
-  const existingExtensions = Array.isArray(currentMeta.session_extensions)
-    ? currentMeta.session_extensions
-    : [];
+    if (!Array.isArray(updatedBookingRows) || updatedBookingRows.length === 0) {
+      const swapOk = await rollbackSwap();
+      return {
+        ok: false,
+        message: swapOk
+          ? "Booking schedule changed concurrently. Refresh and retry if an extension is still needed."
+          : "Booking schedule changed concurrently and compensating swap rollback failed; verify therapist assignments manually.",
+      };
+    }
 
-  const nextPaymentStatus =
-    booking.payment_status === "paid" && preview.additionalPrice > 0
-      ? "pending"
-      : booking.payment_status;
-
-  const updatedMeta: Record<string, unknown> = {
-    ...currentMeta,
-    duration_minutes: preview.newDurationMinutes,
-    price_paid: preview.newTotalPrice,
-    session_extensions: [
-      ...existingExtensions,
-      {
-        added_minutes: preview.extraMinutes,
-        additional_price: preview.additionalPrice,
-        previous_end_time: preview.currentEndTime,
-        new_end_time: preview.newEndTime,
-        extended_at: new Date().toISOString(),
-        extended_by: operator.id,
-        swapped_booking_id: swappedBookingId,
-      },
-    ],
-  };
-
-  const { error: updateError } = await admin
-    .from("bookings")
-    .update({
-      end_time: preview.newEndTime,
-      ...(preview.newSessionDueAtIso ? { session_due_at: preview.newSessionDueAtIso } : {}),
-      payment_status: nextPaymentStatus,
-      metadata: updatedMeta as Json,
-    })
-    .eq("id", booking.id)
-    .eq("branch_id", booking.branch_id);
-
-  if (updateError) {
-    await rollbackSwap();
-    return { ok: false, message: "Could not save session extension." };
-  }
-
-  // 3. Synchronize parent booking_orders total_amount & payment_status so Cash Flow & Checkout match 100%!
-  if (booking.order_id && preview.additionalPrice > 0) {
-    const { data: orderRow } = await admin
-      .from("booking_orders")
-      .select("id, metadata")
-      .eq("id", booking.order_id)
-      .maybeSingle();
-
-    if (orderRow) {
-      const orderMeta =
-        orderRow.metadata &&
-        typeof orderRow.metadata === "object" &&
-        !Array.isArray(orderRow.metadata)
-          ? (orderRow.metadata as Record<string, unknown>)
-          : {};
-      const oldOrderTotal = Number(orderMeta.total_amount ?? preview.currentPrice);
-      const oldSubtotal = Number(orderMeta.subtotal_amount ?? preview.currentPrice);
-
-      const { error: orderErr } = await admin
-        .from("booking_orders")
-        .update({
-          metadata: {
-            ...orderMeta,
-            total_amount: roundPhpPrice(oldOrderTotal + preview.additionalPrice),
-            subtotal_amount: roundPhpPrice(oldSubtotal + preview.additionalPrice),
-            payment_received: false,
-          } as Json,
-        })
-        .eq("id", orderRow.id)
-        .eq("branch_id", booking.branch_id);
-      if (orderErr) {
-        await admin
+    if (booking.order_id && preview.additionalPrice > 0) {
+      const rollbackBooking = async (): Promise<boolean> => {
+        const { error: bookingRollbackError } = await admin
           .from("bookings")
           .update({
             end_time: booking.end_time,
@@ -685,8 +728,127 @@ export async function commitSessionExtensionAction(input: {
           })
           .eq("id", booking.id)
           .eq("branch_id", booking.branch_id);
-        await rollbackSwap();
-        return { ok: false, message: "Could not synchronize order total for session extension." };
+        if (bookingRollbackError) {
+          logError("session_extension_rollback_booking_failed", {
+            bookingId: booking.id,
+            orderId: booking.order_id,
+            error: bookingRollbackError.message,
+          });
+        }
+        const swapOk = await rollbackSwap();
+        return !bookingRollbackError && swapOk;
+      };
+
+      const { data: orderRow } = await admin
+        .from("booking_orders")
+        .select("id, metadata")
+        .eq("id", booking.order_id)
+        .maybeSingle();
+
+      if (orderRow) {
+        const orderMeta =
+          orderRow.metadata &&
+          typeof orderRow.metadata === "object" &&
+          !Array.isArray(orderRow.metadata)
+            ? (orderRow.metadata as Record<string, unknown>)
+            : {};
+        const oldOrderTotal = Number(orderMeta.total_amount ?? preview.currentPrice);
+        const oldSubtotal = Number(orderMeta.subtotal_amount ?? preview.currentPrice);
+
+        const { error: orderErr } = await admin
+          .from("booking_orders")
+          .update({
+            metadata: {
+              ...orderMeta,
+              total_amount: roundPhpPrice(oldOrderTotal + preview.additionalPrice),
+              subtotal_amount: roundPhpPrice(oldSubtotal + preview.additionalPrice),
+              payment_received: false,
+            } as Json,
+          })
+          .eq("id", orderRow.id)
+          .eq("branch_id", booking.branch_id);
+        if (orderErr) {
+          const rbOk = await rollbackBooking();
+          return {
+            ok: false,
+            message: rbOk
+              ? "Could not synchronize order total for session extension."
+              : "Could not synchronize order total and compensating rollback failed; reconcile booking and order totals manually.",
+          };
+        }
+
+        const { data: existingPayables, error: payablesErr } = await admin
+          .from("order_payable_items")
+          .select("id, sequence")
+          .eq("order_id", orderRow.id)
+          .order("sequence", { ascending: false });
+
+        if (payablesErr) {
+          const { error: orderRollbackErr } = await admin
+            .from("booking_orders")
+            .update({ metadata: orderRow.metadata })
+            .eq("id", orderRow.id)
+            .eq("branch_id", booking.branch_id);
+          if (orderRollbackErr) {
+            logError("session_extension_rollback_order_failed", {
+              bookingId: booking.id,
+              orderId: orderRow.id,
+              error: orderRollbackErr.message,
+            });
+          }
+          const bookingRbOk = await rollbackBooking();
+          return {
+            ok: false,
+            message:
+              !orderRollbackErr && bookingRbOk
+                ? "Could not synchronize order payable items for session extension."
+                : "Could not synchronize order payable items and compensating rollback failed; reconcile booking and order totals manually.",
+          };
+        }
+
+        if (existingPayables && existingPayables.length > 0) {
+          const nextSequence =
+            Math.max(0, ...existingPayables.map((row) => Number(row.sequence ?? 0))) + 1;
+          const actorId =
+            operator.id === "00000000-0000-0000-0000-000000000000" ? null : operator.id;
+          const { error: payableInsertErr } = await admin
+            .from("order_payable_items")
+            .insert({
+              order_id: orderRow.id,
+              booking_id: booking.id,
+              charge_type: "surcharge",
+              description: `Session extension (+${preview.extraMinutes} min)`,
+              amount: roundPhpPrice(preview.additionalPrice),
+              currency: "PHP",
+              sequence: nextSequence,
+              source_type: "service_continuation",
+              source_id: booking.id,
+              created_by: actorId,
+            });
+
+          if (payableInsertErr) {
+            const { error: orderRollbackErr } = await admin
+              .from("booking_orders")
+              .update({ metadata: orderRow.metadata })
+              .eq("id", orderRow.id)
+              .eq("branch_id", booking.branch_id);
+            if (orderRollbackErr) {
+              logError("session_extension_rollback_order_failed", {
+                bookingId: booking.id,
+                orderId: orderRow.id,
+                error: orderRollbackErr.message,
+              });
+            }
+            const bookingRbOk = await rollbackBooking();
+            return {
+              ok: false,
+              message:
+                !orderRollbackErr && bookingRbOk
+                  ? "Could not append session extension charge to order payables."
+                  : "Could not append session extension charge to order payables and compensating rollback failed; reconcile booking and order totals manually.",
+            };
+          }
+        }
       }
     }
   }

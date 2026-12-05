@@ -8,6 +8,12 @@ import {
   getWorkspaceSwitchDestination,
   type WorkspaceStaffProfile,
 } from "@/lib/auth/workspace-access";
+import {
+  copyResponseCookies,
+  getCachedProxyStaff,
+  setCachedProxyStaff,
+  type CachedProxyStaff,
+} from "@/lib/auth/proxy-staff-cache";
 
 const PROTECTED_PREFIXES = [
   "/owner",
@@ -22,23 +28,6 @@ const PROTECTED_PREFIXES = [
   "/dev",
   "/select-workspace",
 ];
-
-type CachedProxyStaff = {
-  staffRecord: {
-    id: string;
-    full_name: string;
-    nickname: string | null;
-    system_role: string;
-    staff_type: string | null;
-    branch_id: string;
-    avatar_url: string | null;
-    branches: { name: string } | { name: string }[] | null;
-  };
-  expiresAt: number;
-};
-
-const proxyStaffCache = new Map<string, CachedProxyStaff>();
-const PROXY_STAFF_TTL_MS = 30_000;
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
@@ -65,9 +54,18 @@ export async function proxy(request: NextRequest) {
     (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
   );
 
-  // Skip session refresh for API routes and Next.js Server Action POSTs (which authenticate inside their own handlers)
-  if (pathname.startsWith("/api/") || request.headers.has("next-action")) {
+  // API routes handle their own bearer/session auth.
+  if (pathname.startsWith("/api/")) {
     return NextResponse.next({ request: { headers: requestHeaders } });
+  }
+
+  // Server Action POSTs still need Supabase auth cookie refresh, without returning an HTML redirect.
+  if (request.headers.has("next-action")) {
+    if (!isSupabaseConfigured()) {
+      return NextResponse.next({ request: { headers: requestHeaders } });
+    }
+    const { supabaseResponse } = await updateSession(request, requestHeaders);
+    return supabaseResponse;
   }
 
   if (!isSupabaseConfigured()) {
@@ -91,13 +89,11 @@ export async function proxy(request: NextRequest) {
 
   if (devBypass) {
     const nextRes = NextResponse.next({ request: { headers: requestHeaders } });
-    response.cookies.getAll().forEach((c) => nextRes.cookies.set(c));
+    copyResponseCookies(response, nextRes);
     return nextRes;
   }
 
-  const now = Date.now();
-  const cached = proxyStaffCache.get(user.id);
-  let staffRecord = cached && cached.expiresAt > now ? cached.staffRecord : null;
+  let staffRecord = getCachedProxyStaff(user.id);
 
   if (!staffRecord) {
     const { data, error: staffError } = await supabase
@@ -114,10 +110,7 @@ export async function proxy(request: NextRequest) {
 
     if (data) {
       staffRecord = data as CachedProxyStaff["staffRecord"];
-      proxyStaffCache.set(user.id, {
-        staffRecord,
-        expiresAt: now + PROXY_STAFF_TTL_MS,
-      });
+      setCachedProxyStaff(user.id, staffRecord);
     }
   }
 
@@ -138,7 +131,7 @@ export async function proxy(request: NextRequest) {
   // Forward verified user + staff context to Server Components so layouts/pages do 0 extra auth/staff queries
   requestHeaders.set("x-cradle-verified-staff-json", encodeURIComponent(JSON.stringify(staffRecord)));
   const finalResponse = NextResponse.next({ request: { headers: requestHeaders } });
-  response.cookies.getAll().forEach((c) => finalResponse.cookies.set(c));
+  copyResponseCookies(response, finalResponse);
   return finalResponse;
 }
 

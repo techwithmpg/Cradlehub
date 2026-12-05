@@ -6,11 +6,14 @@ import type { FinancialEntryContext } from "@/lib/cash-flow/financial-entry-cont
 
 const mocks = vi.hoisted(() => ({
   recordOrder: vi.fn(),
+  recordOrderWithBoutique: vi.fn(),
   recordLegacy: vi.fn(),
   verifyPayment: vi.fn(),
   printReceipt: vi.fn(),
   quote: vi.fn(),
   recoverDiscount: vi.fn(),
+  loadBoutiqueCatalog: vi.fn(),
+  lookupPickupOrders: vi.fn(),
 }));
 vi.mock("@/lib/cash-flow/discount-actions", () => ({
   quoteOrderDiscountAction: mocks.quote,
@@ -27,8 +30,14 @@ vi.mock("@/components/ui/dialog", () => ({
 
 vi.mock("@/lib/cash-flow/cash-flow-actions", () => ({
   recordOrderPaymentAction: mocks.recordOrder,
+  recordOrderPaymentWithBoutiqueAction: mocks.recordOrderWithBoutique,
   recordLegacyBookingPaymentAction: mocks.recordLegacy,
   verifyPaymentTransactionAction: mocks.verifyPayment,
+}));
+
+vi.mock("@/lib/boutique/boutique-actions", () => ({
+  loadBoutiqueCheckoutCatalogAction: mocks.loadBoutiqueCatalog,
+  lookupBoutiquePickupOrdersAction: mocks.lookupPickupOrders,
 }));
 
 vi.mock("@/lib/cash-flow/receipt-printer", () => ({

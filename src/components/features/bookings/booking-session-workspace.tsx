@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { AlertCircle, ArrowLeftRight, CheckCircle2, Loader2, Sparkles, TimerReset } from "lucide-react";
 import { toast } from "sonner";
 import type { WorkspaceBookingRow } from "./booking-workspace-types";
@@ -35,7 +34,6 @@ export function BookingSessionWorkspace({
   recipientName: string;
   onClose: () => void;
 }) {
-  const router = useRouter();
   const [selectedMinutes, setSelectedMinutes] = useState<number | null>(null);
   const [customMinutes, setCustomMinutes] = useState(20);
   const [showCustom, setShowCustom] = useState(false);
@@ -67,11 +65,13 @@ export function BookingSessionWorkspace({
 
   useEffect(() => {
     if (selectedMinutes === null || selectedMinutes <= 0) {
-      setPreview(null);
+      queueMicrotask(() => setPreview(null));
       return;
     }
     let cancelled = false;
-    setLoadingPreview(true);
+    queueMicrotask(() => {
+      if (!cancelled) setLoadingPreview(true);
+    });
     previewSessionExtensionAction({
       bookingId: line.id,
       extraMinutes: selectedMinutes,
@@ -102,7 +102,6 @@ export function BookingSessionWorkspace({
       setSelectedMinutes(null);
       setPreview(null);
       notifyBookingsChanged();
-      router.refresh();
     });
   }
 
