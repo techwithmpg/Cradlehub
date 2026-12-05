@@ -94,6 +94,8 @@ export function SelectedBookingPaymentRow({
           ) : null}
           <PaymentActionMenu
             bookingId={booking.id}
+            orderId={booking.order_id}
+            branchId={booking.branch_id}
             paymentStatus={booking.payment_status}
             paymentMethod={booking.payment_method}
             amountPaid={booking.amount_paid}

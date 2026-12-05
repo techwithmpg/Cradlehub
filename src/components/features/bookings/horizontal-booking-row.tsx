@@ -508,6 +508,8 @@ export function HorizontalBookingRow({
           {isSelected && paymentAction ? (
             <PaymentActionMenu
               bookingId={primaryLine.id}
+              orderId={primaryLine.order_id ?? group.orderId}
+              branchId={primaryLine.branch_id}
               paymentStatus={primaryLine.payment_status}
               paymentMethod={primaryLine.payment_method}
               amountPaid={primaryLine.amount_paid}

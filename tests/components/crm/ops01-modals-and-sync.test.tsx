@@ -161,6 +161,9 @@ import { BookingsTable } from "@/components/features/bookings/bookings-table";
 import { PaymentActionMenu } from "@/components/features/dashboard/payment-action-menu";
 import { ScheduleDetailsPanel } from "@/components/features/schedule/schedule-details-panel";
 import { ControlBookingCard } from "@/components/features/control-console/control-booking-card";
+import { GroupedBookingCard } from "@/components/features/bookings/grouped-booking-card";
+import { HorizontalBookingRow } from "@/components/features/bookings/horizontal-booking-row";
+import { SelectedBookingPaymentRow } from "@/components/features/bookings/selected-booking-payment-row";
 import { patchCrmTodayDataFromDelta } from "@/components/features/crm/today/crm-today-shell";
 import { patchCrmCashFlowDataFromDelta } from "@/components/features/cash-flow/use-live-crm-cash-flow-data";
 import type { CrmBookingsOperationalData } from "@/lib/queries/crm-bookings-operational";
@@ -1032,6 +1035,96 @@ describe("OPS01 Pass 1 Modal, Sync & Settlement Regression Suite", () => {
     await waitFor(() => {
       const entry = screen.getByTestId("financial-entry-mock");
       expect(entry.getAttribute("data-order-id")).toBe(ORDER_ID);
+    });
+    expect(legacyPayFn).not.toHaveBeenCalled();
+
+    cleanup();
+
+    // 1b. Direct PaymentActionMenu with orderId AND reviewRequired=true keeps read-only review gate intact
+    render(
+      <PaymentActionMenu
+        bookingId={BOOKING_ID}
+        orderId={ORDER_ID}
+        branchId={BRANCH_ID}
+        paymentStatus="unpaid"
+        paymentMethod="pay_on_site"
+        amountPaid={0}
+        pricePaid={1000}
+        paymentAction={legacyPayFn}
+        triggerLabel="Review"
+        reviewRequired={true}
+      />
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Review/i }));
+    expect(screen.getByTestId("payment-review-warning")).toBeTruthy();
+    expect(screen.queryByTestId("financial-entry-mock")).toBeNull();
+    expect(legacyPayFn).not.toHaveBeenCalled();
+
+    cleanup();
+
+    // 1c. GroupedBookingCard, HorizontalBookingRow, and SelectedBookingPaymentRow route order-backed bookings through Cash Flow
+    const desktopGroup = {
+      ...makeGroup({
+        order_id: ORDER_ID,
+        order_total_amount: 1000,
+        order_amount_paid: 0,
+        order_payment_status: "unpaid",
+      }),
+      startTime: "14:00:00",
+    } as CrmBookingGroup;
+
+    render(
+      <GroupedBookingCard
+        group={desktopGroup}
+        matchingLines={desktopGroup.lines}
+        expanded={false}
+        onToggle={vi.fn()}
+        onSelect={vi.fn()}
+        onReschedule={vi.fn()}
+        paymentAction={legacyPayFn}
+        isSelected={true}
+      />
+    );
+    fireEvent.click(screen.getByRole("button", { name: /^Payment/i }));
+    await waitFor(() => {
+      expect(screen.getByTestId("financial-entry-mock").getAttribute("data-order-id")).toBe(ORDER_ID);
+    });
+    expect(legacyPayFn).not.toHaveBeenCalled();
+
+    cleanup();
+
+    render(
+      <HorizontalBookingRow
+        group={desktopGroup}
+        isExpanded={false}
+        isSelected={true}
+        onToggleExpand={vi.fn()}
+        paymentAction={legacyPayFn}
+      />
+    );
+    fireEvent.click(screen.getByRole("button", { name: /^Payment/i }));
+    await waitFor(() => {
+      expect(screen.getByTestId("financial-entry-mock").getAttribute("data-order-id")).toBe(ORDER_ID);
+    });
+    expect(legacyPayFn).not.toHaveBeenCalled();
+
+    cleanup();
+
+    render(
+      <SelectedBookingPaymentRow
+        booking={makeWorkspaceRow({
+          order_id: ORDER_ID,
+          order_total_amount: 1000,
+          order_amount_paid: 0,
+          order_payment_status: "unpaid",
+        })}
+        paymentAction={legacyPayFn}
+        expanded={false}
+      />
+    );
+    fireEvent.click(screen.getByRole("button", { name: /^Manage/i }));
+    await waitFor(() => {
+      expect(screen.getByTestId("financial-entry-mock").getAttribute("data-order-id")).toBe(ORDER_ID);
     });
     expect(legacyPayFn).not.toHaveBeenCalled();
 

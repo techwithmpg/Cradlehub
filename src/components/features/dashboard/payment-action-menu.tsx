@@ -312,7 +312,7 @@ export function PaymentActionMenu({
       <button
         type="button"
         onClick={() => {
-          if (orderId) {
+          if (orderId && !reviewRequired) {
             setOrderPaymentOpen(true);
             return;
           }
@@ -320,8 +320,8 @@ export function PaymentActionMenu({
         }}
         disabled={isPending}
         style={triggerStyle}
-        aria-haspopup={orderId ? "dialog" : "menu"}
-        aria-expanded={orderId ? orderPaymentOpen : view === "quickPay"}
+        aria-haspopup={orderId && !reviewRequired ? "dialog" : "menu"}
+        aria-expanded={orderId && !reviewRequired ? orderPaymentOpen : view === "quickPay"}
         aria-label={triggerAriaLabel}
       >
         {isPending
@@ -329,7 +329,7 @@ export function PaymentActionMenu({
           : triggerText}
       </button>
 
-      {orderId && orderPaymentOpen ? (
+      {orderId && !reviewRequired && orderPaymentOpen ? (
         <CradleFlowFinancialEntry
           request={{
             mode: "customer_payment",

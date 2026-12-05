@@ -126,7 +126,7 @@ export function BookingDetailsModal({
               <div><span className="block text-xs text-neutral-600">Booking reference</span><strong>{group.orderNumber || group.orderId || "Unavailable"}</strong></div>
               <div><span className="block text-xs text-neutral-600">Guests / sessions</span><strong>{bookingGuestCount(group)} / {group.lines.length}</strong></div>
               <div><span className="block text-xs text-neutral-600">Parent payment</span><strong>{payment?.label || "Payment Review"}</strong></div>
-              {group.orderId ? (
+              {group.orderId ?? line.order_id ? (
                 !payment?.isPaid ? (
                   <div className="ml-auto">
                     <button
@@ -141,6 +141,8 @@ export function BookingDetailsModal({
                 ) : null
               ) : paymentAction ? <div className="ml-auto"><PaymentActionMenu
                 bookingId={group.lines[0]!.id}
+                orderId={group.orderId ?? group.lines[0]?.order_id}
+                branchId={group.lines[0]?.branch_id}
                 paymentStatus={group.lines[0]!.payment_status}
                 paymentMethod={group.lines[0]!.payment_method}
                 amountPaid={group.lines[0]!.amount_paid}
@@ -221,7 +223,7 @@ export function BookingDetailsModal({
                   className="min-h-9 rounded-lg bg-[#1F4E33] px-3 text-xs font-semibold text-white transition hover:bg-[#163B26] disabled:opacity-50">
                   {actionBusy ? "Working…" : progress === "in_service" ? "Complete Service" : "Start Service"}
                 </button>}
-              {!isGroup && group.orderId ? (
+              {!isGroup && (group.orderId ?? line.order_id) ? (
                 !payment?.isPaid ? (
                   <button
                     type="button"
@@ -234,6 +236,8 @@ export function BookingDetailsModal({
                 ) : null
               ) : !isGroup && paymentAction ? <PaymentActionMenu
                 bookingId={group.lines[0]!.id}
+                orderId={group.orderId ?? group.lines[0]?.order_id}
+                branchId={group.lines[0]?.branch_id}
                 paymentStatus={group.lines[0]!.payment_status}
                 paymentMethod={group.lines[0]!.payment_method}
                 amountPaid={group.lines[0]!.amount_paid}
