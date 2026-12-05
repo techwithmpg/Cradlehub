@@ -10,7 +10,7 @@ export type ScheduleTabKey = "daily" | "setup" | "assistance";
 const TABS: { key: ScheduleTabKey; label: string }[] = [
   { key: "daily", label: "Daily Timeline" },
   { key: "setup", label: "Schedule Setup" },
-  { key: "assistance", label: "Assistance" },
+  { key: "assistance", label: "Assistance & Shift Requests" },
 ];
 
 export function ScheduleWorkspaceTabs({
@@ -24,9 +24,8 @@ export function ScheduleWorkspaceTabs({
   tabBadges?: Partial<Record<ScheduleTabKey, number>>;
   assistanceEnabled?: boolean;
 }) {
-  const visibleTabs: CrmModuleTabItem<ScheduleTabKey>[] = TABS.filter(
-    (tab) => tab.key !== "assistance" || assistanceEnabled
-  ).map((tab) => {
+  void assistanceEnabled;
+  const visibleTabs: CrmModuleTabItem<ScheduleTabKey>[] = TABS.map((tab) => {
     const badge = tabBadges?.[tab.key];
     return {
       key: tab.key,

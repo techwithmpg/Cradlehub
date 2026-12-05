@@ -1,17 +1,20 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useCallback, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  AlertTriangle,
   ArrowLeft,
   ArrowLeftRight,
   Calendar,
   Check,
   CheckCircle2,
+  ChevronRight,
   Clock,
-  Info,
+  RefreshCw,
   Send,
+  ShieldCheck,
   Sparkles,
   Users,
   X,
@@ -20,8 +23,18 @@ import { toast } from "sonner";
 import {
   respondToPeerShiftSwapAction,
   submitGroupedShiftRequestsAction,
+  type ShiftRequestsPortalColleague,
   type ShiftRequestsPortalData,
+  type ShiftRequestsPortalDay,
 } from "@/lib/schedule/shift-swap-actions";
+import {
+  evaluateShiftCoordinationPair,
+  formatManilaDateLabel,
+  MAX_GROUPED_SHIFT_REQUEST_DATES,
+  type ShiftRequestKind,
+  type ShiftRequestLifecycleStatus,
+  type SummarizedShift,
+} from "@/lib/schedule/shift-coordination";
 import {
   formatStaffDateLabel,
   formatStaffNoticeTimestamp,
@@ -43,6 +56,74 @@ function formatShortDay(ymd: string): { weekday: string; dayNum: string; month: 
   };
 }
 
+function toSummarizedShift(
+  day:
+    | Pick<
+        ShiftRequestsPortalDay,
+        "isWorking" | "windowsCount" | "summary" | "startTime" | "endTime" | "endsNextDay"
+      >
+    | undefined
+): SummarizedShift {
+  if (!day) {
+    return {
+      isWorking: false,
+      windowsCount: 0,
+      summary: "Day Off",
+      startTime: null,
+      endTime: null,
+      shiftType: null,
+      endsNextDay: false,
+    };
+  }
+  return {
+    isWorking: day.isWorking,
+    windowsCount: day.windowsCount,
+    summary: day.summary,
+    startTime: day.startTime,
+    endTime: day.endTime,
+    shiftType: "single",
+    endsNextDay: day.endsNextDay,
+  };
+}
+
+const LIFECYCLE_BADGE: Record<
+  ShiftRequestLifecycleStatus | "failed",
+  { label: string; className: string }
+> = {
+  awaiting_colleague: {
+    label: "Awaiting colleague",
+    className: "bg-[#F3E9D2] text-[#7D5B1E]",
+  },
+  accepted: {
+    label: "Accepted",
+    className: "bg-[#DFE8DF] text-[#163A2B]",
+  },
+  declined: {
+    label: "Declined",
+    className: "bg-[#FAF0EE] text-[#A44B3F]",
+  },
+  cancelled: {
+    label: "Cancelled",
+    className: "bg-[#EDF0E7] text-[#5B675E]",
+  },
+  expired: {
+    label: "Expired",
+    className: "bg-[#EFECE6] text-[#6B766E]",
+  },
+  failed: {
+    label: "Failed",
+    className: "bg-[#FAF0EE] text-[#A44B3F]",
+  },
+};
+
+type WizardStep = 1 | 2 | 3 | 4;
+
+type DateOutcome = {
+  date: string;
+  ok: boolean;
+  message: string;
+};
+
 export function StaffShiftRequestsView({
   initialData,
   backHref = "/staff/more",
@@ -51,17 +132,16 @@ export function StaffShiftRequestsView({
   backHref?: string;
 }) {
   const router = useRouter();
-  const [tab, setTab] = useState<"new" | "active" | "history">(
-    initialData.incomingSwaps.length > 0 ? "active" : "new"
+  const [tab, setTab] = useState<"new" | "incoming" | "sent" | "history">(
+    initialData.incomingSwaps.length > 0 ? "incoming" : "new"
   );
+  const [wizardStep, setWizardStep] = useState<WizardStep>(1);
+  const [requestKind, setRequestKind] = useState<ShiftRequestKind>("swap");
   const [selectedDates, setSelectedDates] = useState<string[]>([]);
-  const [requestKind, setRequestKind] = useState<"swap" | "coverage">("swap");
   const [colleagueId, setColleagueId] = useState<string>(initialData.colleagues[0]?.id ?? "");
+  const [colleagueSearch, setColleagueSearch] = useState("");
   const [reason, setReason] = useState("");
-  const [reviewOpen, setReviewOpen] = useState(false);
-  const [lastResults, setLastResults] = useState<
-    Array<{ date: string; ok: boolean; message: string }> | null
-  >(null);
+  const [lastResults, setLastResults] = useState<DateOutcome[] | null>(null);
   const [pending, startTransition] = useTransition();
 
   const dayMap = useMemo(
@@ -74,19 +154,124 @@ export function StaffShiftRequestsView({
     [initialData.colleagues, colleagueId]
   );
 
-  const selectableDays = initialData.days;
+  const evaluateColleagueForDates = useCallback(
+    (
+      colleague: ShiftRequestsPortalColleague,
+      dates: string[],
+      kind: ShiftRequestKind
+    ) => {
+      const perDate = dates.map((date) => {
+        const myDay = dayMap.get(date);
+        const colDay = colleague.scheduleByDate[date];
+        const check = evaluateShiftCoordinationPair({
+          requestKind: kind,
+          targetDate: date,
+          todayYmd: initialData.todayYmd,
+          requester: {
+            id: initialData.myStaffId,
+            full_name: initialData.myName,
+            branch_id: initialData.branchId,
+            system_role: colleague.systemRole,
+            staff_type: colleague.staffType,
+            is_active: true,
+          },
+          colleague: {
+            id: colleague.id,
+            full_name: colleague.fullName,
+            branch_id: initialData.branchId,
+            system_role: colleague.systemRole,
+            staff_type: colleague.staffType,
+            is_active: true,
+          },
+          requesterShift: toSummarizedShift(myDay),
+          colleagueShift: toSummarizedShift(colDay),
+          requesterLabel: initialData.myName,
+          colleagueLabel: colleague.fullName,
+        });
+
+        return {
+          date,
+          myShift: toSummarizedShift(myDay),
+          colleagueShift: toSummarizedShift(colDay),
+          check,
+        };
+      });
+
+      const eligibleCount = perDate.filter((d) => d.check.eligible).length;
+      const hasIdenticalWarning = perDate.some(
+        (d) => !d.check.eligible && d.check.reasonCode === "identical_shifts"
+      );
+      const hasBusyCoverageWarning = perDate.some(
+        (d) => !d.check.eligible && d.check.reasonCode === "coverage_colleague_busy"
+      );
+
+      return {
+        perDate,
+        eligibleCount,
+        allEligible: perDate.length > 0 && eligibleCount === perDate.length,
+        hasIdenticalWarning,
+        hasBusyCoverageWarning,
+      };
+    },
+    [
+      dayMap,
+      initialData.branchId,
+      initialData.myName,
+      initialData.myStaffId,
+      initialData.todayYmd,
+    ]
+  );
+
+  const colleagueEvaluations = useMemo(() => {
+    return initialData.colleagues
+      .filter((colleague) =>
+        colleagueSearch.trim()
+          ? colleague.fullName.toLowerCase().includes(colleagueSearch.trim().toLowerCase())
+          : true
+      )
+      .map((colleague) => ({
+        colleague,
+        evaluation: evaluateColleagueForDates(colleague, selectedDates, requestKind),
+      }))
+      .sort((a, b) => Number(b.evaluation.eligibleCount) - Number(a.evaluation.eligibleCount));
+  }, [initialData.colleagues, colleagueSearch, selectedDates, requestKind, evaluateColleagueForDates]);
+
+  const selectedEvaluation = useMemo(() => {
+    if (!selectedColleague) return null;
+    return evaluateColleagueForDates(selectedColleague, selectedDates, requestKind);
+  }, [selectedColleague, selectedDates, requestKind, evaluateColleagueForDates]);
+
+  function selectRequestKind(nextKind: ShiftRequestKind) {
+    setRequestKind(nextKind);
+    setLastResults(null);
+    if (nextKind === "coverage") {
+      // Remove rest-day dates when switching to Coverage
+      setSelectedDates((prev) => prev.filter((date) => Boolean(dayMap.get(date)?.isWorking)));
+    }
+  }
+
+  function isDateSelectable(day: ShiftRequestsPortalDay): boolean {
+    if (day.hasPendingOutgoing) return false;
+    if (day.windowsCount > 1) return false;
+    if (requestKind === "coverage" && !day.isWorking) return false;
+    return true;
+  }
 
   function toggleDate(date: string) {
     const info = dayMap.get(date);
-    if (!info) return;
-    // Do not include rest days or dates that already have a pending request
-    if (info.isDayOff || info.hasPendingOutgoing) return;
+    if (!info || !isDateSelectable(info)) return;
 
     setLastResults(null);
-    setReviewOpen(false);
-    setSelectedDates((prev) =>
-      prev.includes(date) ? prev.filter((d) => d !== date) : [...prev, date].sort()
-    );
+    setSelectedDates((prev) => {
+      if (prev.includes(date)) {
+        return prev.filter((d) => d !== date);
+      }
+      if (prev.length >= MAX_GROUPED_SHIFT_REQUEST_DATES) {
+        toast.error(`Select up to ${MAX_GROUPED_SHIFT_REQUEST_DATES} dates per batch.`);
+        return prev;
+      }
+      return [...prev, date].sort();
+    });
   }
 
   function handleRespond(notificationId: string, decision: "accept" | "decline") {
@@ -101,99 +286,140 @@ export function StaffShiftRequestsView({
     });
   }
 
-  function handleSubmit() {
-    if (pending || selectedDates.length === 0 || !colleagueId) return;
+  function submitDates(datesToSubmit: string[], preservePreviousSuccesses = false) {
+    if (!selectedColleague || datesToSubmit.length === 0) return;
+
     startTransition(async () => {
       const res = await submitGroupedShiftRequestsAction({
-        dates: selectedDates,
-        colleagueStaffId: colleagueId,
+        dates: datesToSubmit,
+        colleagueStaffId: selectedColleague.id,
         requestKind,
-        reason,
+        reason: reason.trim() || undefined,
       });
-      setLastResults(res.results);
+
+      setLastResults((prev) => {
+        if (!preservePreviousSuccesses || !prev) return res.results;
+        const map = new Map<string, DateOutcome>();
+        for (const r of prev) {
+          if (r.ok) map.set(r.date, r);
+        }
+        for (const r of res.results) {
+          map.set(r.date, r);
+        }
+        return [...map.values()].sort((a, b) => a.date.localeCompare(b.date));
+      });
+
       if (res.submittedCount > 0 && res.failedCount === 0) {
         toast.success(
-          `Sent ${res.submittedCount} shift request${res.submittedCount === 1 ? "" : "s"}.`
+          `${res.submittedCount} ${requestKind === "coverage" ? "coverage" : "shift swap"} request${res.submittedCount > 1 ? "s" : ""} sent to ${selectedColleague.fullName}.`
         );
         setSelectedDates([]);
         setReason("");
-        setReviewOpen(false);
+        router.refresh();
       } else if (res.submittedCount > 0 && res.failedCount > 0) {
-        toast.warning(
-          `${res.submittedCount} sent, ${res.failedCount} could not be submitted. Check per-date outcomes below.`
-        );
+        toast.warning(`${res.submittedCount} sent, ${res.failedCount} could not be sent.`);
+        router.refresh();
       } else {
-        toast.error(res.results[0]?.message ?? "Could not submit shift request.");
+        toast.error(res.results[0]?.message ?? "Could not send shift request. Please retry.");
       }
-      router.refresh();
     });
   }
 
-  const activeCount = initialData.incomingSwaps.length + initialData.outgoingSwaps.length;
+  function resetWizard() {
+    setLastResults(null);
+    setSelectedDates([]);
+    setReason("");
+    setWizardStep(1);
+  }
+
+  const failedDates = useMemo(
+    () => (lastResults ?? []).filter((r) => !r.ok).map((r) => r.date),
+    [lastResults]
+  );
+
+  const stepTitles: Record<WizardStep, string> = {
+    1: "Request type",
+    2: "Select dates",
+    3: "Choose colleague",
+    4: "Review and send",
+  };
+
+  const eligibleSendDates = useMemo(() => {
+    if (!selectedEvaluation) return [];
+    return selectedEvaluation.perDate.filter((d) => d.check.eligible).map((d) => d.date);
+  }, [selectedEvaluation]);
 
   return (
-    <StaffScreen>
-      <Link
-        href={backHref}
-        className="mb-3 inline-flex min-h-10 items-center gap-1.5 text-xs font-semibold text-[#163A2B] hover:underline"
-      >
-        <ArrowLeft size={15} aria-hidden="true" />
-        Back to More
-      </Link>
+    <StaffScreen className="pb-24">
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <Link
+          href={backHref}
+          className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-[#DEDFD5] bg-[#FFFDF8] px-3.5 text-xs font-semibold text-[#163A2B] transition active:scale-95"
+        >
+          <ArrowLeft size={14} aria-hidden="true" />
+          Back
+        </Link>
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-[#EEE3CA] px-3 py-1 text-[10.5px] font-bold uppercase tracking-[0.12em] text-[#163A2B]">
+          <Sparkles size={11} aria-hidden="true" />
+          Shift Coordination
+        </span>
+      </div>
 
       <header className="mb-4">
-        <div className="sp-eyebrow mb-1">Schedule Changes</div>
-        <h1
-          className="text-[28px] font-medium leading-[1.1] tracking-[-0.02em] text-[#0E2B20]"
-          style={{ fontFamily: "var(--font-playfair), 'Playfair Display', Georgia, serif" }}
-        >
+        <h1 className="font-display text-[26px] font-normal leading-tight text-[#163A2B]">
           Shift Requests
         </h1>
-        <p className="mt-1.5 text-xs leading-relaxed text-[#6B766E]">
-          Swap shifts or request coverage on upcoming working dates. Permanent weekly schedules do
-          not change unless a colleague accepts for that specific date.
+        <p className="mt-1 text-xs leading-relaxed text-[#6B766E]">
+          Swap shifts or request day-off coverage. QR attendance and schedules update once your colleague accepts.
         </p>
       </header>
 
-      {/* Segmented Tabs */}
+      {/* Primary Section Tabs */}
       <div
         role="tablist"
-        aria-label="Shift requests view"
-        className="mb-5 grid grid-cols-3 gap-1 rounded-[16px] border border-[#DEDFD5] bg-[#EDF0E7] p-1"
+        aria-label="Shift request sections"
+        className="mb-4 grid grid-cols-4 gap-1 rounded-2xl bg-[#E8E8DF] p-1"
       >
         <button
           type="button"
           role="tab"
           aria-selected={tab === "new"}
           onClick={() => setTab("new")}
-          className={`min-h-10 rounded-[12px] text-xs font-semibold transition ${
-            tab === "new" ? "bg-[#163A2B] text-[#FFFDF8]" : "text-[#4A554E] hover:text-[#163A2B]"
+          className={`min-h-10 rounded-xl px-1.5 text-[11px] font-bold transition ${
+            tab === "new" ? "bg-[#FFFDF8] text-[#163A2B] shadow-xs" : "text-[#6C746D]"
           }`}
         >
-          New Request
+          New
         </button>
         <button
           type="button"
           role="tab"
-          aria-selected={tab === "active"}
-          onClick={() => setTab("active")}
-          className={`min-h-10 rounded-[12px] text-xs font-semibold transition ${
-            tab === "active"
-              ? "bg-[#163A2B] text-[#FFFDF8]"
-              : "text-[#4A554E] hover:text-[#163A2B]"
+          aria-selected={tab === "incoming"}
+          onClick={() => setTab("incoming")}
+          className={`min-h-10 rounded-xl px-1.5 text-[11px] font-bold transition ${
+            tab === "incoming" ? "bg-[#FFFDF8] text-[#163A2B] shadow-xs" : "text-[#6C746D]"
           }`}
         >
-          Pending{activeCount ? ` (${activeCount})` : ""}
+          Incoming{initialData.incomingSwaps.length > 0 ? ` (${initialData.incomingSwaps.length})` : ""}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "sent"}
+          onClick={() => setTab("sent")}
+          className={`min-h-10 rounded-xl px-1.5 text-[11px] font-bold transition ${
+            tab === "sent" ? "bg-[#FFFDF8] text-[#163A2B] shadow-xs" : "text-[#6C746D]"
+          }`}
+        >
+          Sent{initialData.outgoingSwaps.length > 0 ? ` (${initialData.outgoingSwaps.length})` : ""}
         </button>
         <button
           type="button"
           role="tab"
           aria-selected={tab === "history"}
           onClick={() => setTab("history")}
-          className={`min-h-10 rounded-[12px] text-xs font-semibold transition ${
-            tab === "history"
-              ? "bg-[#163A2B] text-[#FFFDF8]"
-              : "text-[#4A554E] hover:text-[#163A2B]"
+          className={`min-h-10 rounded-xl px-1.5 text-[11px] font-bold transition ${
+            tab === "history" ? "bg-[#FFFDF8] text-[#163A2B] shadow-xs" : "text-[#6C746D]"
           }`}
         >
           History
@@ -201,403 +427,679 @@ export function StaffShiftRequestsView({
       </div>
 
       {tab === "new" ? (
-        <div className="space-y-4">
-          {/* Step 1: Select Working Dates */}
-          <StaffCard className="p-4">
-            <div className="mb-2 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Calendar size={16} className="text-[#8F733D]" aria-hidden="true" />
-                <h2 className="text-sm font-bold text-[#163A2B]">1. Select working dates</h2>
-              </div>
+        <div className="space-y-3">
+          {/* Compact 4-Step Progress Bar */}
+          <StaffCard className="p-3.5">
+            <div className="flex items-center justify-between gap-2 text-[11px] font-bold text-[#163A2B]">
+              <span>
+                Step {wizardStep} of 4 · {stepTitles[wizardStep]}
+              </span>
               {selectedDates.length > 0 ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedDates([]);
-                    setReviewOpen(false);
-                  }}
-                  className="text-[11px] font-semibold text-[#8F733D] underline"
-                >
-                  Clear ({selectedDates.length})
-                </button>
+                <span className="rounded-full bg-[#DFE8DF] px-2 py-0.5 text-[10px] font-bold text-[#163A2B]">
+                  {selectedDates.length} date{selectedDates.length > 1 ? "s" : ""}
+                </span>
               ) : null}
             </div>
-            <p className="mb-3 text-[11px] text-[#6B766E]">
-              Tap one or more upcoming scheduled shifts. Rest days and dates with open requests are
-              excluded automatically.
-            </p>
-
-            <div className="grid grid-cols-5 gap-1.5 sm:grid-cols-7">
-              {selectableDays.map((day) => {
-                const { weekday, dayNum, month } = formatShortDay(day.date);
-                const selected = selectedDates.includes(day.date);
-                const disabled = day.isDayOff || day.hasPendingOutgoing;
+            <div className="mt-2 grid grid-cols-4 gap-1.5" aria-label="Wizard progress">
+              {([1, 2, 3, 4] as const).map((stepNum) => {
+                const isCurrent = wizardStep === stepNum;
+                const isDone = wizardStep > stepNum;
+                const canJump =
+                  stepNum === 1 ||
+                  (stepNum === 2 && Boolean(requestKind)) ||
+                  (stepNum === 3 && selectedDates.length > 0) ||
+                  (stepNum === 4 && selectedDates.length > 0 && Boolean(selectedColleague));
                 return (
                   <button
-                    key={day.date}
+                    key={stepNum}
                     type="button"
-                    disabled={disabled}
-                    onClick={() => toggleDate(day.date)}
-                    aria-pressed={selected}
-                    title={
-                      day.isDayOff
-                        ? `${day.date} · Day off`
-                        : day.hasPendingOutgoing
-                          ? `${day.date} · Pending request`
-                          : `${day.date} · ${day.summary}`
-                    }
-                    className={`flex min-h-[60px] flex-col items-center justify-center rounded-xl border px-1 py-1.5 text-center transition ${
-                      selected
-                        ? "border-[#163A2B] bg-[#163A2B] text-[#FFFDF8]"
-                        : disabled
-                          ? "cursor-not-allowed border-[#DEDFD5]/50 bg-[#EDF0E7]/45 text-[#9AA39C]"
-                          : "border-[#DEDFD5] bg-[#FFFDF8] text-[#163A2B] hover:border-[#C8A96B]"
-                    }`}
-                  >
-                    <span className="text-[8.5px] font-bold uppercase tracking-wider opacity-75">
-                      {weekday}
-                    </span>
-                    <span className="mt-0.5 text-[14px] font-bold leading-none">{dayNum}</span>
-                    <span className="mt-0.5 text-[8.5px] opacity-75">
-                      {day.hasPendingOutgoing ? "Wait" : day.isDayOff ? "Off" : month}
-                    </span>
-                  </button>
+                    disabled={!canJump}
+                    onClick={() => {
+                      if (canJump) setWizardStep(stepNum);
+                    }}
+                    className={`h-2 rounded-full transition ${
+                      isCurrent
+                        ? "bg-[#163A2B]"
+                        : isDone
+                          ? "bg-[#5E8C75]"
+                          : "bg-[#DEDFD5]"
+                    } disabled:cursor-default`}
+                    aria-label={`Step ${stepNum}: ${stepTitles[stepNum]}`}
+                  />
                 );
               })}
             </div>
           </StaffCard>
 
-          {/* Selected Dates Summary + Request Options */}
-          {selectedDates.length > 0 ? (
-            <StaffCard className="space-y-4 p-4">
+          {/* STEP 1: REQUEST TYPE */}
+          {wizardStep === 1 ? (
+            <StaffCard className="space-y-3 p-4">
               <div>
-                <h2 className="text-sm font-bold text-[#163A2B]">
-                  2. Request details ({selectedDates.length} shift
-                  {selectedDates.length === 1 ? "" : "s"})
-                </h2>
-                <div className="mt-2 space-y-1.5">
-                  {selectedDates.map((date) => {
-                    const day = dayMap.get(date);
-                    const peerInfo = selectedColleague?.scheduleByDate[date];
+                <h2 className="text-sm font-bold text-[#163A2B]">Choose request type</h2>
+                <p className="mt-0.5 text-xs text-[#6B766E]">
+                  Pick whether you are trading shifts or asking someone on rest day to cover yours.
+                </p>
+              </div>
+
+              <div className="space-y-2.5">
+                <button
+                  type="button"
+                  onClick={() => selectRequestKind("swap")}
+                  aria-pressed={requestKind === "swap"}
+                  className={`w-full rounded-2xl border p-3.5 text-left transition ${
+                    requestKind === "swap"
+                      ? "border-[#163A2B] bg-[#F1F6F1] shadow-xs"
+                      : "border-[#DEDFD5] bg-[#FFFDF8]"
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <ArrowLeftRight size={16} className="text-[#163A2B]" aria-hidden="true" />
+                      <span className="text-sm font-bold text-[#163A2B]">Shift Swap</span>
+                    </div>
+                    {requestKind === "swap" ? (
+                      <span className="rounded-full bg-[#163A2B] px-2 py-0.5 text-[10px] font-bold text-[#FFFDF8]">
+                        Selected
+                      </span>
+                    ) : null}
+                  </div>
+                  <p className="mt-1.5 text-xs leading-relaxed text-[#4A554E]">
+                    Exchange shifts with a colleague on the selected date(s). Both of your schedules swap once accepted.
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => selectRequestKind("coverage")}
+                  aria-pressed={requestKind === "coverage"}
+                  className={`w-full rounded-2xl border p-3.5 text-left transition ${
+                    requestKind === "coverage"
+                      ? "border-[#163A2B] bg-[#F1F6F1] shadow-xs"
+                      : "border-[#DEDFD5] bg-[#FFFDF8]"
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <ShieldCheck size={16} className="text-[#163A2B]" aria-hidden="true" />
+                      <span className="text-sm font-bold text-[#163A2B]">Coverage</span>
+                    </div>
+                    {requestKind === "coverage" ? (
+                      <span className="rounded-full bg-[#163A2B] px-2 py-0.5 text-[10px] font-bold text-[#FFFDF8]">
+                        Selected
+                      </span>
+                    ) : null}
+                  </div>
+                  <p className="mt-1.5 text-xs leading-relaxed text-[#4A554E]">
+                    Ask an off-duty colleague to cover your scheduled shift. You become Day Off and do not take another shift.
+                  </p>
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setWizardStep(2)}
+                className="inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-full bg-[#163A2B] px-4 text-xs font-bold text-[#FFFDF8] transition active:scale-[0.99]"
+              >
+                <span>Continue to Dates</span>
+                <ChevronRight size={15} aria-hidden="true" />
+              </button>
+            </StaffCard>
+          ) : null}
+
+          {/* STEP 2: SELECT DATES */}
+          {wizardStep === 2 ? (
+            <StaffCard className="space-y-3 p-4">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-bold text-[#163A2B]">
+                    Select dates ({requestKind === "coverage" ? "Coverage" : "Shift Swap"})
+                  </h2>
+                  <p className="mt-0.5 text-xs text-[#6B766E]">
+                    Tap one or more upcoming dates (up to {MAX_GROUPED_SHIFT_REQUEST_DATES}).
+                  </p>
+                </div>
+                <Calendar size={16} className="shrink-0 text-[#6B766E]" aria-hidden="true" />
+              </div>
+
+              <div className="grid grid-cols-4 gap-2">
+                {initialData.days.map((day) => {
+                  const parts = formatShortDay(day.date);
+                  const isSelected = selectedDates.includes(day.date);
+                  const selectable = isDateSelectable(day);
+                  const stateNote = day.hasPendingOutgoing
+                    ? "Pending"
+                    : day.windowsCount > 1
+                      ? "Split"
+                      : day.isDayOff
+                        ? "Off"
+                        : day.hasActiveBooking
+                          ? "Booked"
+                          : null;
+
+                  return (
+                    <button
+                      key={day.date}
+                      type="button"
+                      disabled={!selectable}
+                      onClick={() => toggleDate(day.date)}
+                      aria-pressed={isSelected}
+                      aria-label={`${parts.weekday} ${parts.month} ${parts.dayNum} (${day.summary})`}
+                      className={`flex min-h-[68px] flex-col items-center justify-center rounded-2xl border px-1.5 py-2 text-center transition ${
+                        !selectable
+                          ? "cursor-not-allowed border-[#E5E3DA] bg-[#EFECE6]/70 text-[#8D928B] opacity-65"
+                          : isSelected
+                            ? "border-[#163A2B] bg-[#163A2B] text-[#FFFDF8] shadow-xs"
+                            : "border-[#DEDFD5] bg-[#FFFDF8] text-[#163A2B]"
+                      }`}
+                    >
+                      <span className="text-[10px] font-semibold uppercase tracking-wide opacity-80">
+                        {parts.weekday}
+                      </span>
+                      <span className="mt-0.5 text-[14px] font-bold leading-none">
+                        {parts.dayNum}
+                      </span>
+                      <span className="mt-1 text-[9.5px] leading-none opacity-80">
+                        {stateNote ?? parts.month}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {selectedDates.length > 0 ? (
+                <div className="rounded-xl bg-[#EDF0E7] p-2.5 text-xs text-[#163A2B]">
+                  <p className="font-semibold">
+                    Selected: {selectedDates.map((d) => formatManilaDateLabel(d)).join(", ")}
+                  </p>
+                  {selectedDates.some((d) => dayMap.get(d)?.hasActiveBooking) ? (
+                    <p className="mt-1 flex items-start gap-1.5 text-[11px] text-[#7D5B1E]">
+                      <AlertTriangle size={13} className="mt-0.5 shrink-0" aria-hidden="true" />
+                      <span>
+                        One or more selected dates already have an active booking assigned to you. Ask CRM if bookings need reassignment before leaving your shift.
+                      </span>
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
+
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setWizardStep(1)}
+                  className="inline-flex min-h-11 items-center justify-center rounded-full border border-[#DEDFD5] bg-[#FFFDF8] px-4 text-xs font-semibold text-[#163A2B]"
+                >
+                  Back
+                </button>
+                <button
+                  type="button"
+                  disabled={selectedDates.length === 0}
+                  onClick={() => setWizardStep(3)}
+                  className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-full bg-[#163A2B] px-4 text-xs font-bold text-[#FFFDF8] disabled:opacity-45"
+                >
+                  <span>Choose Colleague</span>
+                  <ChevronRight size={15} aria-hidden="true" />
+                </button>
+              </div>
+            </StaffCard>
+          ) : null}
+
+          {/* STEP 3: CHOOSE COLLEAGUE */}
+          {wizardStep === 3 ? (
+            <StaffCard className="space-y-3 p-4">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-bold text-[#163A2B]">Choose colleague</h2>
+                  <p className="mt-0.5 text-xs text-[#6B766E]">
+                    Compare schedules for your {selectedDates.length} selected date{selectedDates.length > 1 ? "s" : ""}.
+                  </p>
+                </div>
+                <Users size={16} className="shrink-0 text-[#6B766E]" aria-hidden="true" />
+              </div>
+
+              {initialData.colleagues.length > 4 ? (
+                <input
+                  type="search"
+                  value={colleagueSearch}
+                  onChange={(e) => setColleagueSearch(e.target.value)}
+                  placeholder="Search colleague name…"
+                  aria-label="Search colleague"
+                  className="min-h-10 w-full rounded-xl border border-[#DEDFD5] bg-[#FFFDF8] px-3 text-xs text-[#163A2B]"
+                />
+              ) : null}
+
+              {initialData.colleagues.length === 0 ? (
+                <p className="rounded-xl bg-[#FAF0EE] p-3 text-xs text-[#A44B3F]">
+                  No eligible colleagues found in your branch.
+                </p>
+              ) : (
+                <div className="max-h-[340px] space-y-2 overflow-y-auto pr-0.5">
+                  {colleagueEvaluations.map(({ colleague, evaluation }) => {
+                    const isSelected = colleague.id === colleagueId;
+                    const firstDay = evaluation.perDate[0];
+                    const statusBadge = evaluation.allEligible
+                      ? { label: "Eligible", cls: "bg-[#DFE8DF] text-[#163A2B]" }
+                      : evaluation.eligibleCount > 0
+                        ? {
+                            label: `${evaluation.eligibleCount}/${selectedDates.length} dates eligible`,
+                            cls: "bg-[#F3E9D2] text-[#7D5B1E]",
+                          }
+                        : evaluation.hasIdenticalWarning
+                          ? { label: "Identical shift", cls: "bg-[#FAF0EE] text-[#A44B3F]" }
+                          : evaluation.hasBusyCoverageWarning
+                            ? { label: "On duty", cls: "bg-[#FAF0EE] text-[#A44B3F]" }
+                            : { label: "Unavailable", cls: "bg-[#EFECE6] text-[#6B766E]" };
+
+                    return (
+                      <button
+                        key={colleague.id}
+                        type="button"
+                        onClick={() => {
+                          setColleagueId(colleague.id);
+                          setLastResults(null);
+                        }}
+                        aria-pressed={isSelected}
+                        className={`w-full rounded-2xl border p-3 text-left transition ${
+                          isSelected
+                            ? "border-[#163A2B] bg-[#F1F6F1] shadow-xs"
+                            : "border-[#DEDFD5] bg-[#FFFDF8]"
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="text-xs font-bold text-[#163A2B]">
+                              {colleague.fullName}
+                            </div>
+                            {firstDay ? (
+                              <div className="mt-0.5 text-[11px] text-[#4A554E]">
+                                {selectedDates.length === 1
+                                  ? `Theirs: ${firstDay.colleagueShift.summary}`
+                                  : `First date (${formatManilaDateLabel(firstDay.date)}): ${firstDay.colleagueShift.summary}`}
+                              </div>
+                            ) : null}
+                          </div>
+                          <span
+                            className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${statusBadge.cls}`}
+                          >
+                            {statusBadge.label}
+                          </span>
+                        </div>
+
+                        {firstDay && !firstDay.check.eligible ? (
+                          <p className="mt-1.5 text-[11px] leading-snug text-[#A44B3F]">
+                            {firstDay.check.message}
+                          </p>
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setWizardStep(2)}
+                  className="inline-flex min-h-11 items-center justify-center rounded-full border border-[#DEDFD5] bg-[#FFFDF8] px-4 text-xs font-semibold text-[#163A2B]"
+                >
+                  Back
+                </button>
+                <button
+                  type="button"
+                  disabled={!selectedColleague || (selectedEvaluation?.eligibleCount ?? 0) === 0}
+                  onClick={() => setWizardStep(4)}
+                  className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-full bg-[#163A2B] px-4 text-xs font-bold text-[#FFFDF8] disabled:opacity-45"
+                >
+                  <span>Review and Send</span>
+                  <ChevronRight size={15} aria-hidden="true" />
+                </button>
+              </div>
+            </StaffCard>
+          ) : null}
+
+          {/* STEP 4: REVIEW AND SEND */}
+          {wizardStep === 4 ? (
+            <StaffCard className="space-y-3 p-4">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-bold text-[#163A2B]">Review and send</h2>
+                  <p className="mt-0.5 text-xs text-[#6B766E]">
+                    Confirm each date before sending to {selectedColleague?.fullName ?? "colleague"}.
+                  </p>
+                </div>
+                <span className="rounded-full bg-[#EEE3CA] px-2.5 py-0.5 text-[10px] font-bold text-[#163A2B]">
+                  {requestKind === "coverage" ? "Coverage" : "Shift Swap"}
+                </span>
+              </div>
+
+              {selectedEvaluation ? (
+                <div className="space-y-1.5 rounded-2xl bg-[#EDF0E7] p-3 text-xs">
+                  {selectedEvaluation.perDate.map((row) => {
+                    const yourNext =
+                      requestKind === "coverage"
+                        ? "Day Off"
+                        : row.colleagueShift.summary;
+                    const theirNext = row.myShift.summary;
                     return (
                       <div
-                        key={date}
-                        className="flex items-center justify-between gap-2 rounded-xl border border-[#DEDFD5] bg-[#F7F3EB]/65 px-3 py-2 text-xs"
+                        key={row.date}
+                        className="rounded-xl border border-[#DEDFD5] bg-[#FFFDF8] p-2.5"
                       >
-                        <div>
-                          <div className="font-semibold text-[#163A2B]">
-                            {formatStaffDateLabel(date) ?? date}
+                        <div className="flex items-center justify-between gap-2 font-bold text-[#163A2B]">
+                          <span>{formatManilaDateLabel(row.date)}</span>
+                          {!row.check.eligible ? (
+                            <span className="rounded-full bg-[#FAF0EE] px-2 py-0.5 text-[10px] font-bold text-[#A44B3F]">
+                              Skipped
+                            </span>
+                          ) : null}
+                        </div>
+                        <div className="mt-1 grid grid-cols-2 gap-2 text-[11px] text-[#4A554E]">
+                          <div>
+                            <span className="block text-[10px] text-[#6B766E]">You become</span>
+                            <strong className="text-[#163A2B]">{yourNext}</strong>
                           </div>
-                          <div className="text-[11px] text-[#6B766E]">
-                            Your shift: {day?.summary ?? "Scheduled"}
+                          <div>
+                            <span className="block text-[10px] text-[#6B766E]">
+                              {selectedColleague?.fullName ?? "Colleague"} gets
+                            </span>
+                            <strong className="text-[#163A2B]">{theirNext}</strong>
                           </div>
                         </div>
-                        {selectedColleague && peerInfo ? (
-                          <span className="rounded-full bg-[#DFE8DF] px-2.5 py-0.5 text-[10px] font-semibold text-[#163A2B]">
-                            Peer: {peerInfo.summary}
-                          </span>
+                        {!row.check.eligible ? (
+                          <p className="mt-1 text-[10.5px] text-[#A44B3F]">{row.check.message}</p>
                         ) : null}
                       </div>
                     );
                   })}
                 </div>
-              </div>
+              ) : null}
 
-              {/* Request Mode */}
-              <div>
-                <div className="mb-1.5 text-xs font-bold text-[#163A2B]">Request type</div>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setRequestKind("swap");
-                      setReviewOpen(false);
-                    }}
-                    className={`flex min-h-11 items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition ${
-                      requestKind === "swap"
-                        ? "border-[#163A2B] bg-[#DFE8DF] text-[#163A2B]"
-                        : "border-[#DEDFD5] bg-[#FFFDF8] text-[#6B766E]"
-                    }`}
-                  >
-                    <ArrowLeftRight size={14} aria-hidden="true" />
-                    Shift Swap
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setRequestKind("coverage");
-                      setReviewOpen(false);
-                    }}
-                    className={`flex min-h-11 items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition ${
-                      requestKind === "coverage"
-                        ? "border-[#163A2B] bg-[#DFE8DF] text-[#163A2B]"
-                        : "border-[#DEDFD5] bg-[#FFFDF8] text-[#6B766E]"
-                    }`}
-                  >
-                    <Users size={14} aria-hidden="true" />
-                    Coverage
-                  </button>
-                </div>
-              </div>
-
-              {/* Eligible Colleague */}
-              <div>
-                <label
-                  htmlFor="shift-request-colleague"
-                  className="mb-1.5 block text-xs font-bold text-[#163A2B]"
-                >
-                  Choose eligible branch colleague
-                </label>
-                {initialData.colleagues.length === 0 ? (
-                  <p className="rounded-xl bg-[#EDF0E7] p-3 text-xs text-[#6B766E]">
-                    No eligible same-role colleagues found in your branch.
-                  </p>
-                ) : (
-                  <select
-                    id="shift-request-colleague"
-                    value={colleagueId}
-                    onChange={(e) => {
-                      setColleagueId(e.target.value);
-                      setReviewOpen(false);
-                    }}
-                    className="h-11 w-full rounded-xl border border-[#DEDFD5] bg-[#FFFDF8] px-3 text-xs font-semibold text-[#163A2B] focus:border-[#163A2B] focus:outline-none"
-                  >
-                    {initialData.colleagues.map((col) => (
-                      <option key={col.id} value={col.id}>
-                        {col.fullName}
-                      </option>
-                    ))}
-                  </select>
-                )}
-              </div>
-
-              {/* Reason */}
               <div>
                 <label
                   htmlFor="shift-request-reason"
-                  className="mb-1.5 block text-xs font-bold text-[#163A2B]"
+                  className="mb-1 block text-xs font-semibold text-[#163A2B]"
                 >
-                  Reason
+                  Note for colleague (optional)
                 </label>
                 <textarea
                   id="shift-request-reason"
                   rows={2}
-                  maxLength={300}
+                  maxLength={200}
                   value={reason}
-                  onChange={(e) => {
-                    setReason(e.target.value);
-                    setReviewOpen(false);
-                  }}
-                  placeholder="Share why you need this swap or coverage…"
-                  className="w-full rounded-xl border border-[#DEDFD5] bg-[#FFFDF8] p-3 text-xs text-[#163A2B] focus:border-[#163A2B] focus:outline-none"
+                  onChange={(e) => setReason(e.target.value)}
+                  placeholder="e.g. Family errand, can swap back next week"
+                  className="w-full rounded-xl border border-[#DEDFD5] bg-[#FFFDF8] px-3 py-2 text-xs text-[#163A2B]"
                 />
               </div>
 
-              {/* Review Step Before Sending */}
-              {!reviewOpen ? (
+              {lastResults ? (
+                <div className="space-y-1.5 rounded-2xl border border-[#DEDFD5] bg-[#FAF8F2] p-3 text-xs">
+                  <p className="font-bold text-[#163A2B]">Submission results</p>
+                  {lastResults.map((res) => (
+                    <div
+                      key={res.date}
+                      className="flex items-start justify-between gap-2 rounded-xl bg-[#FFFDF8] px-2.5 py-2"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-semibold text-[#163A2B]">
+                          {formatManilaDateLabel(res.date)}
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-[#4A554E]">{res.message}</div>
+                      </div>
+                      <span
+                        className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                          res.ok
+                            ? LIFECYCLE_BADGE.awaiting_colleague.className
+                            : LIFECYCLE_BADGE.failed.className
+                        }`}
+                      >
+                        {res.ok ? "Sent" : "Failed"}
+                      </span>
+                    </div>
+                  ))}
+                  {failedDates.length > 0 ? (
+                    <button
+                      type="button"
+                      disabled={pending}
+                      onClick={() => submitDates(failedDates, true)}
+                      className="mt-1 inline-flex min-h-10 w-full items-center justify-center gap-1.5 rounded-full bg-[#163A2B] px-3 text-xs font-bold text-[#FFFDF8] disabled:opacity-50"
+                    >
+                      <RefreshCw size={13} aria-hidden="true" />
+                      Retry Failed Dates ({failedDates.length})
+                    </button>
+                  ) : (
+                    <div className="flex gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={resetWizard}
+                        className="min-h-10 flex-1 rounded-full border border-[#DEDFD5] bg-[#FFFDF8] px-3 text-xs font-semibold text-[#163A2B]"
+                      >
+                        New Request
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setTab("sent")}
+                        className="min-h-10 flex-1 rounded-full bg-[#163A2B] px-3 text-xs font-bold text-[#FFFDF8]"
+                      >
+                        View Sent
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ) : null}
+
+              <div className="flex gap-2">
                 <button
                   type="button"
-                  disabled={!colleagueId || pending}
-                  onClick={() => setReviewOpen(true)}
-                  className="flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-[#163A2B] px-5 text-sm font-semibold text-[#FFFDF8] transition active:scale-[0.99] disabled:opacity-50"
+                  disabled={pending}
+                  onClick={() => setWizardStep(3)}
+                  className="inline-flex min-h-11 items-center justify-center rounded-full border border-[#DEDFD5] bg-[#FFFDF8] px-4 text-xs font-semibold text-[#163A2B]"
                 >
-                  Review request summary
+                  Back
                 </button>
-              ) : (
-                <div className="space-y-3 rounded-2xl border border-[#C8A96B] bg-[#EEE3CA]/35 p-3.5">
-                  <div className="flex items-start gap-2 text-xs text-[#163A2B]">
-                    <Info size={15} className="mt-0.5 shrink-0 text-[#8F733D]" aria-hidden="true" />
+                <button
+                  type="button"
+                  disabled={pending || eligibleSendDates.length === 0 || failedDates.length > 0}
+                  onClick={() => submitDates(eligibleSendDates, false)}
+                  className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-full bg-[#163A2B] px-4 text-xs font-bold text-[#FFFDF8] disabled:opacity-45"
+                >
+                  <Send size={14} aria-hidden="true" />
+                  <span>
+                    {pending
+                      ? "Sending…"
+                      : `Send ${requestKind === "coverage" ? "Coverage" : "Shift Swap"} (${eligibleSendDates.length})`}
+                  </span>
+                </button>
+              </div>
+            </StaffCard>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* INCOMING REQUESTS */}
+      {tab === "incoming" ? (
+        <div className="space-y-2.5">
+          {initialData.incomingSwaps.length === 0 ? (
+            <StaffCard className="p-6 text-center">
+              <p className="text-sm font-semibold text-[#163A2B]">No incoming requests</p>
+              <p className="mt-1 text-xs text-[#6B766E]">
+                Requests sent to you by colleagues or coordinated via CRM appear here.
+              </p>
+            </StaffCard>
+          ) : (
+            initialData.incomingSwaps.map((swap) => {
+              const badge = LIFECYCLE_BADGE[swap.lifecycleStatus];
+              return (
+                <StaffCard key={swap.notificationId} className="space-y-2.5 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-[#EEE3CA] px-2.5 py-0.5 text-[10.5px] font-bold text-[#163A2B]">
+                      {swap.requestKind === "coverage" ? "Coverage Request" : "Shift Swap"} ·{" "}
+                      {formatStaffDateLabel(swap.targetDate) ?? swap.targetDate}
+                    </span>
+                    <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${badge.className}`}>
+                      {badge.label}
+                    </span>
+                  </div>
+
+                  <div className="text-sm font-bold text-[#163A2B]">
+                    {swap.requesterName} asks for{" "}
+                    {swap.requestKind === "coverage" ? "shift coverage" : "a shift swap"}
+                  </div>
+
+                  {swap.initiatorMode === "crm_assisted" ? (
+                    <p className="text-[11px] text-[#5B675E]">
+                      Coordinated via {swap.crmCoordinatorName ?? "Front Desk CRM"} · Requires your approval
+                    </p>
+                  ) : null}
+
+                  <div className="grid grid-cols-2 gap-2 rounded-xl bg-[#EDF0E7] p-2.5 text-xs">
                     <div>
-                      <p className="font-bold">
-                        {requestKind === "coverage" ? "Coverage" : "Shift swap"} request for{" "}
-                        {selectedDates.length} date{selectedDates.length === 1 ? "" : "s"} to{" "}
-                        {selectedColleague?.fullName}
-                      </p>
-                      <p className="mt-1 text-[11px] text-[#4A554E]">
-                        Each date is sent individually for colleague confirmation. Attendance QR rules
-                        update only after acceptance.
-                      </p>
+                      <span className="block text-[10.5px] text-[#6B766E]">You work</span>
+                      <strong className="text-[#163A2B]">{swap.requesterShiftSummary}</strong>
+                    </div>
+                    <div>
+                      <span className="block text-[10.5px] text-[#6B766E]">
+                        {swap.requesterName} works
+                      </span>
+                      <strong className="text-[#163A2B]">
+                        {swap.requestKind === "coverage" ? "Day Off" : swap.colleagueShiftSummary}
+                      </strong>
                     </div>
                   </div>
-                  <div className="flex gap-2">
+
+                  {swap.note ? (
+                    <p className="text-xs italic text-[#4A554E]">“{swap.note}”</p>
+                  ) : null}
+
+                  <div className="flex gap-2 pt-1">
                     <button
                       type="button"
                       disabled={pending}
-                      onClick={() => setReviewOpen(false)}
-                      className="min-h-11 flex-1 rounded-full border border-[#DEDFD5] bg-[#FFFDF8] text-xs font-semibold text-[#163A2B]"
+                      onClick={() => handleRespond(swap.notificationId, "accept")}
+                      className="inline-flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-full bg-[#163A2B] px-3 text-xs font-semibold text-[#FFFDF8] disabled:opacity-50"
                     >
-                      Edit
+                      <Check size={14} aria-hidden="true" />
+                      Accept
                     </button>
                     <button
                       type="button"
                       disabled={pending}
-                      onClick={handleSubmit}
-                      className="flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-full bg-[#163A2B] text-xs font-semibold text-[#FFFDF8] disabled:opacity-50"
+                      onClick={() => handleRespond(swap.notificationId, "decline")}
+                      className="inline-flex min-h-10 items-center justify-center gap-1 rounded-full border border-[#DEDFD5] bg-[#FFFDF8] px-4 text-xs font-semibold text-[#163A2B] disabled:opacity-50"
                     >
-                      <Send size={14} aria-hidden="true" />
-                      {pending ? "Submitting…" : "Confirm & send"}
+                      <X size={14} aria-hidden="true" />
+                      Decline
                     </button>
                   </div>
-                </div>
-              )}
-            </StaffCard>
-          ) : null}
-
-          {/* Explicit Per-Date Outcomes */}
-          {lastResults && lastResults.length > 0 ? (
-            <StaffCard className="space-y-2 p-4">
-              <div className="text-xs font-bold text-[#163A2B]">Per-date submission results</div>
-              {lastResults.map((item) => (
-                <div
-                  key={item.date}
-                  className={`rounded-xl border px-3 py-2 text-xs ${
-                    item.ok
-                      ? "border-[#C4D4C5] bg-[#DFE8DF]/70 text-[#163A2B]"
-                      : "border-[#DFC2BD] bg-[#FAF0EE] text-[#A44B3F]"
-                  }`}
-                >
-                  <div className="font-semibold">{formatStaffDateLabel(item.date) ?? item.date}</div>
-                  <div className="mt-0.5 text-[11px]">{item.message}</div>
-                </div>
-              ))}
-            </StaffCard>
-          ) : null}
+                </StaffCard>
+              );
+            })
+          )}
         </div>
       ) : null}
 
-      {tab === "active" ? (
-        <div className="space-y-3">
-          {initialData.incomingSwaps.length === 0 && initialData.outgoingSwaps.length === 0 ? (
+      {/* SENT REQUESTS */}
+      {tab === "sent" ? (
+        <div className="space-y-2.5">
+          {initialData.outgoingSwaps.length === 0 ? (
             <StaffCard className="p-6 text-center">
-              <p className="text-sm font-semibold text-[#163A2B]">No pending shift requests</p>
+              <p className="text-sm font-semibold text-[#163A2B]">No awaiting sent requests</p>
               <p className="mt-1 text-xs text-[#6B766E]">
-                Requests waiting for colleague confirmation appear here.
+                Requests waiting for a colleague&apos;s response appear here.
               </p>
             </StaffCard>
-          ) : null}
-
-          {initialData.incomingSwaps.map((swap) => (
-            <StaffCard key={swap.notificationId} className="space-y-2.5 border-[#C8A96B] p-4">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#EEE3CA] px-2.5 py-0.5 text-[10.5px] font-bold text-[#785925]">
-                <Sparkles className="size-3" aria-hidden="true" />
-                Incoming · {formatStaffDateLabel(swap.targetDate) ?? swap.targetDate}
-              </span>
-              <p className="text-sm font-bold text-[#163A2B]">
-                {swap.requesterName} requested a shift change
-              </p>
-              <div className="grid grid-cols-2 gap-2 rounded-xl bg-[#F7F3EB] p-2.5 text-xs">
-                <div>
-                  <span className="block text-[10px] text-[#6B766E]">
-                    You cover ({swap.requesterName}):
-                  </span>
-                  <strong className="text-[#163A2B]">{swap.requesterShiftSummary}</strong>
-                </div>
-                <div>
-                  <span className="block text-[10px] text-[#6B766E]">
-                    {swap.requesterName} takes:
-                  </span>
-                  <strong className="text-[#163A2B]">{swap.colleagueShiftSummary}</strong>
-                </div>
-              </div>
-              {swap.note ? (
-                <p className="text-xs italic text-[#4A554E]">“{swap.note}”</p>
-              ) : null}
-              <div className="flex gap-2 pt-1">
-                <button
-                  type="button"
-                  disabled={pending}
-                  onClick={() => handleRespond(swap.notificationId, "accept")}
-                  className="inline-flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-full bg-[#163A2B] px-3 text-xs font-semibold text-[#FFFDF8] disabled:opacity-50"
+          ) : (
+            initialData.outgoingSwaps.map((swap) => {
+              const badge = LIFECYCLE_BADGE[swap.lifecycleStatus];
+              return (
+                <StaffCard
+                  key={swap.notificationId}
+                  className="flex items-start justify-between gap-3 p-4 text-xs"
                 >
-                  <Check size={14} aria-hidden="true" />
-                  Accept
-                </button>
-                <button
-                  type="button"
-                  disabled={pending}
-                  onClick={() => handleRespond(swap.notificationId, "decline")}
-                  className="inline-flex min-h-10 items-center justify-center gap-1 rounded-full border border-[#DEDFD5] bg-[#FFFDF8] px-4 text-xs font-semibold text-[#163A2B] disabled:opacity-50"
-                >
-                  <X size={14} aria-hidden="true" />
-                  Decline
-                </button>
-              </div>
-            </StaffCard>
-          ))}
-
-          {initialData.outgoingSwaps.map((swap) => (
-            <StaffCard
-              key={swap.notificationId}
-              className="flex items-center justify-between gap-3 p-4 text-xs"
-            >
-              <div className="flex min-w-0 items-start gap-2.5">
-                <Clock size={16} className="mt-0.5 shrink-0 text-[#8F733D]" aria-hidden="true" />
-                <div className="min-w-0">
-                  <div className="font-bold text-[#163A2B]">
-                    {formatStaffDateLabel(swap.targetDate) ?? swap.targetDate}
+                  <div className="flex min-w-0 items-start gap-2.5">
+                    <Clock size={16} className="mt-0.5 shrink-0 text-[#8F733D]" aria-hidden="true" />
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-bold text-[#163A2B]">
+                          {formatStaffDateLabel(swap.targetDate) ?? swap.targetDate}
+                        </span>
+                        <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${badge.className}`}>
+                          {badge.label}
+                        </span>
+                      </div>
+                      <div className="mt-1 text-[#4A554E]">
+                        {swap.requestKind === "coverage" ? "Coverage" : "Shift Swap"} with{" "}
+                        <strong>{swap.colleagueName}</strong> ({swap.requesterShiftSummary})
+                      </div>
+                      {swap.initiatorMode === "crm_assisted" ? (
+                        <div className="mt-0.5 text-[10.5px] text-[#5B675E]">
+                          Initiated via {swap.crmCoordinatorName ?? "Front Desk CRM"}
+                        </div>
+                      ) : null}
+                      <div className="mt-1 text-[10.5px] text-[#6B766E]">
+                        Sent {formatStaffNoticeTimestamp(swap.createdAt)}
+                      </div>
+                    </div>
                   </div>
-                  <div className="mt-0.5 text-[#4A554E]">
-                    Waiting for <strong>{swap.colleagueName}</strong> ({swap.requesterShiftSummary})
-                  </div>
-                  <div className="mt-1 text-[10.5px] text-[#6B766E]">
-                    Sent {formatStaffNoticeTimestamp(swap.createdAt)}
-                  </div>
-                </div>
-              </div>
-              <button
-                type="button"
-                disabled={pending}
-                onClick={() => handleRespond(swap.notificationId, "decline")}
-                className="shrink-0 rounded-full border border-[#DFC2BD] bg-[#FAF0EE] px-3 py-1.5 text-[11px] font-semibold text-[#A44B3F] disabled:opacity-50"
-              >
-                Cancel
-              </button>
-            </StaffCard>
-          ))}
+                  <button
+                    type="button"
+                    disabled={pending}
+                    onClick={() => handleRespond(swap.notificationId, "decline")}
+                    className="shrink-0 rounded-full border border-[#DFC2BD] bg-[#FAF0EE] px-3 py-1.5 text-[11px] font-semibold text-[#A44B3F] disabled:opacity-50"
+                  >
+                    Cancel
+                  </button>
+                </StaffCard>
+              );
+            })
+          )}
         </div>
       ) : null}
 
+      {/* HISTORY */}
       {tab === "history" ? (
         <div className="space-y-2.5">
           {initialData.history.length === 0 ? (
             <StaffCard className="p-6 text-center">
               <p className="text-sm font-semibold text-[#163A2B]">No shift request history</p>
               <p className="mt-1 text-xs text-[#6B766E]">
-                Accepted, declined, and cancelled requests appear here.
+                Accepted, declined, cancelled, and expired requests appear here.
               </p>
             </StaffCard>
           ) : (
-            initialData.history.map((item) => (
-              <StaffCard key={item.notificationId} className="p-4">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="text-xs font-bold text-[#163A2B]">{item.title}</div>
-                  <span
-                    className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                      item.type === "shift_swap_accepted"
-                        ? "bg-[#DFE8DF] text-[#163A2B]"
-                        : "bg-[#EDF0E7] text-[#6B766E]"
-                    }`}
-                  >
-                    {item.type === "shift_swap_accepted" ? (
-                      <>
+            initialData.history.map((item) => {
+              const badge = LIFECYCLE_BADGE[item.lifecycleStatus];
+              return (
+                <StaffCard key={item.notificationId} className="p-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-[#163A2B]">
+                        {item.requestKind === "coverage" ? "Coverage" : "Shift Swap"} ·{" "}
+                        {item.targetDate
+                          ? (formatStaffDateLabel(item.targetDate) ?? item.targetDate)
+                          : item.title}
+                      </div>
+                      <div className="mt-0.5 text-[11.5px] text-[#4A554E]">
+                        {item.requesterName} ↔ {item.colleagueName}
+                      </div>
+                    </div>
+                    <span
+                      className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${badge.className}`}
+                    >
+                      {item.lifecycleStatus === "accepted" ? (
                         <CheckCircle2 size={11} aria-hidden="true" />
-                        Approved
-                      </>
-                    ) : item.type === "shift_swap_declined" ? (
-                      "Declined"
-                    ) : (
-                      "Resolved"
-                    )}
-                  </span>
-                </div>
-                {item.body ? (
-                  <p className="mt-1 text-xs leading-relaxed text-[#4A554E]">{item.body}</p>
-                ) : null}
-                <p className="mt-1.5 text-[11px] text-[#6B766E]">
-                  {formatStaffNoticeTimestamp(item.resolvedAt ?? item.createdAt)}
-                </p>
-              </StaffCard>
-            ))
+                      ) : null}
+                      {badge.label}
+                    </span>
+                  </div>
+                  {item.body ? (
+                    <p className="mt-1.5 text-xs leading-relaxed text-[#4A554E]">{item.body}</p>
+                  ) : null}
+                  <p className="mt-1.5 text-[11px] text-[#6B766E]">
+                    {formatStaffNoticeTimestamp(item.resolvedAt ?? item.createdAt)}
+                  </p>
+                </StaffCard>
+              );
+            })
           )}
         </div>
       ) : null}

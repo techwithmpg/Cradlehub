@@ -47,8 +47,9 @@ const TAB_PARAM = "tab";
 const DEFAULT_TAB: ScheduleTabKey = "daily";
 
 function getTabFromSearchParams(sp: URLSearchParams, assistanceEnabled: boolean): ScheduleTabKey {
+  void assistanceEnabled;
   const raw = sp.get(TAB_PARAM);
-  const valid: ScheduleTabKey[] = assistanceEnabled ? ["daily", "setup", "assistance"] : ["daily", "setup"];
+  const valid: ScheduleTabKey[] = ["daily", "setup", "assistance"];
   return valid.includes(raw as ScheduleTabKey) ? (raw as ScheduleTabKey) : DEFAULT_TAB;
 }
 
@@ -244,9 +245,14 @@ export function ScheduleWorkspaceShell({
           />
         </div>
       ) : null}
-      {assistanceEnabled && mountedTabs.has("assistance") ? (
+      {mountedTabs.has("assistance") ? (
         <div hidden={activeTab !== "assistance"} aria-hidden={activeTab !== "assistance"}>
-          <StaffAssistanceTab branchId={branchId} branchName={branchName} date={date} />
+          <StaffAssistanceTab
+            branchId={branchId}
+            branchName={branchName}
+            date={date}
+            assistanceEnabled={assistanceEnabled}
+          />
         </div>
       ) : null}
       {mountedTabs.has("setup") ? (
