@@ -45,10 +45,11 @@ export function PublicShell({
     branches.find((b) => Boolean(b.phone))?.phone ??
     null;
   const branchNames = branches.map((b) => b.name);
+  const cartBranches = branches.map((b) => ({ id: b.id, name: b.name }));
 
   return (
     <div className="sp-public flex min-h-dvh flex-col bg-[#071A12] text-[#FAF5E9]">
-      <BoutiqueCartProvider branchNames={branchNames}>
+      <BoutiqueCartProvider branchNames={branchNames} branches={cartBranches}>
         <a
           href="#main-content"
           className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-full focus:bg-[#D4B57A] focus:px-4 focus:py-2 focus:text-xs focus:font-semibold focus:text-[#071A12]"

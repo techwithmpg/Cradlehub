@@ -5,6 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import {
   ArrowRight,
+  CheckCircle2,
   Droplets,
   Gift,
   Heart,
@@ -25,6 +26,7 @@ import {
   BOUTIQUE_GIFT_CARD_OPTIONS,
   BOUTIQUE_HERO_IMAGE,
   BOUTIQUE_PRODUCTS,
+  formatPhp,
   type BoutiqueCategoryId,
   type BoutiqueCollection,
   type BoutiqueGiftCardOption,
@@ -82,7 +84,7 @@ export function BoutiqueClient({
     ? (initialCategory as BoutiqueCategoryId)
     : "all";
 
-  const { wishlistIds, totalCount, addItem, openCart, toggleWishlist } =
+  const { branches, wishlistIds, totalCount, addItem, openCart, toggleWishlist } =
     useBoutiqueCart();
 
   const [activeCategory, setActiveCategory] =
@@ -92,8 +94,37 @@ export function BoutiqueClient({
   const [giftModalOpen, setGiftModalOpen] = useState(false);
   const [selectedGiftOption, setSelectedGiftOption] =
     useState<BoutiqueGiftCardOption>(BOUTIQUE_GIFT_CARD_OPTIONS[0]!);
+  const [giftBranchId, setGiftBranchId] = useState("");
+  const [purchaserName, setPurchaserName] = useState("");
+  const [purchaserPhone, setPurchaserPhone] = useState("");
+  const [recipientName, setRecipientName] = useState("");
   const [giftNote, setGiftNote] = useState("");
+  const [giftSubmitting, setGiftSubmitting] = useState(false);
+  const [giftError, setGiftError] = useState<string | null>(null);
+  const [giftSubmittedRequest, setGiftSubmittedRequest] = useState<{
+    requestNumber: string;
+    branchName: string;
+    format: string;
+    amount: number;
+    purchaserName: string;
+    purchaserPhone: string;
+    recipientName: string | null;
+  } | null>(null);
+  const giftIdempotencyRef = useRef<{ signature: string; key: string } | null>(null);
   const giftDialogRef = useRef<HTMLDialogElement>(null);
+
+  const giftBranchOptions = useMemo(
+    () =>
+      branches.length > 0
+        ? branches
+        : [
+            { id: "Main Spa · Lacson", name: "Main Spa · Lacson" },
+            { id: "SM City Bacolod", name: "SM City Bacolod" },
+          ],
+    [branches],
+  );
+  const effectiveGiftBranch =
+    giftBranchOptions.find((b) => b.id === giftBranchId) ?? giftBranchOptions[0]!;
 
   useEffect(() => {
     const dialog = giftDialogRef.current;
@@ -138,22 +169,112 @@ export function BoutiqueClient({
     });
   };
 
-  const handleAddGiftCertificate = () => {
-    const giftProduct = products.find((p) => p.isGiftCertificate);
-    if (!giftProduct) return;
-    addItem({
-      productId: giftProduct.id,
-      name: "Gift Certificate",
-      subtitle: selectedGiftOption.format,
-      price: selectedGiftOption.amount,
-      image: giftProduct.image,
-      quantity: 1,
-      optionLabel: giftNote.trim()
-        ? `${selectedGiftOption.label} · "${giftNote.trim()}"`
-        : selectedGiftOption.label,
+  const openGiftCertificateDialog = () => {
+    setGiftError(null);
+    setGiftSubmittedRequest(null);
+    setGiftModalOpen(true);
+  };
+
+  const handleSubmitGiftRequest = async () => {
+    if (giftSubmitting) return;
+    const cleanBuyer = purchaserName.trim();
+    const cleanPhone = purchaserPhone.trim();
+    const cleanRecipient = recipientName.trim();
+    const cleanMsg = giftNote.trim();
+
+    if (cleanBuyer.length < 2) {
+      setGiftError("Please enter your full name so reception can contact you.");
+      return;
+    }
+    if (cleanPhone.replace(/\D/g, "").length < 7) {
+      setGiftError("Please enter a valid mobile number for payment & voucher delivery.");
+      return;
+    }
+
+    const branchId = String(effectiveGiftBranch.id);
+    const isUuidBranch = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+      branchId,
+    );
+    if (!isUuidBranch) {
+      setGiftSubmittedRequest({
+        requestNumber: "CRD-GFT-PREVIEW",
+        branchName: effectiveGiftBranch.name,
+        format: selectedGiftOption.format,
+        amount: selectedGiftOption.amount,
+        purchaserName: cleanBuyer,
+        purchaserPhone: cleanPhone,
+        recipientName: cleanRecipient || null,
+      });
+      return;
+    }
+
+    const signature = JSON.stringify({
+      branchId,
+      optionKey: selectedGiftOption.id,
+      cleanBuyer,
+      cleanPhone,
+      cleanRecipient,
+      cleanMsg,
     });
-    setGiftNote("");
-    setGiftModalOpen(false);
+    if (giftIdempotencyRef.current?.signature !== signature) {
+      const key =
+        typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+          ? crypto.randomUUID()
+          : `gft_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+      giftIdempotencyRef.current = { signature, key };
+    }
+
+    setGiftSubmitting(true);
+    setGiftError(null);
+    try {
+      const res = await fetch("/api/public/gift-requests", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          branchId,
+          optionKey: selectedGiftOption.id,
+          purchaserName: cleanBuyer,
+          purchaserPhone: cleanPhone,
+          recipientName: cleanRecipient || null,
+          giftMessage: cleanMsg || null,
+          idempotencyKey: giftIdempotencyRef.current.key,
+        }),
+      });
+      const payload = (await res.json()) as {
+        ok?: boolean;
+        error?: string;
+        request?: {
+          requestNumber: string;
+          branchName: string;
+          format: string;
+          amount: number;
+          purchaserName: string;
+          purchaserPhone: string;
+          recipientName: string | null;
+        };
+      };
+      if (!res.ok || !payload.ok || !payload.request) {
+        setGiftError(payload.error || "Unable to submit your Gift Certificate request right now.");
+        return;
+      }
+
+      setGiftSubmittedRequest({
+        requestNumber: payload.request.requestNumber,
+        branchName: payload.request.branchName || effectiveGiftBranch.name,
+        format: payload.request.format,
+        amount: payload.request.amount,
+        purchaserName: payload.request.purchaserName,
+        purchaserPhone: payload.request.purchaserPhone,
+        recipientName: payload.request.recipientName,
+      });
+      giftIdempotencyRef.current = null;
+      setRecipientName("");
+      setGiftNote("");
+    } catch {
+      setGiftError("Network error while sending your Gift Certificate request. Please try again.");
+    } finally {
+      setGiftSubmitting(false);
+    }
   };
 
   return (
@@ -193,7 +314,7 @@ export function BoutiqueClient({
               </a>
               <button
                 type="button"
-                onClick={() => setGiftModalOpen(true)}
+                onClick={openGiftCertificateDialog}
                 className="eg-glass-pill inline-flex min-h-[40px] items-center justify-center gap-2 rounded-full px-5 text-xs font-medium text-[#E8D5A3]"
               >
                 <Gift className="h-3.5 w-3.5" aria-hidden="true" />
@@ -245,7 +366,7 @@ export function BoutiqueClient({
               </a>
               <button
                 type="button"
-                onClick={() => setGiftModalOpen(true)}
+                onClick={openGiftCertificateDialog}
                 className="eg-glass-pill inline-flex items-center gap-2 rounded-full px-6 py-3 text-xs font-semibold text-[#FAF5E9] transition hover:border-[#E8D5A3]"
               >
                 <Gift className="h-3.5 w-3.5 text-[#E5C98B]" aria-hidden="true" />
@@ -457,7 +578,7 @@ export function BoutiqueClient({
                       {product.isGiftCertificate ? (
                         <button
                           type="button"
-                          onClick={() => setGiftModalOpen(true)}
+                          onClick={openGiftCertificateDialog}
                           className="eg-glass-pill mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold text-[#FAF5E9] transition hover:border-[#E8D5A3]"
                         >
                           <span>Select Options</span>
@@ -566,15 +687,15 @@ export function BoutiqueClient({
         </div>
       </section>
 
-      {/* Honest Gift Certificate Options Dialog */}
+      {/* Dedicated Gift Certificate Request & Issuance Dialog */}
       <dialog
         ref={giftDialogRef}
-        aria-label="Select Gift Certificate Options"
+        aria-label="Request a Gift Certificate"
         onClose={() => setGiftModalOpen(false)}
         onClick={(e) => {
           if (e.target === giftDialogRef.current) setGiftModalOpen(false);
         }}
-        className="m-auto w-[min(94vw,30rem)] rounded-3xl border border-[#D4B57A]/35 bg-[#082218]/95 p-0 text-[#FAF5E9] shadow-2xl backdrop-blur-lg backdrop:bg-[#03100B]/75 backdrop:backdrop-blur-xs"
+        className="m-auto w-[min(94vw,32rem)] rounded-3xl border border-[#D4B57A]/35 bg-[#082218]/95 p-0 text-[#FAF5E9] shadow-2xl backdrop-blur-lg backdrop:bg-[#03100B]/75 backdrop:backdrop-blur-xs"
       >
         <div className="flex items-center justify-between border-b border-[#D4B57A]/20 px-5 py-4">
           <div className="flex items-center gap-2">
@@ -593,66 +714,180 @@ export function BoutiqueClient({
           </button>
         </div>
 
-        <div className="space-y-4 p-5">
-          <p className="text-xs leading-relaxed text-[#CBD6CD]">
-            Choose a denomination and format to include in your in-spa concierge
-            request. Our Bacolod front desk coordinates voucher preparation and
-            payment directly.
-          </p>
-
-          <div className="space-y-2">
-            {BOUTIQUE_GIFT_CARD_OPTIONS.map((opt) => {
-              const selected = selectedGiftOption.id === opt.id;
-              return (
+        <div className="max-h-[82vh] space-y-4 overflow-y-auto p-5">
+          {giftSubmittedRequest ? (
+            <div className="space-y-4">
+              <div className="rounded-2xl border border-[#D4B57A]/40 bg-[#0F3827] p-4 text-xs">
+                <div className="flex items-start gap-2.5">
+                  <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-[#E5C98B]" aria-hidden="true" />
+                  <div className="space-y-1.5">
+                    <p className="text-sm font-semibold text-[#FAF5E9]">
+                      Gift Certificate Request Sent ·{" "}
+                      <span className="font-mono text-[#E8D5A3]">
+                        {giftSubmittedRequest.requestNumber}
+                      </span>
+                    </p>
+                    <p className="leading-relaxed text-[#CBD6CD]">
+                      <strong>{formatPhp(giftSubmittedRequest.amount)}</strong> (
+                      {giftSubmittedRequest.format}) requested via{" "}
+                      <strong>{giftSubmittedRequest.branchName}</strong>.
+                    </p>
+                    <p className="leading-relaxed text-[#CBD6CD]">
+                      Our front desk will contact{" "}
+                      <strong>{giftSubmittedRequest.purchaserName}</strong> at{" "}
+                      <strong>{giftSubmittedRequest.purchaserPhone}</strong> to confirm payment and
+                      send your official serialized voucher code (<code>CWL-GC-...</code>) with
+                      redemption instructions.
+                    </p>
+                    {giftSubmittedRequest.recipientName ? (
+                      <p className="text-[#E8D5A3]">
+                        Recipient: {giftSubmittedRequest.recipientName}
+                      </p>
+                    ) : null}
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center justify-end gap-2">
                 <button
-                  key={opt.id}
                   type="button"
-                  onClick={() => setSelectedGiftOption(opt)}
-                  aria-pressed={selected}
-                  className={`flex w-full items-center justify-between rounded-xl border px-4 py-3 text-left text-xs transition ${
-                    selected
-                      ? "border-[#D4B57A] bg-[#14422F] font-semibold text-[#FAF5E9]"
-                      : "border-[#D4B57A]/25 bg-[#071E15]/80 text-[#CBD6CD] hover:border-[#D4B57A]/55"
-                  }`}
+                  onClick={() => setGiftSubmittedRequest(null)}
+                  className="eg-glass-pill rounded-full px-4 py-2 text-xs font-semibold text-[#FAF5E9]"
                 >
-                  <span>{opt.label}</span>
-                  <span className="text-[11px] text-[#E5C98B]">
-                    {opt.format}
-                  </span>
+                  Request Another
                 </button>
-              );
-            })}
-          </div>
+                <button
+                  type="button"
+                  onClick={() => setGiftModalOpen(false)}
+                  className="rounded-full bg-[#D4B57A] px-5 py-2 text-xs font-semibold text-[#071A12] hover:brightness-105"
+                >
+                  Done
+                </button>
+              </div>
+            </div>
+          ) : (
+            <>
+              <p className="text-xs leading-relaxed text-[#CBD6CD]">
+                Select a tier and leave your contact details below. Gift Certificates go straight to
+                our Bacolod concierge — no pickup bag needed. Once payment is confirmed, we send
+                the voucher code and redemption guide directly to you.
+              </p>
 
-          <label className="block">
-            <span className="text-xs font-semibold text-[#FAF5E9]">
-              Recipient Name (Optional)
-            </span>
-            <input
-              type="text"
-              value={giftNote}
-              onChange={(e) => setGiftNote(e.target.value)}
-              placeholder="e.g., For Maria — Birthday Spa Gift"
-              className="mt-1.5 w-full rounded-xl border border-[#D4B57A]/30 bg-[#071E15] px-3.5 py-2.5 text-xs text-[#FAF5E9] placeholder:text-[#96A89D]"
-            />
-          </label>
+              <div className="space-y-2">
+                {BOUTIQUE_GIFT_CARD_OPTIONS.map((opt) => {
+                  const selected = selectedGiftOption.id === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setSelectedGiftOption(opt)}
+                      aria-pressed={selected}
+                      className={`flex w-full items-center justify-between rounded-xl border px-4 py-3 text-left text-xs transition ${
+                        selected
+                          ? "border-[#D4B57A] bg-[#14422F] font-semibold text-[#FAF5E9]"
+                          : "border-[#D4B57A]/25 bg-[#071E15]/80 text-[#CBD6CD] hover:border-[#D4B57A]/55"
+                      }`}
+                    >
+                      <span>{opt.label}</span>
+                      <span className="text-[11px] text-[#E5C98B]">{opt.format}</span>
+                    </button>
+                  );
+                })}
+              </div>
 
-          <div className="flex items-center justify-end gap-2 pt-2">
-            <button
-              type="button"
-              onClick={() => setGiftModalOpen(false)}
-              className="eg-glass-pill rounded-full px-4 py-2 text-xs font-semibold text-[#FAF5E9]"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              onClick={handleAddGiftCertificate}
-              className="rounded-full bg-[#D4B57A] px-5 py-2 text-xs font-semibold text-[#071A12] hover:brightness-105"
-            >
-              Add Gift Certificate to Cart
-            </button>
-          </div>
+              <label className="block">
+                <span className="text-xs font-semibold text-[#FAF5E9]">
+                  Coordinating Branch
+                </span>
+                <select
+                  value={effectiveGiftBranch.id}
+                  onChange={(e) => setGiftBranchId(e.target.value)}
+                  className="mt-1.5 w-full rounded-xl border border-[#D4B57A]/30 bg-[#071E15] px-3.5 py-2.5 text-xs text-[#FAF5E9]"
+                >
+                  {giftBranchOptions.map((branch) => (
+                    <option key={branch.id} value={branch.id}>
+                      {branch.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <label className="block">
+                  <span className="text-xs font-semibold text-[#FAF5E9]">Your Name</span>
+                  <input
+                    type="text"
+                    value={purchaserName}
+                    onChange={(e) => setPurchaserName(e.target.value)}
+                    placeholder="Buyer full name"
+                    className="mt-1.5 w-full rounded-xl border border-[#D4B57A]/30 bg-[#071E15] px-3.5 py-2.5 text-xs text-[#FAF5E9] placeholder:text-[#96A89D]"
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-xs font-semibold text-[#FAF5E9]">Mobile Number</span>
+                  <input
+                    type="tel"
+                    value={purchaserPhone}
+                    onChange={(e) => setPurchaserPhone(e.target.value)}
+                    placeholder="09XX XXX XXXX"
+                    className="mt-1.5 w-full rounded-xl border border-[#D4B57A]/30 bg-[#071E15] px-3.5 py-2.5 text-xs text-[#FAF5E9] placeholder:text-[#96A89D]"
+                  />
+                </label>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <label className="block">
+                  <span className="text-xs font-semibold text-[#FAF5E9]">
+                    Recipient Name (Optional)
+                  </span>
+                  <input
+                    type="text"
+                    value={recipientName}
+                    onChange={(e) => setRecipientName(e.target.value)}
+                    placeholder="e.g., Maria Santos"
+                    className="mt-1.5 w-full rounded-xl border border-[#D4B57A]/30 bg-[#071E15] px-3.5 py-2.5 text-xs text-[#FAF5E9] placeholder:text-[#96A89D]"
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-xs font-semibold text-[#FAF5E9]">
+                    Dedication Note (Optional)
+                  </span>
+                  <input
+                    type="text"
+                    value={giftNote}
+                    onChange={(e) => setGiftNote(e.target.value)}
+                    placeholder="e.g., Happy Birthday!"
+                    className="mt-1.5 w-full rounded-xl border border-[#D4B57A]/30 bg-[#071E15] px-3.5 py-2.5 text-xs text-[#FAF5E9] placeholder:text-[#96A89D]"
+                  />
+                </label>
+              </div>
+
+              {giftError ? (
+                <p className="rounded-xl border border-red-400/35 bg-red-950/50 px-3.5 py-2 text-[11px] text-red-100">
+                  {giftError}
+                </p>
+              ) : null}
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setGiftModalOpen(false)}
+                  className="eg-glass-pill rounded-full px-4 py-2 text-xs font-semibold text-[#FAF5E9]"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={giftSubmitting}
+                  onClick={() => void handleSubmitGiftRequest()}
+                  className="rounded-full bg-[#D4B57A] px-5 py-2 text-xs font-semibold text-[#071A12] hover:brightness-105 disabled:opacity-60"
+                >
+                  {giftSubmitting
+                    ? "Sending Request..."
+                    : `Request ${formatPhp(selectedGiftOption.amount)} Gift Card`}
+                </button>
+              </div>
+            </>
+          )}
         </div>
       </dialog>
     </div>

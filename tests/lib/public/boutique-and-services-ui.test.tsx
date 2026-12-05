@@ -92,11 +92,24 @@ describe("BoutiqueClient + BoutiqueCartProvider", () => {
     expect(screen.getByText("Cart (2)")).toBeTruthy();
     expect(screen.getAllByText("₱600").length).toBeGreaterThan(0);
 
-    // Switch to Gift Cards and open honest Gift Certificate Options dialog
+    // Switch to Gift Cards and submit directly inside standalone Gift Certificate dialog (no cart needed)
     fireEvent.click(screen.getByRole("tab", { name: /Gift Cards/i }));
     fireEvent.click(screen.getByRole("button", { name: /Select Options/i }));
     expect(screen.getByText("Gift Certificate Options")).toBeTruthy();
-    expect(screen.getByText(/front desk coordinates voucher preparation/i)).toBeTruthy();
+    expect(screen.getByText(/no pickup bag needed/i)).toBeTruthy();
+    fireEvent.change(screen.getByPlaceholderText("Buyer full name"), {
+      target: { value: "Andrea Lim" },
+    });
+    fireEvent.change(screen.getByPlaceholderText("09XX XXX XXXX"), {
+      target: { value: "0917 888 9900" },
+    });
+    fireEvent.change(screen.getByPlaceholderText("e.g., Maria Santos"), {
+      target: { value: "Maria Santos" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Request ₱500 Gift Card/i }));
+    expect(screen.getByText(/Gift Certificate Request Sent/i)).toBeTruthy();
+    // Physical pickup bag remains untouched (still 2 items from Ginger Oil)
+    expect(screen.getByText("Cart (2)")).toBeTruthy();
   });
 });
 

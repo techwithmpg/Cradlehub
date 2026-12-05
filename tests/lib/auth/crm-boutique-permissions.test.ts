@@ -114,12 +114,12 @@ describe("CRM Boutique Management RBAC & navigation contract", () => {
     ).toBe(false);
   });
 
-  it("keeps all unapproved operational switches explicitly disabled", () => {
+  it("enables approved operational switches for Boutique integration", () => {
     expect(BOUTIQUE_OPERATIONAL_CAPABILITIES).toEqual({
-      paymentsEnabled: false,
-      stockMutationsEnabled: false,
-      orderProcessingEnabled: false,
-      giftIssuanceEnabled: false,
+      paymentsEnabled: true,
+      stockMutationsEnabled: true,
+      orderProcessingEnabled: true,
+      giftIssuanceEnabled: true,
     });
   });
 });

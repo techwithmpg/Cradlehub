@@ -2,8 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { createBrowserClient } from "@supabase/ssr";
-import { AlertTriangle, CheckCircle2, Info, Minus, Plus, Printer, ShoppingBag, TicketCheck, X } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Info, Minus, Plus, Printer, Search, ShoppingBag, TicketCheck, Trash2, X } from "lucide-react";
 import { BOUTIQUE_PRODUCTS } from "@/lib/public/boutique-catalog";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import type { FinancialEntryContext } from "@/lib/cash-flow/financial-entry-context";
@@ -17,8 +16,14 @@ import {
 import {
   recordLegacyBookingPaymentAction,
   recordOrderPaymentAction,
+  recordOrderPaymentWithBoutiqueAction,
   verifyPaymentTransactionAction,
 } from "@/lib/cash-flow/cash-flow-actions";
+import {
+  loadBoutiqueCheckoutCatalogAction,
+  lookupBoutiquePickupOrdersAction,
+  type LookedUpBoutiquePickupOrder,
+} from "@/lib/boutique/boutique-actions";
 import { isQuickPaymentEligible } from "@/components/features/cash-flow/cash-flow-today-eligibility";
 import { printThermalReceipt, type PrintableReceiptData } from "@/lib/cash-flow/receipt-printer";
 import {
@@ -113,169 +118,107 @@ export function CradleFlowQuickPaymentModal({
   const [printWarning, setPrintWarning] = useState<string | null>(null);
   const [confirmedReceipt, setConfirmedReceipt] = useState<PrintableReceiptData | null>(null);
   const [boutiqueOpen, setBoutiqueOpen] = useState(false);
-  const [boutiqueCatalog, setBoutiqueCatalog] = useState<Array<{ sku: string; name: string; price: number }>>(() =>
+  const [boutiqueCatalog, setBoutiqueCatalog] = useState<
+    Array<{ sku: string; name: string; price: number; availableQty: number | null; isAvailable: boolean }>
+  >(() =>
     BOUTIQUE_PRODUCTS.filter((p) => !p.isGiftCertificate).map((p) => ({
       sku: p.id,
       name: p.name,
       price: p.price,
+      availableQty: null,
+      isAvailable: true,
     }))
   );
+  const [boutiqueSearch, setBoutiqueSearch] = useState("");
   const [boutiqueCart, setBoutiqueCart] = useState<Record<string, number>>({});
-  const [voucherCodeInput, setVoucherCodeInput] = useState("");
-  const [appliedGiftVoucher, setAppliedGiftVoucher] = useState<{ code: string; balance: number } | null>(null);
+  const [onlineOrderQuery, setOnlineOrderQuery] = useState("");
+  const [onlineOrderResults, setOnlineOrderResults] = useState<LookedUpBoutiquePickupOrder[]>([]);
+  const [attachedOnlineOrder, setAttachedOnlineOrder] = useState<LookedUpBoutiquePickupOrder | null>(null);
   const [boutiqueStatusMsg, setBoutiqueStatusMsg] = useState<string | null>(null);
   const [boutiqueBusy, setBoutiqueBusy] = useState(false);
 
-  const supabase = useMemo(
-    () =>
-      createBrowserClient(
-        process.env.NEXT_PUBLIC_SUPABASE_URL!,
-        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-      ),
-    []
-  );
-
+  const branchIdForCatalog = data?.branchId;
   useEffect(() => {
+    if (!branchIdForCatalog) return;
     let active = true;
-    supabase
-      .from("boutique_products")
-      .select("sku, name, retail_price, is_active, sku_type")
-      .then(({ data: rows }) => {
-        if (!active || !rows) return;
-        const hidden = new Set<string>();
-        const map = new Map<string, { sku: string; name: string; price: number }>();
-        for (const p of BOUTIQUE_PRODUCTS) {
-          if (!p.isGiftCertificate) {
-            map.set(p.id, { sku: p.id, name: p.name, price: p.price });
-          }
-        }
-        for (const r of rows) {
-          if (r.is_active === false || r.sku_type === "voucher" || r.sku === "gift-certificate") {
-            hidden.add(r.sku);
-            map.delete(r.sku);
-            continue;
-          }
-          map.set(r.sku, { sku: r.sku, name: r.name, price: Number(r.retail_price) || 0 });
-        }
-        setBoutiqueCatalog(Array.from(map.values()).filter((i) => !hidden.has(i.sku)));
-      });
+    (async () => {
+      try {
+        const res = await loadBoutiqueCheckoutCatalogAction(branchIdForCatalog);
+        if (!active || !res.ok || res.items.length === 0) return;
+        setBoutiqueCatalog(
+          res.items.map((item) => ({
+            sku: item.sku,
+            name: item.name,
+            price: item.retailPrice,
+            availableQty: item.availableQty,
+            isAvailable: item.isAvailable,
+          }))
+        );
+      } catch {
+        // Safe fallback when invoked outside a Next.js request context
+      }
+    })();
     return () => {
       active = false;
     };
-  }, [supabase]);
+  }, [branchIdForCatalog]);
 
-  const boutiqueAddonTotal = useMemo(() => {
+  const filteredBoutiqueCatalog = useMemo(() => {
+    const q = boutiqueSearch.trim().toLowerCase();
+    return boutiqueCatalog.filter((item) => {
+      if (!item.isAvailable) return false;
+      if (!q) return true;
+      return item.name.toLowerCase().includes(q) || item.sku.toLowerCase().includes(q);
+    });
+  }, [boutiqueCatalog, boutiqueSearch]);
+
+  const boutiqueDirectSubtotal = useMemo(() => {
     return Object.entries(boutiqueCart).reduce((sum, [sku, qty]) => {
       const found = boutiqueCatalog.find((s) => s.sku === sku);
       return sum + (found ? found.price * qty : 0);
     }, 0);
   }, [boutiqueCart, boutiqueCatalog]);
 
-  const netBoutiqueBillAmount = Math.max(
-    0,
-    boutiqueAddonTotal - (appliedGiftVoucher?.balance ?? 0)
-  );
-
-  function syncPrimaryTenderWithBoutique(nextCart: Record<string, number>, nextVoucher = appliedGiftVoucher) {
-    const nextAddon = Object.entries(nextCart).reduce((sum, [sku, qty]) => {
-      const found = boutiqueCatalog.find((s) => s.sku === sku);
-      return sum + (found ? found.price * qty : 0);
-    }, 0);
-    const nextNetAddon = Math.max(0, nextAddon - (nextVoucher?.balance ?? 0));
-    const delta = nextNetAddon - netBoutiqueBillAmount;
-    if (Math.abs(delta) > 0.001) {
-      setTenders((current) => {
-        if (current.length === 0) return current;
-        const firstVal = Number(current[0]!.amount) || 0;
-        const updatedVal = Math.max(0, Math.round((firstVal + delta) * 100) / 100);
-        return [
-          { ...current[0]!, amount: updatedVal.toFixed(2) },
-          ...current.slice(1),
-        ];
-      });
-    }
-  }
+  const attachedOrderSubtotal = attachedOnlineOrder ? attachedOnlineOrder.totalAmount : 0;
+  const boutiqueAddonTotal = boutiqueDirectSubtotal + attachedOrderSubtotal;
 
   function updateBoutiqueQty(sku: string, delta: number) {
+    const skuMeta = boutiqueCatalog.find((s) => s.sku === sku);
+    const maxAllowed =
+      skuMeta?.availableQty !== null && skuMeta?.availableQty !== undefined
+        ? skuMeta.availableQty
+        : 99;
     setBoutiqueCart((prev) => {
-      const next = (prev[sku] ?? 0) + delta;
+      const next = Math.min(maxAllowed, (prev[sku] ?? 0) + delta);
       const copy = { ...prev };
       if (next <= 0) {
         delete copy[sku];
       } else {
         copy[sku] = next;
       }
-      syncPrimaryTenderWithBoutique(copy);
       return copy;
     });
   }
 
-  async function handleLookupVoucher() {
-    const clean = voucherCodeInput.trim().toUpperCase();
-    if (!clean) return;
+  async function handleSearchOnlineOrders() {
+    if (!data?.branchId) return;
     setBoutiqueBusy(true);
     setBoutiqueStatusMsg(null);
     try {
-      const { data: vRow, error: vErr } = await supabase
-        .from("boutique_gift_vouchers")
-        .select("voucher_code, remaining_balance, status")
-        .eq("voucher_code", clean)
-        .maybeSingle();
-      if (vErr || !vRow || vRow.status !== "active" || Number(vRow.remaining_balance) <= 0) {
-        setBoutiqueStatusMsg("Gift voucher not found or has ₱0 remaining balance.");
+      const res = await lookupBoutiquePickupOrdersAction({
+        branchId: data.branchId,
+        query: onlineOrderQuery.trim() || undefined,
+      });
+      if (!res.ok) {
+        setBoutiqueStatusMsg(res.error);
         return;
       }
-      setAppliedGiftVoucher({
-        code: vRow.voucher_code,
-        balance: Number(vRow.remaining_balance),
-      });
-      setBoutiqueStatusMsg(`Voucher ${vRow.voucher_code} ready (Balance: ${php(Number(vRow.remaining_balance))})`);
-    } finally {
-      setBoutiqueBusy(false);
-    }
-  }
-
-  async function handleStandaloneBoutiqueCheckout() {
-    const items = Object.entries(boutiqueCart)
-      .filter(([, q]) => q > 0)
-      .map(([sku, quantity]) => ({ sku, quantity }));
-    if (items.length === 0 && !appliedGiftVoucher) return;
-    setBoutiqueBusy(true);
-    setBoutiqueStatusMsg(null);
-    try {
-      const branchId = data?.branchId ?? "c1000000-0000-0000-0000-000000000001";
-      const customerName = selected?.customerName ?? "Walk-in Guest";
-      const customerPhone = selected?.customerPhone ?? null;
-      const primaryMethod = tenders[0]?.method === "bank_transfer" ? "card" : (tenders[0]?.method ?? "cash");
-
-      if (appliedGiftVoucher) {
-        const redeemAmt = boutiqueAddonTotal > 0 ? Math.min(appliedGiftVoucher.balance, boutiqueAddonTotal) : appliedGiftVoucher.balance;
-        const { error: rErr } = await supabase.rpc("crm_redeem_gift_voucher", {
-          p_voucher_code: appliedGiftVoucher.code,
-          p_redeem_amount: redeemAmt,
-        });
-        if (rErr) throw new Error(rErr.message);
+      setOnlineOrderResults(res.orders);
+      if (res.orders.length === 0) {
+        setBoutiqueStatusMsg("No matching online Boutique orders found at this branch.");
       }
-
-      if (items.length > 0) {
-        const { data: ordData, error: oErr } = await supabase.rpc("crm_create_boutique_order", {
-          p_branch_id: branchId,
-          p_items: items,
-          p_customer_name: customerName,
-          p_customer_phone: customerPhone,
-          p_payment_method: primaryMethod,
-          p_capture_payment_now: true,
-        });
-        if (oErr) throw new Error(oErr.message);
-        setBoutiqueStatusMsg(`Recorded Boutique Order ${ordData?.order_number ?? ""} (${php(boutiqueAddonTotal)}) & deducted stock!`);
-        setBoutiqueCart({});
-      } else {
-        setBoutiqueStatusMsg(`Redeemed voucher ${appliedGiftVoucher?.code}!`);
-      }
-      setAppliedGiftVoucher(null);
-      setVoucherCodeInput("");
-    } catch (e: any) {
-      setBoutiqueStatusMsg(`Error: ${e?.message ?? "Failed to record Boutique transaction"}`);
+    } catch {
+      setBoutiqueStatusMsg("Unable to look up online orders right now.");
     } finally {
       setBoutiqueBusy(false);
     }
@@ -311,6 +254,9 @@ export function CradleFlowQuickPaymentModal({
     setTenderDraft(null);
     setNotes("");
     setShowNotes(false);
+    setBoutiqueCart({});
+    setAttachedOnlineOrder(null);
+    setOnlineOrderResults([]);
     setBoutiqueStatusMsg(null);
     attempt.current = null;
   };
@@ -360,19 +306,28 @@ export function CradleFlowQuickPaymentModal({
   const selectedDiscount = discounts.selectedDiscount;
   const suggestedDiscount = getSuggestedCustomerDiscount(selected?.customerLoyaltyTier);
   const discountBlocked = discounts.blocked;
-  const payableTotal = discounts.command
+  const existingRetailSubtotal = (selected?.payableItems ?? [])
+    .filter((it) => it.itemType === "retail_product")
+    .reduce((sum, it) => sum + it.amount, 0);
+  const existingServicesSubtotal = Math.max(
+    0,
+    (selected?.totalAmount ?? 0) - existingRetailSubtotal
+  );
+  const servicePayableTotal = discounts.command
     ? discounts.quote!.totalPayable
     : (selected?.totalAmount ?? 0);
-  const payableRemaining = discounts.command
+  const servicePayableRemaining = discounts.command
     ? discounts.quote!.remainingBalance
     : (selected?.remainingBalance ?? 0);
+  const payableTotal = servicePayableTotal + boutiqueAddonTotal;
+  const payableRemaining = servicePayableRemaining + boutiqueAddonTotal;
 
   // Derive the default payment line from the selected payable order.
   // Only user edits are stored as state, eliminating the reset effect.
   const tenderKey = selected
     ? `${data?.branchId ?? ""}:${data?.businessDate ?? ""}:${selected.sourceKind}:${selected.id}:${payableRemaining}:${initialMethod}`
     : "";
-  const tenderIdentity = `${discountKey}:${data?.businessDate}:${initialMethod}`;
+  const tenderIdentity = `${discountKey}:${boutiqueAddonTotal}:${data?.businessDate}:${initialMethod}`;
 
   const defaultTenders: Tender[] = selected
     ? [
@@ -459,6 +414,10 @@ export function CradleFlowQuickPaymentModal({
       ? Math.max(0, totalCashReceivedCents - totalCashTenderCents)
       : 0;
 
+  const hasBoutiqueSelection =
+    Object.values(boutiqueCart).some((q) => q > 0) || Boolean(attachedOnlineOrder);
+  const legacyBoutiqueBlocked = Boolean(selected?.sourceKind === "legacy_booking" && hasBoutiqueSelection);
+
   const canSubmit = Boolean(
     data &&
     selected &&
@@ -471,8 +430,9 @@ export function CradleFlowQuickPaymentModal({
     !cashReceivedError &&
     !confirmedReceipt &&
     !discountBlocked &&
-    (totalCents > 0 || cents(netBoutiqueBillAmount) > 0) &&
-    totalCents <= remainingCents + cents(netBoutiqueBillAmount)
+    !legacyBoutiqueBlocked &&
+    totalCents > 0 &&
+    totalCents <= remainingCents
   );
 
   function updateTender(id: string, change: Partial<Tender>) {
@@ -644,6 +604,11 @@ export function CradleFlowQuickPaymentModal({
       externalReference: line.reference.trim() || null,
     }));
 
+    const queuedBoutiqueItems = Object.entries(boutiqueCart)
+      .filter(([, q]) => q > 0)
+      .map(([sku, quantity]) => ({ sku, quantity }));
+    const hasBoutiqueAddons = queuedBoutiqueItems.length > 0 || Boolean(attachedOnlineOrder);
+
     const signature = JSON.stringify({
       source: selected.sourceKind,
       id: selected.id,
@@ -652,6 +617,8 @@ export function CradleFlowQuickPaymentModal({
       payments,
       notes: notes.trim(),
       discount: discounts.command,
+      retailItems: queuedBoutiqueItems,
+      attachedBoutiqueOrderId: attachedOnlineOrder?.id ?? null,
     });
 
     const keyToUse =
@@ -680,14 +647,25 @@ export function CradleFlowQuickPaymentModal({
               businessDate: data.businessDate,
               notes: notes.trim() || null,
             })
-          : await recordOrderPaymentAction({
-              orderId: selected.id,
-              idempotencyKey: attempt.current!.key,
-              payments,
-              businessDate: data.businessDate,
-              notes: notes.trim() || null,
-              ...(discounts.command ? { discount: discounts.command } : {}),
-            });
+          : hasBoutiqueAddons
+            ? await recordOrderPaymentWithBoutiqueAction({
+                orderId: selected.id,
+                idempotencyKey: attempt.current!.key,
+                payments,
+                retailItems: queuedBoutiqueItems,
+                attachedBoutiqueOrderId: attachedOnlineOrder?.id ?? null,
+                businessDate: data.businessDate,
+                notes: notes.trim() || null,
+                ...(discounts.command ? { discount: discounts.command } : {}),
+              })
+            : await recordOrderPaymentAction({
+                orderId: selected.id,
+                idempotencyKey: attempt.current!.key,
+                payments,
+                businessDate: data.businessDate,
+                notes: notes.trim() || null,
+                ...(discounts.command ? { discount: discounts.command } : {}),
+              });
 
       if (!result.ok) {
         setPaymentError(result.error || "Payment could not be recorded. Refresh before retrying.");
@@ -836,12 +814,18 @@ export function CradleFlowQuickPaymentModal({
         }
       }
 
+      const committedCombinedItems =
+        selected.sourceKind === "booking_order"
+          ? (result.data as { payableItems?: Array<{ description: string; amount: number }> })
+              .payableItems
+          : undefined;
       const committedDiscountReceipt =
         selected.sourceKind === "booking_order"
           ? (result.data as PostOrderPaymentResult).discountReceipt
           : undefined;
       if (
         discounts.command &&
+        !committedCombinedItems &&
         (!committedDiscountReceipt ||
           cents(committedDiscountReceipt.items.reduce((sum, item) => sum + item.amount, 0)) !==
             cents(confirmedTotalPayable))
@@ -876,13 +860,18 @@ export function CradleFlowQuickPaymentModal({
         serviceDescription: selected.serviceDescription,
         visitType: selected.visitType,
         items:
-          committedDiscountReceipt?.items ??
-          (selected.payableItems?.length
-            ? selected.payableItems.map((item) => ({
+          committedCombinedItems?.length
+            ? committedCombinedItems.map((item) => ({
                 description: item.description,
                 amount: item.amount,
               }))
-            : [{ description: selected.serviceDescription, amount: confirmedTotalPayable }]),
+            : (committedDiscountReceipt?.items ??
+              (selected.payableItems?.length
+                ? selected.payableItems.map((item) => ({
+                    description: item.description,
+                    amount: item.amount,
+                  }))
+                : [{ description: selected.serviceDescription, amount: confirmedTotalPayable }])),
         totalPayable: confirmedTotalPayable,
         alreadyPaid: confirmedAlreadyPaid,
         amountPaid: confirmedAmountPaid,
@@ -903,50 +892,10 @@ export function CradleFlowQuickPaymentModal({
         isIdempotentReplay,
       };
 
-      // Auto-commit any queued Boutique Add-On items or Gift Voucher alongside the service payment
-      const queuedBoutiqueItems = Object.entries(boutiqueCart)
-        .filter(([, q]) => q > 0)
-        .map(([sku, quantity]) => ({ sku, quantity }));
-
-      if (appliedGiftVoucher) {
-        const redeemAmt = Math.min(appliedGiftVoucher.balance, confirmedTotalPayable + boutiqueAddonTotal);
-        if (redeemAmt > 0) {
-          await supabase.rpc("crm_redeem_gift_voucher", {
-            p_voucher_code: appliedGiftVoucher.code,
-            p_redeem_amount: redeemAmt,
-          });
-          receiptData.items.push({
-            description: `Gift Voucher (${appliedGiftVoucher.code})`,
-            amount: -redeemAmt,
-          });
-        }
-      }
-
-      if (queuedBoutiqueItems.length > 0) {
-        const primaryMethod = tenders[0]?.method === "bank_transfer" ? "card" : (tenders[0]?.method ?? "cash");
-        await supabase.rpc("crm_create_boutique_order", {
-          p_branch_id: data.branchId,
-          p_items: queuedBoutiqueItems,
-          p_customer_name: selected.customerName || "Booked Guest",
-          p_customer_phone: selected.customerPhone || null,
-          p_payment_method: primaryMethod,
-          p_capture_payment_now: true,
-        });
-        for (const [sku, qty] of Object.entries(boutiqueCart)) {
-          const skuMeta = boutiqueCatalog.find((s) => s.sku === sku);
-          if (skuMeta && qty > 0) {
-            receiptData.items.push({
-              description: `[Boutique] ${skuMeta.name} ×${qty}`,
-              amount: skuMeta.price * qty,
-            });
-          }
-        }
-        receiptData.totalPayable += boutiqueAddonTotal;
-        receiptData.amountPaid += boutiqueAddonTotal;
-        setBoutiqueCart({});
-      }
-      setAppliedGiftVoucher(null);
-
+      setBoutiqueCart({});
+      setAttachedOnlineOrder(null);
+      setOnlineOrderResults([]);
+      setBoutiqueStatusMsg(null);
       setConfirmedReceipt(receiptData);
       setUnresolvedAttemptKey(null);
 
@@ -1451,20 +1400,20 @@ export function CradleFlowQuickPaymentModal({
                 </p>
               ) : null}
 
-              {/* Inline Boutique Add-Ons & Gift Certificate Drawer */}
+              {/* Boutique Products & Online Pickup Attachment Section */}
               <div className="mt-3 rounded-xl border border-[#d8e6de] bg-[#f6fbf8] p-2.5 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2 font-bold text-[#14543e]">
                     <ShoppingBag size={15} />
-                    <span>Boutique Retail Add-Ons & Gift Voucher</span>
+                    <span>Boutique Products</span>
                     {boutiqueAddonTotal > 0 ? (
                       <span className="rounded bg-[#14543e] px-1.5 py-0.5 text-[10px] text-white">
                         +{php(boutiqueAddonTotal)}
                       </span>
                     ) : null}
-                    {appliedGiftVoucher ? (
+                    {attachedOnlineOrder ? (
                       <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] text-amber-900">
-                        GC: {appliedGiftVoucher.code} ({php(appliedGiftVoucher.balance)})
+                        {attachedOnlineOrder.orderNumber}
                       </span>
                     ) : null}
                   </div>
@@ -1473,7 +1422,7 @@ export function CradleFlowQuickPaymentModal({
                     onClick={() => setBoutiqueOpen((prev) => !prev)}
                     className="font-semibold text-[#14543e] underline"
                   >
-                    {boutiqueOpen ? "Hide Boutique" : "+ Add Products / Redeem Voucher"}
+                    {boutiqueOpen ? "Hide Boutique" : "+ Add Products / Online Order"}
                   </button>
                 </div>
 
@@ -1483,11 +1432,33 @@ export function CradleFlowQuickPaymentModal({
                   </p>
                 ) : null}
 
+                {legacyBoutiqueBlocked ? (
+                  <p className="mt-1.5 rounded border border-amber-300 bg-amber-50 px-2 py-1 text-[11px] font-semibold text-amber-900">
+                    Legacy bookings without an Order ID must settle retail products separately in CRM Boutique Orders.
+                  </p>
+                ) : null}
+
                 {boutiqueOpen ? (
                   <div className="mt-2.5 space-y-2.5 border-t border-[#d8e6de] pt-2.5">
-                    <div className="grid max-h-32 grid-cols-1 gap-1.5 overflow-y-auto sm:grid-cols-2">
-                      {boutiqueCatalog.map((item) => {
+                    <div className="flex items-center gap-1.5">
+                      <Search size={14} className="shrink-0 text-[#14543e]" />
+                      <input
+                        type="text"
+                        value={boutiqueSearch}
+                        onChange={(e) => setBoutiqueSearch(e.target.value)}
+                        placeholder="Search products (oil, spray, duo)..."
+                        className="h-8 flex-1 rounded-lg border border-[#e9e2d8] bg-white px-2.5 text-xs"
+                      />
+                    </div>
+
+                    <div className="grid max-h-36 grid-cols-1 gap-1.5 overflow-y-auto sm:grid-cols-2">
+                      {filteredBoutiqueCatalog.map((item) => {
                         const qty = boutiqueCart[item.sku] ?? 0;
+                        const maxQty =
+                          item.availableQty !== null && item.availableQty !== undefined
+                            ? item.availableQty
+                            : 99;
+                        const outOfStock = item.availableQty !== null && item.availableQty <= 0;
                         return (
                           <div
                             key={item.sku}
@@ -1497,11 +1468,19 @@ export function CradleFlowQuickPaymentModal({
                           >
                             <div className="min-w-0 pr-2">
                               <p className="truncate font-semibold text-[#1e1916]">{item.name}</p>
-                              <p className="text-[11px] font-bold text-[#14543e]">{php(item.price)}</p>
+                              <p className="text-[11px] font-bold text-[#14543e]">
+                                {php(item.price)}
+                                {item.availableQty !== null ? (
+                                  <span className="ml-1 font-normal text-[#786d61]">
+                                    ({outOfStock ? "0 in stock" : `${item.availableQty} avail`})
+                                  </span>
+                                ) : null}
+                              </p>
                             </div>
                             <div className="flex items-center gap-1">
                               <button
                                 type="button"
+                                aria-label={`Decrease ${item.name} quantity`}
                                 onClick={() => updateBoutiqueQty(item.sku, -1)}
                                 className="grid size-6 place-items-center rounded border bg-white"
                               >
@@ -1510,50 +1489,107 @@ export function CradleFlowQuickPaymentModal({
                               <span className="w-5 text-center font-bold">{qty}</span>
                               <button
                                 type="button"
+                                aria-label={`Increase ${item.name} quantity`}
+                                disabled={qty >= maxQty}
                                 onClick={() => updateBoutiqueQty(item.sku, 1)}
-                                className="grid size-6 place-items-center rounded border bg-white"
+                                className="grid size-6 place-items-center rounded border bg-white disabled:opacity-40"
                               >
                                 <Plus size={12} />
                               </button>
+                              {qty > 0 ? (
+                                <button
+                                  type="button"
+                                  aria-label={`Remove ${item.name}`}
+                                  onClick={() => updateBoutiqueQty(item.sku, -qty)}
+                                  className="grid size-6 place-items-center rounded border border-red-200 bg-white text-red-600"
+                                >
+                                  <Trash2 size={11} />
+                                </button>
+                              ) : null}
                             </div>
                           </div>
                         );
                       })}
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2">
-                      <div className="flex flex-1 items-center gap-1.5">
+                    <div className="space-y-1.5 border-t border-[#d8e6de] pt-2">
+                      <div className="flex items-center gap-1.5">
                         <TicketCheck size={15} className="shrink-0 text-[#14543e]" />
                         <input
                           type="text"
-                          value={voucherCodeInput}
-                          onChange={(e) => setVoucherCodeInput(e.target.value.toUpperCase())}
-                          placeholder="Gift Voucher Code (e.g. CWL-...)"
-                          className="h-8 flex-1 rounded-lg border border-[#e9e2d8] bg-white px-2.5 font-mono text-xs uppercase"
+                          value={onlineOrderQuery}
+                          onChange={(e) => setOnlineOrderQuery(e.target.value)}
+                          placeholder="Online order ref (CRD-BTQ-...), guest name, or phone..."
+                          className="h-8 flex-1 rounded-lg border border-[#e9e2d8] bg-white px-2.5 text-xs"
                         />
                         <button
                           type="button"
-                          disabled={boutiqueBusy || !voucherCodeInput.trim()}
-                          onClick={() => void handleLookupVoucher()}
+                          disabled={boutiqueBusy}
+                          onClick={() => void handleSearchOnlineOrders()}
                           className="h-8 rounded-lg border border-[#14543e] bg-white px-2.5 text-xs font-bold text-[#14543e] hover:bg-[#eaf5ee] disabled:opacity-50"
                         >
-                          Verify GC
+                          {boutiqueBusy ? "Finding..." : "Find Order"}
                         </button>
                       </div>
 
-                      {(boutiqueAddonTotal > 0 || appliedGiftVoucher) ? (
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="rounded-lg bg-[#eaf5ee] px-2.5 py-1.5 text-[11px] font-bold text-[#14543e]">
-                            Included in Payment: +{php(netBoutiqueBillAmount)}
-                          </span>
+                      {attachedOnlineOrder ? (
+                        <div className="flex items-center justify-between rounded-lg border border-[#14543e] bg-[#eaf5ee] px-2.5 py-1.5">
+                          <div className="min-w-0">
+                            <span className="font-mono font-bold text-[#14543e]">
+                              Attached: {attachedOnlineOrder.orderNumber}
+                            </span>{" "}
+                            <span className="text-[#2c3e35]">
+                              ({attachedOnlineOrder.customerName} · {php(attachedOnlineOrder.totalAmount)})
+                            </span>
+                          </div>
                           <button
                             type="button"
-                            disabled={boutiqueBusy}
-                            onClick={() => void handleStandaloneBoutiqueCheckout()}
-                            className="h-8 rounded-lg border border-[#14543e] bg-white px-2.5 text-xs font-bold text-[#14543e] hover:bg-[#eaf5ee] disabled:opacity-50"
+                            onClick={() => setAttachedOnlineOrder(null)}
+                            className="text-[11px] font-semibold text-red-700 underline"
                           >
-                            {boutiqueBusy ? "Processing…" : "Boutique Only Receipt"}
+                            Detach
                           </button>
+                        </div>
+                      ) : null}
+
+                      {onlineOrderResults.length > 0 ? (
+                        <div className="max-h-28 space-y-1 overflow-y-auto">
+                          {onlineOrderResults.map((ord) => {
+                            const isPaid = ord.paymentStatus === "paid";
+                            const isEligible =
+                              !isPaid &&
+                              (ord.status === "pending_pickup" || ord.status === "ready_for_pickup");
+                            const isAttached = attachedOnlineOrder?.id === ord.id;
+                            return (
+                              <div
+                                key={ord.id}
+                                className="flex items-center justify-between gap-2 rounded border border-[#e9e2d8] bg-white px-2 py-1"
+                              >
+                                <div className="min-w-0 truncate">
+                                  <span className="font-mono font-semibold">{ord.orderNumber}</span> ·{" "}
+                                  <span>{ord.customerName}</span> ·{" "}
+                                  <strong>{php(ord.totalAmount)}</strong>{" "}
+                                  <span
+                                    className={`ml-1 rounded px-1 py-0.5 text-[10px] font-bold ${
+                                      isPaid
+                                        ? "bg-emerald-100 text-emerald-800"
+                                        : "bg-amber-100 text-amber-800"
+                                    }`}
+                                  >
+                                    {ord.paymentStatus.toUpperCase()}
+                                  </span>
+                                </div>
+                                <button
+                                  type="button"
+                                  disabled={!isEligible || isAttached}
+                                  onClick={() => setAttachedOnlineOrder(ord)}
+                                  className="shrink-0 rounded border border-[#14543e] px-2 py-0.5 text-[11px] font-semibold text-[#14543e] disabled:opacity-40"
+                                >
+                                  {isPaid ? "Already Paid" : isAttached ? "Attached" : "Attach"}
+                                </button>
+                              </div>
+                            );
+                          })}
                         </div>
                       ) : null}
                     </div>
@@ -1654,6 +1690,16 @@ export function CradleFlowQuickPaymentModal({
                   ) : null}
                 </div>
                 <div className="space-y-2 text-xs">
+                  <div className="flex justify-between text-[#786d61]">
+                    <span>Services subtotal</span>
+                    <strong>{php(existingServicesSubtotal)}</strong>
+                  </div>
+                  {existingRetailSubtotal + boutiqueAddonTotal > 0 ? (
+                    <div className="flex justify-between text-[#14543e]">
+                      <span>Boutique products</span>
+                      <strong>{php(existingRetailSubtotal + boutiqueAddonTotal)}</strong>
+                    </div>
+                  ) : null}
                   {discounts.command && discounts.quote ? (
                     <div className="flex justify-between text-emerald-800">
                       <span>Discount</span>
@@ -1734,7 +1780,14 @@ export function CradleFlowQuickPaymentModal({
                 ) : null}
               </div>
               <div className="flex w-full justify-end gap-2 sm:w-auto">
-                
+                <button
+                  type="button"
+                  onClick={() => confirmedReceipt && printThermalReceipt(confirmedReceipt)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-[#e9e2d8] bg-white px-4 py-2 text-xs font-semibold hover:bg-[#FAF8F5]"
+                >
+                  <Printer size={14} />
+                  Print Receipt
+                </button>
                 <button
                   type="button"
                   onClick={resetForNextPayment}

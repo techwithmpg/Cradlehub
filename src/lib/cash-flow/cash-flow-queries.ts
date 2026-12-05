@@ -573,7 +573,20 @@ export async function getCashFlowData(
   const unmatchedPayments = findUnmatchedBookingPayments(branchId, todayBookings, allTransactions);
   let bookingInflowTotal = 0;
   let homeServiceInflowTotal = 0;
+  let boutiqueRetailInflowTotal = 0;
+  let boutiqueRetailCount = 0;
   for (const tx of todayTransactions) {
+    const amount = (tx.financial_account_movements || []).reduce(
+      (sum, movement) => sum + Math.max(0, Number(movement.amount) || 0),
+      0
+    );
+    if (tx.transaction_type === "retail_sale" || tx.transaction_type === "voucher_sale") {
+      if (amount > 0) {
+        boutiqueRetailInflowTotal += amount;
+        boutiqueRetailCount += 1;
+      }
+      continue;
+    }
     if (tx.transaction_type !== "customer_payment" && tx.transaction_type !== "customer_deposit")
       continue;
     const linkedBookings =
@@ -583,10 +596,6 @@ export async function getCashFlowData(
           ? todayBookings.filter((booking) => booking.order_id === tx.source_id)
           : [];
     if (linkedBookings.length === 0) continue;
-    const amount = (tx.financial_account_movements || []).reduce(
-      (sum, movement) => sum + Math.max(0, Number(movement.amount) || 0),
-      0
-    );
     if (
       linkedBookings.every(
         (booking) => booking.type === "home_service" || booking.delivery_type === "home_service"
@@ -697,6 +706,14 @@ export async function getCashFlowData(
       iconType: "credit_card",
     },
     {
+      id: "boutique_retail",
+      label: "Boutique Retail",
+      amount: boutiqueRetailInflowTotal,
+      countLabel: boutiqueRetailCount > 0 ? `${boutiqueRetailCount} sales` : "0 sales",
+      isAvailable: true,
+      iconType: "shopping_cart",
+    },
+    {
       id: "expenses",
       label: "Expenses",
       amount: totalExpenseOutflow,
@@ -803,13 +820,29 @@ export async function getCashFlowData(
 
     const timeStr = formatTimeString(tx.occurred_at || tx.recorded_at);
 
+    const paymentTypeLabel =
+      tx.transaction_type === "customer_deposit"
+        ? "Deposit"
+        : tx.transaction_type === "retail_sale"
+          ? "Retail Sale"
+          : tx.transaction_type === "voucher_sale"
+            ? "Voucher Sale"
+            : "Payment";
+
     recentPayments.push({
       id: tx.id,
       time: timeStr,
-      type: tx.transaction_type === "customer_deposit" ? "Deposit" : "Payment",
+      type: paymentTypeLabel,
       customerName: tx.notes || "Walk-in Customer",
       reference: tx.external_reference || `#TX-${tx.id.slice(0, 8)}`,
-      serviceDescription: tx.source_type ? `${tx.source_type.replace(/_/g, " ")}` : "Spa Service",
+      serviceDescription:
+        tx.transaction_type === "retail_sale"
+          ? "Boutique Retail Sale"
+          : tx.transaction_type === "voucher_sale"
+            ? "Gift Certificate Issuance"
+            : tx.source_type
+              ? `${tx.source_type.replace(/_/g, " ")}`
+              : "Spa Service",
       durationMinutes: null,
       paymentMethodDisplay,
       amount: totalAmount,

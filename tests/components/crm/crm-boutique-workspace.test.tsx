@@ -154,7 +154,7 @@ describe("CrmBoutiqueWorkspace (7-screen CRM Boutique module)", () => {
     expect(within(productsPanel).queryByText(sprayProduct.name)).toBeNull();
   });
 
-  it("renders Gift Certificates, Orders, Stock, and Branch Assignment screens with unapproved actions disabled", () => {
+  it("renders Gift Certificates, Orders, Stock, and Branch Assignment screens with operational actions active", () => {
     render(<CrmBoutiqueWorkspace data={makeWorkspaceData("crm")} initialTab="gift-cards" />);
 
     const giftsPanel = document.getElementById("boutique-panel-gift-cards")!;
@@ -168,40 +168,39 @@ describe("CrmBoutiqueWorkspace (7-screen CRM Boutique module)", () => {
     expect(
       (within(giftsPanel).getByRole("button", { name: /Issue Voucher/i }) as HTMLButtonElement)
         .disabled
-    ).toBe(true);
+    ).toBe(false);
     expect(
-      (within(giftsPanel).getByRole("button", { name: /Redeem Code/i }) as HTMLButtonElement)
+      (within(giftsPanel).getByRole("button", { name: /Check Balance/i }) as HTMLButtonElement)
         .disabled
-    ).toBe(true);
+    ).toBe(false);
 
     // Switch to Orders
     fireEvent.click(screen.getByRole("tab", { name: /Orders/i }));
     const ordersPanel = document.getElementById("boutique-panel-orders")!;
     expect(ordersPanel.hidden).toBe(false);
-    expect(within(ordersPanel).getByText("0 persisted boutique orders in database")).toBeTruthy();
-    expect(within(ordersPanel).getByText("cradle_boutique_cart_v1")).toBeTruthy();
+    expect(within(ordersPanel).getByText("0 persisted boutique orders matching filter")).toBeTruthy();
+    expect(within(ordersPanel).getByText(/cradle_boutique_cart_v1/)).toBeTruthy();
     expect(
       (
         within(ordersPanel).getByRole("button", {
           name: /Create Boutique Order/i,
         }) as HTMLButtonElement
       ).disabled
-    ).toBe(true);
+    ).toBe(false);
 
-    // Switch to Stock
+    // Switch to Stock — initializes strictly at 0 avail / On hand: 0 (no fabricated stock)
     fireEvent.click(screen.getByRole("tab", { name: /Stock/i }));
     const stockPanel = document.getElementById("boutique-panel-stock")!;
     expect(stockPanel.hidden).toBe(false);
+    expect(within(stockPanel).getAllByText("0 avail").length).toBeGreaterThan(0);
+    expect(within(stockPanel).getAllByText(/On hand: 0 · Reserved: 0/).length).toBeGreaterThan(0);
     expect(
-      within(stockPanel).getAllByText("Not Tracked (Manual Shelf Check)").length
-    ).toBeGreaterThan(0);
-    expect(
-      within(stockPanel).getAllByText("Voucher SKU (No Physical Stock)").length
+      within(stockPanel).getAllByText("Voucher (Serialized Ledger)").length
     ).toBeGreaterThan(0);
     expect(
       (within(stockPanel).getByRole("button", { name: /Adjust Stock/i }) as HTMLButtonElement)
         .disabled
-    ).toBe(true);
+    ).toBe(false);
 
     // Switch to Branch Assignment
     fireEvent.click(screen.getByRole("tab", { name: /Branch Assignment/i }));
@@ -216,7 +215,7 @@ describe("CrmBoutiqueWorkspace (7-screen CRM Boutique module)", () => {
           name: /Assign Branch SKUs/i,
         }) as HTMLButtonElement
       ).disabled
-    ).toBe(true);
+    ).toBe(false);
   });
 
   it("renders Owner-only Marketing governance link for owner while hiding it for standard CRM role", () => {
@@ -230,5 +229,52 @@ describe("CrmBoutiqueWorkspace (7-screen CRM Boutique module)", () => {
     rerender(<CrmBoutiqueWorkspace data={makeWorkspaceData("owner")} initialTab="settings" />);
     const ownerLink = screen.getByRole("link", { name: /Open Owner Marketing Governance/i });
     expect(ownerLink.getAttribute("href")).toBe("/owner/marketing");
+  });
+
+  it("surfaces incoming online Gift Certificate requests in Gift Cards tab and prefills voucher issuance", () => {
+    const data = makeWorkspaceData("crm");
+    data.liveGiftRequests = [
+      {
+        id: "req-1",
+        orderNumber: "CRD-GFT-20261204-001",
+        branchId: "branch-lacson",
+        source: "public_gift_request",
+        customerName: "Andrea Lim",
+        customerPhone: "0917 888 9900",
+        customerNotes: "Recipient: Maria Santos | Note: Happy Birthday!",
+        paymentReference: null,
+        status: "pending_issuance",
+        paymentStatus: "unpaid",
+        subtotalAmount: 1500,
+        voucherDiscountAmount: 0,
+        totalAmount: 1500,
+        bookingOrderId: null,
+        financialTransactionId: null,
+        reservedUntil: null,
+        createdAt: "2026-12-04T10:00:00Z",
+        items: [
+          {
+            sku: "gift-certificate",
+            productName: "Gift Certificate",
+            skuType: "voucher",
+            optionKey: "gc-1500-physical",
+            quantity: 1,
+            unitPrice: 1500,
+            lineTotal: 1500,
+          },
+        ],
+      },
+    ];
+
+    render(<CrmBoutiqueWorkspace data={data} initialTab="gift-cards" />);
+    const giftsPanel = document.getElementById("boutique-panel-gift-cards")!;
+    expect(within(giftsPanel).getByText("CRD-GFT-20261204-001")).toBeTruthy();
+    expect(within(giftsPanel).getByText("Andrea Lim")).toBeTruthy();
+
+    fireEvent.click(within(giftsPanel).getByRole("button", { name: /Confirm & Issue/i }));
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText("Issue Voucher for CRD-GFT-20261204-001")).toBeTruthy();
+    expect(within(dialog).getByDisplayValue("Maria Santos")).toBeTruthy();
+    expect(within(dialog).getByDisplayValue("Andrea Lim")).toBeTruthy();
   });
 });

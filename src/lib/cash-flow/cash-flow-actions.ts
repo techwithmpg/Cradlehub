@@ -12,7 +12,12 @@ import {
   makeExpenseReceiptPath,
   validateExpenseReceipt,
 } from './expense-receipt';
-import { recordOrderPayment, type RecordOrderPaymentResult } from './payment-writer';
+import {
+  recordOrderPayment,
+  recordOrderPaymentWithBoutique,
+  type PostOrderPaymentWithBoutiquePayload,
+  type RecordOrderPaymentResult,
+} from './payment-writer';
 import { isBookingClosedForCrm } from '@/lib/bookings/crm-booking-status';
 import {
   PostOrderPaymentPayloadSchema,
@@ -166,6 +171,120 @@ export async function recordOrderPaymentAction(
   const result = await recordOrderPayment(supabase, parsed.data);
 
   if (result.ok) {
+    revalidateOperationalBookingSurfaces(result.data.branchId);
+  }
+
+  return result;
+}
+
+const CombinedRetailItemSchema = z.object({
+  sku: z.string().trim().min(1).max(64),
+  quantity: z.number().int().min(1).max(100),
+});
+
+export async function recordOrderPaymentWithBoutiqueAction(
+  payload: PostOrderPaymentWithBoutiquePayload
+): Promise<RecordOrderPaymentResult> {
+  const supabase = await createClient();
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    return {
+      ok: false,
+      error: 'AUTH_REQUIRED: Authentication required to record payments.',
+      code: 'AUTH_REQUIRED',
+    };
+  }
+
+  const parsedBase = PostOrderPaymentPayloadSchema.safeParse(payload);
+  if (!parsedBase.success) {
+    const errorMsg = parsedBase.error.issues.map((i) => i.message).join('; ');
+    return {
+      ok: false,
+      error: `VALIDATION_FAILED: ${errorMsg}`,
+      code: 'VALIDATION_FAILED',
+    };
+  }
+
+  const parsedItems = z.array(CombinedRetailItemSchema).safeParse(payload.retailItems ?? []);
+  if (!parsedItems.success) {
+    return {
+      ok: false,
+      error: 'VALIDATION_FAILED: Invalid Boutique product selection.',
+      code: 'VALIDATION_FAILED',
+    };
+  }
+
+  if (payload.attachedBoutiqueOrderId && !z.guid().safeParse(payload.attachedBoutiqueOrderId).success) {
+    return {
+      ok: false,
+      error: 'VALIDATION_FAILED: Invalid attached Boutique order reference.',
+      code: 'VALIDATION_FAILED',
+    };
+  }
+
+  const { data: orderRow, error: orderErr } = await supabase
+    .from('booking_orders')
+    .select('id, branch_id')
+    .eq('id', parsedBase.data.orderId)
+    .maybeSingle();
+
+  if (orderErr || !orderRow) {
+    return {
+      ok: false,
+      error: 'ORDER_NOT_FOUND: Booking order could not be loaded.',
+      code: 'ORDER_NOT_FOUND',
+    };
+  }
+
+  const { data: orderBookings, error: bookingsErr } = await supabase
+    .from('bookings')
+    .select('id, status')
+    .eq('order_id', parsedBase.data.orderId);
+
+  if (bookingsErr || !orderBookings || orderBookings.length === 0) {
+    return {
+      ok: false,
+      error: 'ORDER_NOT_PAYABLE: No bookings found associated with this order.',
+      code: 'ORDER_NOT_PAYABLE',
+    };
+  }
+
+  if (!orderBookings.some((b) => !isBookingClosedForCrm(b.status ?? ''))) {
+    return {
+      ok: false,
+      error: 'ORDER_NOT_PAYABLE: All bookings for this order are closed.',
+      code: 'ORDER_NOT_PAYABLE',
+    };
+  }
+
+  const cashParts = parsedBase.data.payments.filter((p) => p.paymentMethod === 'cash');
+  for (const part of cashParts) {
+    const drawerCheck = await requireOpenCashSessionForDrawer(
+      supabase,
+      orderRow.branch_id,
+      part.financialAccountId
+    );
+    if (!drawerCheck.ok) {
+      return drawerCheck;
+    }
+  }
+
+  const result = await recordOrderPaymentWithBoutique(supabase, {
+    ...parsedBase.data,
+    retailItems: parsedItems.data,
+    attachedBoutiqueOrderId: payload.attachedBoutiqueOrderId ?? null,
+  });
+
+  if (result.ok) {
+    revalidatePath('/crm/boutique');
+    revalidatePath('/crm/cash-flow');
+    revalidatePath('/owner/cash-flow');
+    revalidatePath('/owner/reports');
+    revalidatePath('/products');
     revalidateOperationalBookingSurfaces(result.data.branchId);
   }
 

@@ -28,6 +28,11 @@ import {
   formatPhp,
 } from "@/lib/public/boutique-catalog";
 
+export type BoutiqueBranchOption = {
+  id: string;
+  name: string;
+};
+
 export type BoutiqueCartItem = {
   key: string;
   productId: string;
@@ -36,6 +41,7 @@ export type BoutiqueCartItem = {
   price: number;
   image: string;
   quantity: number;
+  optionKey?: string;
   optionLabel?: string;
 };
 
@@ -46,11 +52,24 @@ type AddItemInput = {
   price: number;
   image: string;
   quantity?: number;
+  optionKey?: string;
   optionLabel?: string;
+};
+
+type SubmittedPickupOrder = {
+  id: string;
+  orderNumber: string;
+  branchId: string;
+  branchName: string;
+  totalAmount: number;
+  reservedUntil: string | null;
+  customerName: string;
+  customerPhone: string;
 };
 
 type BoutiqueCartContextValue = {
   items: BoutiqueCartItem[];
+  branches: BoutiqueBranchOption[];
   wishlistIds: string[];
   totalCount: number;
   subtotal: number;
@@ -72,6 +91,7 @@ const WISHLIST_STORAGE_KEY = "cradle_boutique_wishlist_v1";
 
 const DEFAULT_CONTEXT: BoutiqueCartContextValue = {
   items: [],
+  branches: [],
   wishlistIds: [],
   totalCount: 0,
   subtotal: 0,
@@ -102,9 +122,11 @@ const DEFAULT_BRANCH_OPTIONS = [
 export function BoutiqueCartProvider({
   children,
   branchNames,
+  branches,
 }: {
   children: React.ReactNode;
   branchNames?: string[];
+  branches?: BoutiqueBranchOption[];
 }) {
   const [items, setItems] = useState<BoutiqueCartItem[]>([]);
   const [wishlistIds, setWishlistIds] = useState<string[]>([]);
@@ -112,13 +134,23 @@ export function BoutiqueCartProvider({
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
 
+  const branchOptions = useMemo<BoutiqueBranchOption[]>(() => {
+    if (branches && branches.length > 0) return branches;
+    const names = branchNames && branchNames.length > 0 ? branchNames : DEFAULT_BRANCH_OPTIONS;
+    return names.map((name) => ({ id: name, name }));
+  }, [branches, branchNames]);
+
   const [reservationOpen, setReservationOpen] = useState(false);
   const [reservationBranch, setReservationBranch] = useState(
-    branchNames?.[0] || DEFAULT_BRANCH_OPTIONS[0],
+    branchOptions[0]?.id ?? DEFAULT_BRANCH_OPTIONS[0],
   );
   const [guestName, setGuestName] = useState("");
   const [guestPhone, setGuestPhone] = useState("");
   const [reservationSubmitted, setReservationSubmitted] = useState(false);
+  const [submittingOrder, setSubmittingOrder] = useState(false);
+  const [reservationError, setReservationError] = useState<string | null>(null);
+  const [submittedOrder, setSubmittedOrder] = useState<SubmittedPickupOrder | null>(null);
+  const submitAttemptRef = useRef<{ signature: string; key: string } | null>(null);
 
   const [searchQuery, setSearchQuery] = useState("");
   const cartDialogRef = useRef<HTMLDialogElement>(null);
@@ -132,7 +164,13 @@ export function BoutiqueCartProvider({
         const rawCart = window.localStorage.getItem(CART_STORAGE_KEY);
         if (rawCart) {
           const parsed = JSON.parse(rawCart);
-          if (Array.isArray(parsed)) setItems(parsed);
+          if (Array.isArray(parsed)) {
+            setItems(
+              parsed.filter(
+                (entry) => entry && typeof entry === "object" && entry.productId !== "gift-certificate",
+              ),
+            );
+          }
         }
         const rawWishlist = window.localStorage.getItem(WISHLIST_STORAGE_KEY);
         if (rawWishlist) {
@@ -190,6 +228,8 @@ export function BoutiqueCartProvider({
 
   const openCart = useCallback(() => {
     setReservationSubmitted(false);
+    setReservationError(null);
+    setSubmittedOrder(null);
     setIsCartOpen(true);
   }, []);
 
@@ -205,6 +245,7 @@ export function BoutiqueCartProvider({
   }, []);
 
   const addItem = useCallback((input: AddItemInput) => {
+    if (input.productId === "gift-certificate") return;
     const qty = Math.max(1, input.quantity ?? 1);
     const key = input.optionLabel
       ? `${input.productId}::${input.optionLabel}`
@@ -228,11 +269,14 @@ export function BoutiqueCartProvider({
           price: input.price,
           image: input.image,
           quantity: qty,
+          optionKey: input.optionKey,
           optionLabel: input.optionLabel,
         },
       ];
     });
     setReservationSubmitted(false);
+    setReservationError(null);
+    setSubmittedOrder(null);
     setIsCartOpen(true);
   }, []);
 
@@ -282,12 +326,110 @@ export function BoutiqueCartProvider({
     );
   }, [searchQuery]);
 
-  const resolvedBranches =
-    branchNames && branchNames.length > 0 ? branchNames : DEFAULT_BRANCH_OPTIONS;
+  const resolvedBranches = branchOptions;
+  const fallbackBranchId = String(reservationBranch || DEFAULT_BRANCH_OPTIONS[0]);
+  const selectedBranchOption: BoutiqueBranchOption =
+    branchOptions.find((b) => b.id === reservationBranch || b.name === reservationBranch) ??
+    branchOptions[0] ?? { id: fallbackBranchId, name: fallbackBranchId };
+
+  const handleSubmitPickupOrder = useCallback(async () => {
+    if (submittingOrder || items.length === 0) return;
+    const trimmedName = guestName.trim();
+    const trimmedPhone = guestPhone.trim();
+    if (trimmedName.length < 2) {
+      setReservationError("Please enter your full name for pickup coordination.");
+      return;
+    }
+    if (trimmedPhone.replace(/\D/g, "").length < 7) {
+      setReservationError("Please enter a valid mobile number so our desk can confirm pickup.");
+      return;
+    }
+
+    const branchId = String(selectedBranchOption.id);
+    const isUuidBranch = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+      branchId,
+    );
+    if (!isUuidBranch) {
+      setReservationSubmitted(true);
+      return;
+    }
+
+    const mappedItems = items.map((item) => ({
+      sku: item.productId,
+      quantity: item.quantity,
+      optionKey: item.optionKey ?? null,
+    }));
+
+    const signature = JSON.stringify({
+      branchId,
+      customerName: trimmedName,
+      customerPhone: trimmedPhone,
+      items: mappedItems,
+    });
+    if (submitAttemptRef.current?.signature !== signature) {
+      const generated =
+        typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+          ? crypto.randomUUID()
+          : `pub_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+      submitAttemptRef.current = { signature, key: generated };
+    }
+
+    setSubmittingOrder(true);
+    setReservationError(null);
+    try {
+      const res = await fetch("/api/public/boutique-orders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          branchId,
+          customerName: trimmedName,
+          customerPhone: trimmedPhone,
+          idempotencyKey: submitAttemptRef.current.key,
+          items: mappedItems,
+        }),
+      });
+      const payload = (await res.json()) as {
+        ok?: boolean;
+        error?: string;
+        order?: {
+          id: string;
+          orderNumber: string;
+          branchId: string;
+          branchName: string;
+          totalAmount: number;
+          reservedUntil: string | null;
+        };
+      };
+      if (!res.ok || !payload.ok || !payload.order) {
+        setReservationError(payload.error || "Unable to reserve your Boutique pickup order right now.");
+        return;
+      }
+
+      setSubmittedOrder({
+        id: payload.order.id,
+        orderNumber: payload.order.orderNumber,
+        branchId: payload.order.branchId,
+        branchName: payload.order.branchName || selectedBranchOption.name,
+        totalAmount: payload.order.totalAmount,
+        reservedUntil: payload.order.reservedUntil,
+        customerName: trimmedName,
+        customerPhone: trimmedPhone,
+      });
+      setReservationSubmitted(true);
+      setReservationOpen(false);
+      setItems([]);
+      submitAttemptRef.current = null;
+    } catch {
+      setReservationError("Network error while reserving your pickup order. Please try again.");
+    } finally {
+      setSubmittingOrder(false);
+    }
+  }, [guestName, guestPhone, items, selectedBranchOption.id, selectedBranchOption.name, submittingOrder]);
 
   const value = useMemo<BoutiqueCartContextValue>(
     () => ({
       items,
+      branches: resolvedBranches,
       wishlistIds,
       totalCount,
       subtotal,
@@ -305,6 +447,7 @@ export function BoutiqueCartProvider({
     }),
     [
       items,
+      resolvedBranches,
       wishlistIds,
       totalCount,
       subtotal,
@@ -354,7 +497,40 @@ export function BoutiqueCartProvider({
         </div>
 
         <div className="flex-1 overflow-y-auto px-5 py-4">
-          {items.length === 0 ? (
+          {items.length === 0 && reservationSubmitted && submittedOrder ? (
+            <div className="mt-2 rounded-xl border border-[#D4B57A]/35 bg-[#0F3827] p-4 text-xs text-[#FAF5E9]">
+              <div className="flex items-start gap-2.5">
+                <CheckCircle2
+                  className="mt-0.5 h-5 w-5 shrink-0 text-[#E5C98B]"
+                  aria-hidden="true"
+                />
+                <div className="space-y-1.5">
+                  <p className="text-sm font-semibold text-[#FAF5E9]">
+                    Pickup Order Confirmed · {submittedOrder.orderNumber}
+                  </p>
+                  <p className="leading-relaxed text-[#CBD6CD]">
+                    Your items are reserved at <strong>{submittedOrder.branchName}</strong>{" "}
+                    (total <strong>{formatPhp(submittedOrder.totalAmount)}</strong>, settled in
+                    person at reception pickup or alongside your spa visit).
+                  </p>
+                  <p className="rounded-lg border border-[#D4B57A]/25 bg-[#071E15] px-3 py-2 font-mono text-xs text-[#E8D5A3]">
+                    Reference: {submittedOrder.orderNumber}
+                  </p>
+                  <p className="text-[#E8D5A3]">
+                    Prepared for: {submittedOrder.customerName}
+                    {submittedOrder.customerPhone ? ` · ${submittedOrder.customerPhone}` : ""}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={closeCart}
+                    className="mt-2 w-full rounded-full bg-[#D4B57A] px-4 py-2 text-xs font-semibold text-[#071A12] transition hover:brightness-105"
+                  >
+                    Done
+                  </button>
+                </div>
+              </div>
+            </div>
+          ) : items.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-14 text-center">
               <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-full border border-[#D4B57A]/30 bg-[#0D3223] text-[#E5C98B]">
                 <ShoppingBag className="h-6 w-6" aria-hidden="true" />
@@ -452,13 +628,13 @@ export function BoutiqueCartProvider({
                         Preferred Branch
                       </span>
                       <select
-                        value={reservationBranch}
+                        value={selectedBranchOption.id}
                         onChange={(e) => setReservationBranch(e.target.value)}
                         className="mt-1 w-full rounded-lg border border-[#D4B57A]/30 bg-[#071E15] px-3 py-2 text-xs text-[#FAF5E9]"
                       >
                         {resolvedBranches.map((branch) => (
-                          <option key={branch} value={branch}>
-                            {branch}
+                          <option key={branch.id} value={branch.id}>
+                            {branch.name}
                           </option>
                         ))}
                       </select>
@@ -487,12 +663,18 @@ export function BoutiqueCartProvider({
                         className="mt-1 w-full rounded-lg border border-[#D4B57A]/30 bg-[#071E15] px-3 py-2 text-xs text-[#FAF5E9] placeholder:text-[#96A89D]"
                       />
                     </label>
+                    {reservationError && (
+                      <p className="rounded-lg border border-red-400/35 bg-red-950/50 px-3 py-2 text-[11px] text-red-100">
+                        {reservationError}
+                      </p>
+                    )}
                     <button
                       type="button"
-                      onClick={() => setReservationSubmitted(true)}
-                      className="w-full rounded-lg bg-[#D4B57A] px-4 py-2.5 text-xs font-semibold text-[#071A12] transition hover:brightness-105"
+                      disabled={submittingOrder}
+                      onClick={() => void handleSubmitPickupOrder()}
+                      className="w-full rounded-lg bg-[#D4B57A] px-4 py-2.5 text-xs font-semibold text-[#071A12] transition hover:brightness-105 disabled:opacity-60"
                     >
-                      Prepare In-Spa Pickup Summary
+                      {submittingOrder ? "Submitting Pickup Order..." : "Confirm In-Spa Pickup Order"}
                     </button>
                   </div>
                 </div>
@@ -507,18 +689,35 @@ export function BoutiqueCartProvider({
                     />
                     <div>
                       <p className="font-semibold">
-                        In-Spa Pickup Summary Ready
+                        {submittedOrder
+                          ? `Pickup Order Confirmed · ${submittedOrder.orderNumber}`
+                          : "In-Spa Pickup Summary Ready"}
                       </p>
                       <p className="mt-1 text-[#CBD6CD]">
-                        Show this list at <strong>{reservationBranch}</strong> or
-                        mention it when booking your session. Items total{" "}
-                        <strong>{formatPhp(subtotal)}</strong> (settled in person at
-                        the spa).
+                        {submittedOrder ? (
+                          <>
+                            Your items are reserved at <strong>{submittedOrder.branchName}</strong>{" "}
+                            (total <strong>{formatPhp(submittedOrder.totalAmount)}</strong>, payable
+                            in person at reception pickup). Present reference{" "}
+                            <strong className="font-mono text-[#E8D5A3]">
+                              {submittedOrder.orderNumber}
+                            </strong>{" "}
+                            or your mobile number at the front desk.
+                          </>
+                        ) : (
+                          <>
+                            Show this list at <strong>{selectedBranchOption.name}</strong> or mention
+                            it when booking your session. Items total{" "}
+                            <strong>{formatPhp(subtotal)}</strong> (settled in person at the spa).
+                          </>
+                        )}
                       </p>
-                      {guestName && (
+                      {(submittedOrder?.customerName || guestName) && (
                         <p className="mt-1 text-[#E8D5A3]">
-                          Prepared for: {guestName}
-                          {guestPhone ? ` · ${guestPhone}` : ""}
+                          Prepared for: {submittedOrder?.customerName || guestName}
+                          {(submittedOrder?.customerPhone || guestPhone)
+                            ? ` · ${submittedOrder?.customerPhone || guestPhone}`
+                            : ""}
                         </p>
                       )}
                     </div>

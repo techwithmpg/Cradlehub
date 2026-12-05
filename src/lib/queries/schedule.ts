@@ -378,16 +378,16 @@ export async function getDailySchedule(params: {
       .or(`attendance_business_date.eq.${params.date},shift_date.eq.${params.date}`),
     homeStaffRows.length > 0
       ? getResolvedStaffSchedulesForDate({
-          supabase,
-          branchId: params.branchId,
-          date: params.date,
-          staff: homeStaffRows.map((staff) => ({
-            id: staff.id,
-            staff_type: staff.staff_type,
-            system_role: staff.system_role,
-            operational: true,
-          })),
-        })
+        supabase,
+        branchId: params.branchId,
+        date: params.date,
+        staff: homeStaffRows.map((staff) => ({
+          id: staff.id,
+          staff_type: staff.staff_type,
+          system_role: staff.system_role,
+          operational: true,
+        })),
+      })
       : Promise.resolve(new Map()),
   ]);
 

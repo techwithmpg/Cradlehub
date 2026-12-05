@@ -188,15 +188,15 @@ export function canApproveBoutiqueCatalogChanges(role: string): boolean {
 }
 
 /**
- * Hard operational safety switches for Boutique CRM.
- * All financial, stock-ledger, persistent-order, and serialized gift issuance actions remain
- * explicitly disabled pending operational authorization.
+ * Operational capability flags for Boutique CRM, storefront reservations, stock ledger,
+ * gift vouchers, and combined/standalone retail payments.
+ * Catalog price/SKU master mutations remain restricted to `owner` via `canApproveBoutiqueCatalogChanges`.
  */
 export const BOUTIQUE_OPERATIONAL_CAPABILITIES = {
-  paymentsEnabled: false,
-  stockMutationsEnabled: false,
-  orderProcessingEnabled: false,
-  giftIssuanceEnabled: false,
+  paymentsEnabled: true,
+  stockMutationsEnabled: true,
+  orderProcessingEnabled: true,
+  giftIssuanceEnabled: true,
 } as const;
 
 // Keep a reference so callers can check the owner role constant if needed.

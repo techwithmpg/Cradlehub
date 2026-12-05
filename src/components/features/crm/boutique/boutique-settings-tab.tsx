@@ -59,25 +59,37 @@ export function BoutiqueSettingsTab({
           <div className="space-y-3 rounded-xl border border-[var(--cs-border)] bg-[var(--cs-surface-warm)]/65 p-4">
             <div className="flex items-center gap-2 text-sm font-semibold text-[var(--cs-text)]">
               <LockKeyhole className="size-4 text-amber-700" aria-hidden="true" />
-              <span>Pending Operational Authorization (Hard-Disabled)</span>
+              <span>
+                {pendingItems.length > 0
+                  ? "Pending Operational Authorization (Hard-Disabled)"
+                  : "No Pending Locks (Owner Approval Controls)"}
+              </span>
             </div>
             <div className="space-y-2.5">
-              {pendingItems.map((entry) => (
-                <div
-                  key={entry.id}
-                  className="rounded-lg border border-[var(--cs-border-soft)] bg-[var(--cs-surface)] p-3"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-[var(--cs-text)]">
-                      {entry.title}
-                    </span>
-                    <CapabilityStatusTag group={entry.group} label={entry.statusLabel} />
-                  </div>
-                  <p className="mt-1 text-xs leading-relaxed text-[var(--cs-text-secondary)]">
-                    {entry.summary}
-                  </p>
+              {pendingItems.length === 0 ? (
+                <div className="rounded-lg border border-[var(--cs-border-soft)] bg-[var(--cs-surface)] p-3 text-xs text-[var(--cs-text-secondary)]">
+                  All operational Boutique flows (public pickup reservations, branch inventory
+                  ledger, POS retail settlement, combined spa checkout, and serialized gift
+                  certificates) are enabled. Master SKU price/catalog edits remain Owner-only.
                 </div>
-              ))}
+              ) : (
+                pendingItems.map((entry) => (
+                  <div
+                    key={entry.id}
+                    className="rounded-lg border border-[var(--cs-border-soft)] bg-[var(--cs-surface)] p-3"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-[var(--cs-text)]">
+                        {entry.title}
+                      </span>
+                      <CapabilityStatusTag group={entry.group} label={entry.statusLabel} />
+                    </div>
+                    <p className="mt-1 text-xs leading-relaxed text-[var(--cs-text-secondary)]">
+                      {entry.summary}
+                    </p>
+                  </div>
+                ))
+              )}
             </div>
           </div>
         </div>
