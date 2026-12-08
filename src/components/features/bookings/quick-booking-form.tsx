@@ -81,6 +81,7 @@ export type QuickBookingResourceOption = {
   name: string;
   type?: string | null;
   capacity?: number | null;
+  eligibleServiceIds?: string[];
 };
 
 export type QuickBookingCustomerOption = {
@@ -2108,7 +2109,8 @@ export function QuickBookingForm({
               const providers = providerAvailability;
               const selectedId = staffId;
               const suggested = provisionalGuestStaff.get(attendee.id);
-              const waiting = therapistAvailabilityStatus === "loading";
+              const waiting = therapistAvailabilityStatus === "loading" ||
+                (therapistPrerequisitesReady && therapistAvailabilityStatus === "idle");
               return (
                 <>
                   <select
@@ -2310,6 +2312,7 @@ export function QuickBookingForm({
             <div className="min-w-0">
               <FieldLabel icon={<MapPin size={13} />} label="Room" />
               {!groupBooking ? (
+                <>
                 <select
                   value={resourceId}
                   onChange={(event) => setResourceId(event.target.value)}
@@ -2317,12 +2320,26 @@ export function QuickBookingForm({
                   className={cn(selectClassName(false), "h-8 text-xs")}
                 >
                   <option value="">First available</option>
-                  {resources.map((resource) => (
-                    <option key={resource.id} value={resource.id}>
-                      {resource.name}
-                    </option>
-                  ))}
+                  {resources.map((resource) => {
+                    const physical = ["room", "bed", "chair"].includes(resource.type ?? "");
+                    const compatible = physical && selectedServiceIds.length > 0 &&
+                      selectedServiceIds.every((id) => resource.eligibleServiceIds?.includes(id));
+                    return (
+                      <option key={resource.id} value={resource.id} disabled={!compatible}>
+                        {resource.name}{!physical ? " — not a treatment space" : selectedServiceIds.length === 0 ? " — select a service first" : !compatible ? " — incompatible with selected service" : ""}
+                      </option>
+                    );
+                  })}
                 </select>
+                {selectedServiceIds.length > 0 && !resources.some((resource) =>
+                  ["room", "bed", "chair"].includes(resource.type ?? "") &&
+                  selectedServiceIds.every((id) => resource.eligibleServiceIds?.includes(id))
+                ) ? (
+                  <p role="alert" className="mt-1 text-xs text-amber-800">
+                    No compatible treatment room is configured. Ask a manager to configure one before saving.
+                  </p>
+                ) : null}
+                </>
               ) : (
                 <div className="flex h-8 items-center rounded-lg border border-[var(--cs-border)] bg-white px-2 text-xs">
                   Assigned automatically · review after Save

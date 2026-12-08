@@ -323,6 +323,16 @@ function isSameDayBooking(params: {
   return params.date === getBranchBusinessDate();
 }
 
+export function isExactCrmProviderSelectable(params: {
+  availableAtTime: boolean;
+  checkedIn: boolean;
+  sameDay: boolean;
+  bookingMode: ExactCrmBookingMode;
+}): boolean {
+  return params.availableAtTime &&
+    (params.bookingMode !== "walkin" || !params.sameDay || params.checkedIn);
+}
+
 function reasonForStaff(params: {
   staff: StaffRow;
   branchId: string;
@@ -331,6 +341,7 @@ function reasonForStaff(params: {
   scheduleAvailable: boolean;
   overrideBlocked: boolean;
   bookingOverlap: boolean;
+  attendanceRequired: boolean;
   outsideHoursReason: CrmAvailabilityReasonCode | null;
   attendancePreferenceOnly: boolean;
 }): CrmAvailabilityReasonCode {
@@ -341,6 +352,7 @@ function reasonForStaff(params: {
   if (params.overrideBlocked) return "blocked_by_override";
   if (!params.scheduleAvailable) return "no_schedule_for_time";
   if (params.bookingOverlap) return "blocked_by_booking";
+  if (params.attendanceRequired) return "attendance_required_for_walkin";
   if (params.attendancePreferenceOnly) return "attendance_not_checked_in_preference_only";
   return "eligible";
 }
@@ -607,6 +619,7 @@ export async function resolveExactCrmBookingTime(params: {
   }
 
   const sameDayWalkin = isSameDayBooking(params);
+  const immediateWalkin = sameDayWalkin && params.bookingMode === "walkin";
   const useAttendancePreference = sameDayWalkin;
   const tierOrder: Record<string, number> = { senior: 0, mid: 1, junior: 2 };
 
@@ -683,7 +696,12 @@ export async function resolveExactCrmBookingTime(params: {
         scheduledAtTime &&
         !dateBoundaryUnsupported &&
         conflict === null;
-      const selectable = availableAtTime;
+      const selectable = isExactCrmProviderSelectable({
+        availableAtTime,
+        checkedIn,
+        sameDay: sameDayWalkin,
+        bookingMode: params.bookingMode,
+      });
 
       let reasonCode: ExactCrmProviderReasonCode;
       let statusLabel: string;
@@ -738,7 +756,9 @@ export async function resolveExactCrmBookingTime(params: {
             : "Scheduled · Checked out · Exact time available";
           warning = combineWarnings(
             warning,
-            "This staff member has checked out. Confirm that they are present and ready before continuing."
+            immediateWalkin
+              ? "This staff member has checked out and cannot take an immediate walk-in."
+              : "This staff member has checked out. Confirm that they are present and ready before continuing."
           );
         } else {
           reasonCode = "scheduled_available_not_checked_in";
@@ -748,7 +768,9 @@ export async function resolveExactCrmBookingTime(params: {
           if (useAttendancePreference && !checkedIn) {
             warning = combineWarnings(
               warning,
-              "Scheduled today, but not checked in yet. You may continue after confirming that the staff member is present and ready."
+              immediateWalkin
+                ? "Scheduled today, but not checked in. Clock-in is required for an immediate walk-in."
+                : "Scheduled today, but not checked in yet. Confirm presence before assigning an appointment."
             );
           }
         }
@@ -850,7 +872,7 @@ export async function resolveExactCrmBookingTime(params: {
   const topProvider = availableProviders[0] ?? null;
   const warning = combineWarnings(
     available &&
-      useAttendancePreference &&
+      !immediateWalkin && useAttendancePreference &&
       availableProviders.every((provider) => !provider.checkedIn)
       ? NO_CHECKED_IN_STAFF_WARNING
       : null,
@@ -870,6 +892,8 @@ export async function resolveExactCrmBookingTime(params: {
             : scopedProviders.length === 0 ||
                 scopedProviders.every((provider) => !provider.scheduledAtTime)
               ? "no_schedule_for_time"
+              : immediateWalkin && scopedProviders.some((provider) => provider.availableAtTime)
+                ? "attendance_required_for_walkin"
               : "blocked_by_booking";
   const message = available
     ? null
@@ -884,8 +908,10 @@ export async function resolveExactCrmBookingTime(params: {
             : reasonCode === "date_boundary_unsupported"
               ? "This booking or Home Service travel crosses midnight. Choose an earlier time until date-aware overnight booking is enabled."
               : reasonCode === "no_schedule_for_time"
-                ? "No qualified therapist is scheduled at the requested start time."
-                : "All qualified therapists conflict with another booking or operational block at this exact time.";
+              ? "No qualified therapist is scheduled at the requested start time."
+                : reasonCode === "attendance_required_for_walkin"
+                  ? "No qualified therapist is checked in for this immediate walk-in."
+                  : "All qualified therapists conflict with another booking or operational block at this exact time.";
 
   const rejectedTherapists: CrmRejectedTherapistReason[] | undefined = params.includeDebug
     ? branchStaff.map((staff) => {
@@ -915,6 +941,7 @@ export async function resolveExactCrmBookingTime(params: {
             scheduleAvailable,
             overrideBlocked,
             bookingOverlap,
+            attendanceRequired: immediateWalkin && Boolean(provider?.availableAtTime) && !Boolean(provider?.checkedIn),
             outsideHoursReason,
             attendancePreferenceOnly,
           }),

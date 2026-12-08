@@ -24,6 +24,23 @@ const readMigration = (name: string) =>
   readFileSync(resolve(process.cwd(), "supabase/migrations", name), "utf8").replace(/\r\n/g, "\n");
 
 describe("P1 Cash Session Close & Handover Operational Safety", () => {
+  it("requires current, branch-local, non-test attendance before cash custody changes", () => {
+    const sql = readMigration("20261205170000_gate3_cash_handover_attendance.sql");
+    const guard = sql.indexOf("INCOMING_STAFF_NOT_CLOCKED_IN");
+    const custodyUpdate = sql.indexOf("UPDATE public.cash_sessions", guard);
+
+    expect(sql).toContain("CREATE OR REPLACE FUNCTION public.handover_cash_session_atomic(");
+    expect(sql).toContain("c.staff_id = v_incoming.id");
+    expect(sql).toContain("c.branch_id = v_session.branch_id");
+    expect(sql).toContain("c.status = 'checked_in'");
+    expect(sql).toContain("c.checked_out_at IS NULL");
+    expect(sql).toContain("c.is_test = false");
+    expect(sql).toContain("c.checked_in_at >= v_now - interval '18 hours'");
+    expect(sql).toContain("FOR SHARE;");
+    expect(guard).toBeGreaterThan(0);
+    expect(custodyUpdate).toBeGreaterThan(guard);
+  });
+
   // =========================================================================
   // 1. MIGRATION CONTRACT VALIDATION
   // =========================================================================

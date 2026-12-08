@@ -97,7 +97,7 @@ export function CrmAvailabilitySummary({ summary }: Props) {
         ]
       : []),
     {
-      label: "Available",
+      label: MVP_CHECKIN_PAUSED ? "Scheduled Free" : "Available",
       value: summary.availableNow,
       color: "#2d9e63",
       dotColor: "#2d9e63",

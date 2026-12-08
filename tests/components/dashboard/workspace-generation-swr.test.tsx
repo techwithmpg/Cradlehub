@@ -40,6 +40,36 @@ function fixture() {
 }
 
 describe("generation-aware real SWR integration", () => {
+  it("loads a new customer search after its initial server fallback is removed", async () => {
+    const store = createWorkspaceGenerationStore();
+    const cache = new Map();
+    const fetcher = vi.fn().mockResolvedValue("search result");
+    store.setActive("crm-customers");
+    function SearchProbe({ request }: { request: string }) {
+      const result = useGenerationAwareWorkspaceSWR(
+        "crm-customers",
+        request,
+        fetcher,
+        request === "initial" ? "initial directory" : undefined
+      );
+      return <p data-testid="customer-data">{result.data ?? "loading"}</p>;
+    }
+    const tree = (request: string) => (
+      <SWRConfig value={{ provider: () => cache }}>
+        <WorkspaceSWRScopeContext.Provider value="user-a:crm:branch-a">
+          <WorkspaceGenerationContext.Provider value={store}>
+            <SearchProbe request={request} />
+          </WorkspaceGenerationContext.Provider>
+        </WorkspaceSWRScopeContext.Provider>
+      </SWRConfig>
+    );
+    const view = render(tree("initial"));
+    expect(screen.getByTestId("customer-data").textContent).toBe("initial directory");
+    view.rerender(tree("search?q=G32"));
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByTestId("customer-data").textContent).toBe("search result"));
+  });
+
   it("makes no hidden requests even on focus/reconnect/manual retry; reveals retained data then reconciles", async () => {
     const { store, fetcher, tree } = fixture();
     const response = deferred<string>();

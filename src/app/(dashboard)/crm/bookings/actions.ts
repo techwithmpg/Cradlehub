@@ -42,6 +42,7 @@ import {
 import { resolveStaffScheduleExceptionSignals } from "@/lib/bookings/staff-schedule-exception-signals";
 import { getDevBypassLayoutStaff, isDevAuthBypassEnabled } from "@/lib/dev-bypass";
 import { autoAssignBookingResource, isResourceAvailable } from "@/lib/engine/resource-availability";
+import { getServiceResourceEligibility, isEligibleTreatmentResource } from "@/lib/engine/service-resource-eligibility";
 import { getBranchBusinessDate } from "@/lib/engine/slot-time";
 import { isResourceInActiveTurnover } from "@/lib/staff-pwa/utility-turnover";
 import { logError } from "@/lib/logger";
@@ -369,8 +370,9 @@ export async function getRoomAssignmentOptionsAction(
   if (resourcesError) return { success: false, error: resourcesError.message };
 
   const activeResources = resources ?? [];
+  const eligibility = await getServiceResourceEligibility(booking.branch_id, booking.service_id ? [booking.service_id] : []);
   const recommendedResourceId =
-    activeResources.length === 0
+    eligibility.resourceIds.length === 0
       ? null
       : await autoAssignBookingResource({
           branchId: booking.branch_id,
@@ -378,11 +380,25 @@ export async function getRoomAssignmentOptionsAction(
           startTime: booking.start_time,
           endTime: booking.end_time ?? booking.start_time,
           excludeBookingId: booking.id,
+          eligibleResourceIds: eligibility.resourceIds,
         });
 
   const isTodayBooking = booking.booking_date === getBranchBusinessDate();
   const resourceOptions: RoomAssignmentResourceOption[] = [];
   for (const resource of activeResources) {
+    if (!isEligibleTreatmentResource(resource, eligibility)) {
+      resourceOptions.push({
+        id: resource.id,
+        name: resource.name,
+        type: resource.type ?? null,
+        capacity: resource.capacity ?? null,
+        isAvailable: false,
+        isCurrent: resource.id === booking.resource_id,
+        isRecommended: false,
+        reason: "Not configured for this service",
+      });
+      continue;
+    }
     const [available, turnoverState] = await Promise.all([
       isResourceAvailable({
         resourceId: resource.id,
@@ -436,7 +452,11 @@ export async function getRoomAssignmentOptionsAction(
     currentResourceId: booking.resource_id,
     recommendedResourceId,
     setupWarning:
-      activeResources.length === 0 ? "No active rooms are set up for this branch." : null,
+      activeResources.length === 0
+        ? "No active rooms are set up for this branch."
+        : eligibility.resourceIds.length === 0
+          ? "No compatible treatment room is configured for this service. Ask a manager to configure one."
+          : null,
   };
 }
 
@@ -468,13 +488,17 @@ export async function assignBookingRoomAction(
   const admin = createAdminClient();
   const { data: resource, error: resourceError } = await admin
     .from("branch_resources")
-    .select("id, branch_id, is_active")
+    .select("id, branch_id, type, is_active")
     .eq("id", parsed.data.resourceId)
     .maybeSingle();
 
   if (resourceError) return { success: false, error: resourceError.message };
   if (!resource || resource.branch_id !== booking.branch_id || !resource.is_active) {
     return { success: false, error: "Selected room is not available for this branch." };
+  }
+  const eligibility = await getServiceResourceEligibility(booking.branch_id, booking.service_id ? [booking.service_id] : []);
+  if (!isEligibleTreatmentResource(resource, eligibility)) {
+    return { success: false, error: "This treatment room is not configured for the selected service. Choose an eligible room or ask a manager to configure one." };
   }
 
   const [available, turnoverState] = await Promise.all([

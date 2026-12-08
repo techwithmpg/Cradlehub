@@ -191,10 +191,10 @@ export function getReviewIssueHeadline(
   if (bucket === "unclosed") {
     return {
       title: code.includes("stale") || code.includes("previous")
-        ? "Previous shift still open"
-        : "Unclosed shift",
-      description: cleanSummary || "Clock-in recorded, but no clock-out recorded yet.",
-      shortTag: "Unclosed Shift",
+        ? "Previous shift checkout review"
+        : "Checkout review",
+      description: cleanSummary || "Checkout time or confirmation needs review.",
+      shortTag: "Checkout Review",
     };
   }
   if (bucket === "duplicate_conflict") {
@@ -215,7 +215,7 @@ export function getReviewIssueHeadline(
     return {
       title: code.includes("schedule") ? "Unscheduled scan" : "Missed expected scan",
       description: cleanSummary || "Expected attendance scan is missing or unscheduled.",
-      shortTag: "Missing Scan",
+      shortTag: "Scan / Schedule",
     };
   }
   return {

@@ -14,9 +14,10 @@ vi.mock("@supabase/ssr", () => ({
   createBrowserClient: () => {
     const query = {
       data: [],
-      select: () => query, eq: () => query, order: () => query, limit: () => query,
+      select: () => query, eq: () => query, is: () => query, gte: () => query,
+      lte: () => query, order: () => query, limit: () => query,
     };
-    return { from: () => query, channel, removeChannel: vi.fn() };
+    return { from: () => query, rpc: async () => ({ data: [], error: null }), channel, removeChannel: vi.fn() };
   },
 }));
 

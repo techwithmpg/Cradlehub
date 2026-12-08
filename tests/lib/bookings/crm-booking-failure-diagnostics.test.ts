@@ -331,6 +331,44 @@ describe("CRM Booking Creation Diagnostics & Structured Feedback Contract", () =
       }
     });
 
+    it("reports the required clock-in for an immediate walk-in", async () => {
+      vi.mocked(resolveExactCrmBookingTime).mockResolvedValueOnce({
+        available: false,
+        reasonCode: "attendance_required_for_walkin",
+        message: "No qualified therapist is checked in for this immediate walk-in.",
+        warning: null,
+        totalBlockMinutes: 60,
+        travelBufferMinutes: 0,
+        serviceEndTime: null,
+        operationalStartTime: null,
+        operationalEndTime: null,
+        availableStaffIds: [],
+        providers: [],
+      });
+
+      const result = await executeInhouseBookingCreation(
+        {
+          branchId,
+          customerId,
+          fullName: "Solo Guest",
+          phone: "09171234567",
+          date: "2026-11-02",
+          startTime: "14:00",
+          staffId: staffId1,
+          serviceIds: [serviceA],
+          type: "walkin",
+        },
+        operator
+      );
+
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(result.code).toBe("THERAPIST_CLOCK_IN_REQUIRED");
+        expect(result.title).toBe("Therapist not clocked in");
+        expect(result.correctiveAction).toContain("clock in");
+      }
+    });
+
     it("reports therapist booking conflict when the selected staff has an overlapping booking", async () => {
       vi.mocked(resolveExactCrmBookingTime).mockResolvedValueOnce({
         available: false,

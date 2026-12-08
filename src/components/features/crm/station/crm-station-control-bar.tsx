@@ -107,15 +107,15 @@ function StationControls({
   const [liveAdvisoryAlert, setLiveAdvisoryAlert] = useState<LiveAdvisoryAlert | null>(null);
   const [dismissedAdvisoryKey, setDismissedAdvisoryKey] = useState<string | null>(null);
   const [targetStationForHandover, setTargetStationForHandover] = useState<StationRole | "both">("both");
-  const [incomingOperatorName, setIncomingOperatorName] = useState("");
   const [incomingStaffId, setIncomingStaffId] = useState("");
   const [incomingStaffList, setIncomingStaffList] = useState<Array<{ id: string; name: string }>>([]);
-  const [drawerExpectedCash, setDrawerExpectedCash] = useState<number>(0);
+  const selectedIncomingStaff = incomingStaffList.find((staff) => staff.id === incomingStaffId);
+  const incomingOperatorName = selectedIncomingStaff?.name ?? "";
+  const [drawerOpeningFloat, setDrawerOpeningFloat] = useState<number | null>(null);
   const [drawerCountedCash, setDrawerCountedCash] = useState<string>("");
   const [activeCashSessionId, setActiveCashSessionId] = useState<string | null>(null);
   const [activeCashCustodianId, setActiveCashCustodianId] = useState<string | null>(null);
   const [handoverNotes, setHandoverNotes] = useState("");
-  const countedCashEditedRef = useRef(false);
   const lastToastedSignalKeyRef = useRef<string | null>(null);
   const handoverKeyRef = useRef<PinnedAttemptState | null>(null);
   const dayCloseKeyRef = useRef<PinnedAttemptState | null>(null);
@@ -160,7 +160,7 @@ function StationControls({
   // Load live operational counts & active cash drawer for Handover / Day Close wizards
   const loadOperationalSnapshot = useCallback(async () => {
     const today = new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10);
-    const [bookingsRes, cashSessionRes, staffRes] = await Promise.all([
+    const [bookingsRes, cashSessionRes, candidatesRes] = await Promise.all([
       supabase
         .from("bookings")
         .select("id, status, booking_progress_status, payment_status")
@@ -173,11 +173,7 @@ function StationControls({
         .eq("status", "open")
         .order("opened_at", { ascending: false })
         .limit(1),
-      supabase
-        .from("staff")
-        .select("id, full_name, nickname, system_role")
-        .eq("branch_id", branchId)
-        .eq("is_active", true),
+      supabase.rpc("list_cash_handover_candidates", { p_branch_id: branchId }),
     ]);
 
     const bList = bookingsRes.data ?? [];
@@ -198,52 +194,15 @@ function StationControls({
     if (openDrawer) {
       setActiveCashSessionId(openDrawer.id);
       setActiveCashCustodianId(openDrawer.current_custodian_id ?? openDrawer.opened_by ?? null);
-      const floatAmt = Number(openDrawer.opening_float ?? 0);
-      let computedExpected = floatAmt;
-      if (openDrawer.cash_drawer_account_id) {
-        let movQuery = supabase
-          .from("financial_account_movements")
-          .select("amount, financial_transactions!inner(status, business_date, created_at)")
-          .eq("financial_account_id", openDrawer.cash_drawer_account_id)
-          .eq("financial_transactions.status", "posted")
-          .eq("financial_transactions.business_date", today);
-        if (openDrawer.opened_at) {
-          movQuery = movQuery.gte("financial_transactions.created_at", openDrawer.opened_at);
-        }
-        const { data: movementRows } = await movQuery;
-        if (Array.isArray(movementRows)) {
-          const netCashDelta = movementRows.reduce((sum, row) => sum + (Number(row.amount) || 0), 0);
-          computedExpected = Math.round((floatAmt + netCashDelta) * 100) / 100;
-        }
-      }
-      setDrawerExpectedCash(computedExpected);
-      if (!countedCashEditedRef.current || !drawerCountedCash) {
-        setDrawerCountedCash(computedExpected.toFixed(2));
-      }
+      setDrawerOpeningFloat(Number(openDrawer.opening_float ?? 0));
     } else {
       setActiveCashSessionId(null);
       setActiveCashCustodianId(null);
+      setDrawerOpeningFloat(null);
     }
 
-    const crmEligible = (staffRes.data ?? [])
-      .filter((s) =>
-        ["crm", "manager", "store_manager", "assistant_manager", "owner"].includes(
-          canonicalizeSystemRole(String(s.system_role ?? ""))
-        )
-      )
-      .map((s) => ({
-        id: s.id,
-        name: s.nickname || s.full_name,
-      }));
-    setIncomingStaffList(crmEligible);
-    if (!incomingStaffId && crmEligible.length > 0) {
-      const other =
-        crmEligible.find((s) => (currentStaffId ? s.id !== currentStaffId : s.name !== currentStaffName)) ??
-        crmEligible[0]!;
-      setIncomingStaffId(other.id);
-      setIncomingOperatorName(other.name);
-    }
-  }, [branchId, currentStaffId, currentStaffName, drawerCountedCash, incomingStaffId, supabase]);
+    setIncomingStaffList(candidatesRes.error ? [] : (candidatesRes.data ?? []));
+  }, [branchId, supabase]);
 
   const evaluateLiveDutySignals = useCallback(async () => {
     if (typeof fetch !== "function") return;
@@ -284,7 +243,6 @@ function StationControls({
         clockedInAt: formattedTime,
       });
       setIncomingStaffId(alert.staffId);
-      setIncomingOperatorName(alert.fullName);
       const signalKey = `incoming:${alert.staffId}:${alert.checkedInAt ?? ""}`;
       if (lastToastedSignalKeyRef.current !== signalKey) {
         lastToastedSignalKeyRef.current = signalKey;
@@ -365,7 +323,6 @@ function StationControls({
             }),
           });
           setIncomingStaffId(staffRow.id);
-          setIncomingOperatorName(incomingName);
           void loadOperationalSnapshot();
           void evaluateLiveDutySignals();
           const signalKey = `incoming:${staffRow.id}:${row.checked_in_at ?? ""}`;
@@ -488,8 +445,9 @@ function StationControls({
   };
 
   const handleCompleteHandoverWizard = async () => {
-    if (!incomingOperatorName.trim()) {
-      toast.error("Select the incoming CRM operator.");
+    const incomingStaffMember = incomingStaffList.find((s) => s.id === incomingStaffId);
+    if (!incomingStaffMember) {
+      toast.error("Select an eligible, clocked-in incoming CRM operator.");
       return;
     }
     setBusy(true);
@@ -497,13 +455,9 @@ function StationControls({
       const transfersCashCustody =
         Boolean(activeCashSessionId) &&
         (targetStationForHandover === "cashier" || targetStationForHandover === "both");
-      const incomingStaffMember =
-        incomingStaffList.find((s) => s.id === incomingStaffId) ??
-        incomingStaffList.find((s) => s.name === incomingOperatorName);
-
       if (transfersCashCustody && activeCashSessionId) {
-        if (!incomingStaffMember?.id) {
-          toast.error("Incoming operator staff ID could not be resolved for cash custody handover.");
+        if (drawerCountedCash.trim() === "") {
+          toast.error("Enter the physical cash count before transferring custody.");
           return;
         }
         const countedVal = Number(drawerCountedCash);
@@ -676,7 +630,8 @@ function StationControls({
             <button
               type="button"
               onClick={() => {
-                countedCashEditedRef.current = false;
+                setDrawerCountedCash("");
+                setIncomingStaffId("");
                 void loadOperationalSnapshot();
                 setHandoverStep(1);
                 setHandoverWizardOpen(true);
@@ -732,9 +687,8 @@ function StationControls({
               <button
                 type="button"
                 onClick={() => {
-                  countedCashEditedRef.current = false;
+                  setDrawerCountedCash("");
                   setIncomingStaffId(incomingClockInAlert.staffId);
-                  setIncomingOperatorName(incomingClockInAlert.fullName);
                   setHandoverStep(1);
                   setHandoverWizardOpen(true);
                 }}
@@ -765,10 +719,9 @@ function StationControls({
               <button
                 type="button"
                 onClick={() => {
-                  countedCashEditedRef.current = false;
+                  setDrawerCountedCash("");
                   if (liveAdvisoryAlert.staffId && liveAdvisoryAlert.fullName) {
                     setIncomingStaffId(liveAdvisoryAlert.staffId);
-                    setIncomingOperatorName(liveAdvisoryAlert.fullName);
                   }
                   setHandoverStep(1);
                   setHandoverWizardOpen(true);
@@ -882,10 +835,11 @@ function StationControls({
                       <strong className="text-[#1E1916]">{currentStaffName}</strong>
                     </div>
                     <div className="flex justify-between">
-                      <span className="text-[#6B5D52]">Drawer Reference Float:</span>
-                      <strong className="text-[#164B36]">₱{drawerExpectedCash.toLocaleString()}</strong>
+                      <span className="text-[#6B5D52]">Opening Float:</span>
+                      <strong className="text-[#164B36]">{drawerOpeningFloat === null ? "Unavailable" : `₱${drawerOpeningFloat.toLocaleString()}`}</strong>
                     </div>
                   </div>
+                  <p className="text-xs text-[#6B5D52]">Check Cash Flow for the expected balance, then enter the cash physically counted in the drawer.</p>
                   <label className="block font-bold text-[#493F37]">
                     Physical Drawer Cash Counted (PHP)
                     <input
@@ -893,7 +847,6 @@ function StationControls({
                       step="0.01"
                       value={drawerCountedCash}
                       onChange={(e) => {
-                        countedCashEditedRef.current = true;
                         setDrawerCountedCash(e.target.value);
                       }}
                       className="mt-1 h-10 w-full rounded-xl border border-[#DCD4CA] bg-white px-3 text-sm font-bold"
@@ -920,26 +873,26 @@ function StationControls({
                   <label className="block font-bold text-[#493F37]">
                     Incoming CRM Operator
                     <select
-                      value={incomingStaffId || incomingOperatorName}
+                      value={selectedIncomingStaff?.id ?? ""}
                       onChange={(e) => {
                         const match = incomingStaffList.find(
-                          (st) => st.id === e.target.value || st.name === e.target.value
+                          (st) => st.id === e.target.value
                         );
                         setIncomingStaffId(match?.id ?? "");
-                        setIncomingOperatorName(match?.name ?? e.target.value);
                       }}
                       className="mt-1 h-10 w-full rounded-xl border border-[#DCD4CA] bg-white px-3 text-sm font-bold text-[#1E1916]"
                     >
+                      <option value="">Select a clocked-in operator</option>
                       {incomingStaffList.map((st) => (
                         <option key={st.id} value={st.id}>
                           {st.name}
                         </option>
                       ))}
-                      {!incomingStaffList.some((s) => s.id === incomingStaffId || s.name === incomingOperatorName) && incomingOperatorName ? (
-                        <option value={incomingOperatorName}>{incomingOperatorName}</option>
-                      ) : null}
                     </select>
                   </label>
+                  {incomingStaffList.length === 0 ? (
+                    <p className="text-sm text-amber-800">No eligible incoming operator is currently clocked in for this branch.</p>
+                  ) : null}
 
                   <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-emerald-950">
                     <p className="font-bold">Ready to Transfer Custody</p>
@@ -983,7 +936,7 @@ function StationControls({
                   <>
                     <button
                       type="button"
-                      disabled={busy}
+                      disabled={busy || !incomingStaffList.some((s) => s.id === incomingStaffId) || (Boolean(activeCashSessionId) && targetStationForHandover !== "intake" && drawerCountedCash.trim() === "")}
                       onClick={() => void handleCompleteHandoverWizard()}
                       className="inline-flex items-center gap-1.5 rounded-xl bg-[#164B36] px-4 py-2 font-bold text-white disabled:opacity-50"
                     >

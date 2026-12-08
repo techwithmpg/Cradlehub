@@ -1,0 +1,415 @@
+-- Gate 3.1: require effective duty and real attendance for incoming cash custody.
+-- Accepted shift swaps and coverage become schedule_overrides; the override
+-- takes precedence over weekly windows. Dates and times use Asia/Manila.
+
+CREATE OR REPLACE FUNCTION public.cash_handover_effective_shift(
+  p_staff_id UUID, p_shift_date DATE, p_at TIMESTAMPTZ
+)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $shift$
+DECLARE
+  v_local_now TIMESTAMP := p_at AT TIME ZONE 'Asia/Manila';
+  v_override RECORD;
+  v_row RECORD;
+  v_start TIMESTAMP;
+  v_end TIMESTAMP;
+  v_overnight BOOLEAN;
+  v_range TSRANGE;
+  v_ranges TSRANGE[] := ARRAY[]::TSRANGE[];
+  v_existing TSRANGE;
+  v_matches BOOLEAN := FALSE;
+  v_staff_type TEXT;
+  v_system_role TEXT;
+BEGIN
+  IF p_staff_id IS NULL OR p_shift_date IS NULL OR p_at IS NULL THEN RETURN FALSE; END IF;
+  SELECT s.staff_type, s.system_role INTO v_staff_type, v_system_role
+  FROM public.staff s WHERE s.id = p_staff_id;
+  IF NOT FOUND THEN RETURN FALSE; END IF;
+
+  SELECT so.is_day_off, so.start_time, so.end_time, so.ends_next_day, so.shift_type
+    INTO v_override
+  FROM public.schedule_overrides so
+  WHERE so.staff_id = p_staff_id AND so.override_date = p_shift_date;
+
+  IF FOUND THEN
+    IF v_override.shift_type IN ('opening', 'closing')
+       AND COALESCE(v_staff_type, '') NOT IN ('therapist', 'csr')
+       AND v_system_role <> 'crm' THEN RETURN FALSE; END IF;
+    IF v_override.is_day_off OR v_override.start_time IS NULL OR v_override.end_time IS NULL
+       OR v_override.start_time = v_override.end_time THEN RETURN FALSE; END IF;
+    v_overnight := COALESCE(v_override.ends_next_day, v_override.end_time < v_override.start_time);
+    IF v_overnight IS DISTINCT FROM (v_override.end_time < v_override.start_time) THEN RETURN FALSE; END IF;
+    v_start := p_shift_date + v_override.start_time;
+    v_end := p_shift_date + v_override.end_time + CASE WHEN v_overnight THEN INTERVAL '1 day' ELSE INTERVAL '0 day' END;
+    IF v_end <= v_start OR v_end - v_start > INTERVAL '16 hours' THEN RETURN FALSE; END IF;
+    RETURN v_local_now >= v_start AND v_local_now < v_end;
+  END IF;
+
+  FOR v_row IN
+    SELECT ss.start_time, ss.end_time, ss.ends_next_day, ss.shift_type
+    FROM public.staff_schedules ss
+    WHERE ss.staff_id = p_staff_id
+      AND ss.day_of_week = EXTRACT(DOW FROM p_shift_date)::INTEGER
+      AND ss.is_active IS TRUE
+    ORDER BY ss.window_order NULLS LAST, ss.start_time
+  LOOP
+    IF v_row.shift_type IN ('opening', 'closing')
+       AND COALESCE(v_staff_type, '') NOT IN ('therapist', 'csr')
+       AND v_system_role <> 'crm' THEN RETURN FALSE; END IF;
+    IF v_row.start_time IS NULL OR v_row.end_time IS NULL OR v_row.start_time = v_row.end_time THEN RETURN FALSE; END IF;
+    v_overnight := COALESCE(v_row.ends_next_day, v_row.end_time < v_row.start_time);
+    IF v_overnight IS DISTINCT FROM (v_row.end_time < v_row.start_time) THEN RETURN FALSE; END IF;
+    v_start := p_shift_date + v_row.start_time;
+    v_end := p_shift_date + v_row.end_time + CASE WHEN v_overnight THEN INTERVAL '1 day' ELSE INTERVAL '0 day' END;
+    IF v_end <= v_start OR v_end - v_start > INTERVAL '16 hours' THEN RETURN FALSE; END IF;
+    v_range := tsrange(v_start, v_end, '[)');
+    FOREACH v_existing IN ARRAY v_ranges LOOP
+      IF v_existing && v_range THEN RETURN FALSE; END IF;
+    END LOOP;
+    v_ranges := array_append(v_ranges, v_range);
+    IF v_local_now >= v_start AND v_local_now < v_end THEN v_matches := TRUE; END IF;
+  END LOOP;
+  RETURN v_matches;
+END;
+$shift$;
+
+REVOKE ALL ON FUNCTION public.cash_handover_effective_shift(UUID, DATE, TIMESTAMPTZ) FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public.cash_handover_staff_eligible(
+  p_staff_id UUID, p_branch_id UUID, p_at TIMESTAMPTZ
+)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $eligible$
+DECLARE
+  v_staff RECORD;
+  v_checkin RECORD;
+  v_branch_allowed BOOLEAN;
+BEGIN
+  SELECT s.id, s.branch_id, s.system_role, s.is_active, s.archived_at, s.merged_into_staff_id
+    INTO v_staff FROM public.staff s WHERE s.id = p_staff_id;
+  IF NOT FOUND OR v_staff.is_active IS NOT TRUE OR v_staff.archived_at IS NOT NULL
+     OR v_staff.merged_into_staff_id IS NOT NULL
+     OR v_staff.system_role NOT IN ('owner','manager','assistant_manager','store_manager','crm')
+  THEN RETURN FALSE; END IF;
+
+  SELECT c.id, c.shift_date, c.checked_in_at, c.clock_in_method, c.clock_in_scan_event_id
+    INTO v_checkin
+  FROM public.staff_shift_checkins c
+  WHERE c.staff_id = p_staff_id AND c.branch_id = p_branch_id
+    AND c.status = 'checked_in' AND c.checked_out_at IS NULL AND c.is_test IS FALSE
+    AND c.checked_in_at BETWEEN p_at - INTERVAL '18 hours' AND p_at
+  ORDER BY c.checked_in_at DESC LIMIT 1;
+  IF NOT FOUND THEN RETURN FALSE; END IF;
+
+  -- A direct table write cannot stand in for a successful, matching attendance
+  -- scan. Manager-reviewed corrections retain their linked original scan.
+  IF v_checkin.clock_in_method NOT IN ('qr', 'manual_review') OR NOT EXISTS (
+    SELECT 1 FROM public.qr_scan_events q
+    WHERE q.id = v_checkin.clock_in_scan_event_id
+      AND q.checkin_id = v_checkin.id
+      AND q.staff_id = p_staff_id
+      AND q.branch_id = p_branch_id
+      AND q.scan_type = 'attendance'
+      AND q.action = 'clock_in'
+      AND q.outcome = 'success'
+      AND q.is_test IS FALSE
+      AND abs(EXTRACT(EPOCH FROM (q.created_at - v_checkin.checked_in_at))) <= 300
+  ) THEN RETURN FALSE; END IF;
+
+  -- A second live session, including another branch, makes custody ambiguous.
+  IF (SELECT COUNT(*) FROM public.staff_shift_checkins c
+      WHERE c.staff_id = p_staff_id AND c.status = 'checked_in'
+        AND c.checked_out_at IS NULL AND c.is_test IS FALSE) <> 1
+  THEN RETURN FALSE; END IF;
+
+  IF EXISTS (SELECT 1 FROM public.attendance_exceptions e
+             WHERE e.checkin_id = v_checkin.id AND e.status = 'open' AND e.is_test IS FALSE
+               AND e.exception_type IN ('wrong_branch','unscheduled','duplicate_scan','resource_conflict'))
+  THEN RETURN FALSE; END IF;
+
+  SELECT r.allowed INTO v_branch_allowed
+  FROM public.resolve_effective_attendance_branch(p_staff_id, p_branch_id, v_checkin.shift_date, FALSE) r;
+  IF v_branch_allowed IS DISTINCT FROM TRUE THEN RETURN FALSE; END IF;
+  RETURN public.cash_handover_effective_shift(p_staff_id, v_checkin.shift_date, p_at);
+END;
+$eligible$;
+
+REVOKE ALL ON FUNCTION public.cash_handover_staff_eligible(UUID, UUID, TIMESTAMPTZ) FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public.list_cash_handover_candidates(p_branch_id UUID)
+RETURNS TABLE(id UUID, name TEXT)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $candidates$
+DECLARE
+  v_actor RECORD;
+  v_now TIMESTAMPTZ := clock_timestamp();
+BEGIN
+  SELECT s.id, s.branch_id, s.system_role, s.is_active INTO v_actor
+  FROM public.staff s WHERE s.auth_user_id = auth.uid();
+  IF NOT FOUND OR v_actor.is_active IS NOT TRUE
+     OR v_actor.system_role NOT IN ('owner','manager','assistant_manager','store_manager','crm')
+     OR (v_actor.system_role <> 'owner' AND v_actor.branch_id IS DISTINCT FROM p_branch_id)
+  THEN RAISE EXCEPTION 'CASH_ROLE_UNAUTHORIZED: Cannot list cash handover candidates'; END IF;
+
+  RETURN QUERY
+  SELECT s.id, COALESCE(NULLIF(s.nickname, ''), s.full_name)::TEXT
+  FROM public.staff s
+  WHERE s.is_active IS TRUE
+    AND public.cash_handover_staff_eligible(s.id, p_branch_id, v_now)
+  ORDER BY s.full_name;
+END;
+$candidates$;
+
+REVOKE ALL ON FUNCTION public.list_cash_handover_candidates(UUID) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.list_cash_handover_candidates(UUID) TO authenticated;
+
+-- Preserve the canonical audit, variance, locking, and idempotency contract.
+
+CREATE OR REPLACE FUNCTION public.handover_cash_session_atomic(
+  p_session_id              UUID,
+  p_incoming_custodian_id   UUID,
+  p_counted_cash            NUMERIC,
+  p_notes                   TEXT DEFAULT NULL,
+  p_idempotency_key         TEXT DEFAULT NULL
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $func$
+DECLARE
+  v_auth_uid          UUID;
+  v_staff             RECORD;
+  v_session           RECORD;
+  v_incoming          RECORD;
+  v_incoming_checkin  RECORD;
+  v_clean_key         TEXT;
+  v_expected_cash     NUMERIC(12,2);
+  v_variance          NUMERIC(12,2);
+  v_movements_total   NUMERIC(12,2);
+  v_now               TIMESTAMPTZ := clock_timestamp();
+  v_existing_by_key   RECORD;
+  v_handover_id       UUID;
+  v_outgoing_id       UUID;
+  v_outgoing_name     TEXT;
+BEGIN
+  IF p_session_id IS NULL THEN
+    RAISE EXCEPTION 'SESSION_ID_REQUIRED: Cash session ID is required';
+  END IF;
+
+  IF p_incoming_custodian_id IS NULL THEN
+    RAISE EXCEPTION 'INCOMING_CUSTODIAN_REQUIRED: Incoming custodian ID is required';
+  END IF;
+
+  IF p_counted_cash IS NULL OR p_counted_cash < 0 THEN
+    RAISE EXCEPTION 'INVALID_COUNTED_CASH: Counted cash must be non-negative, got %', p_counted_cash;
+  END IF;
+
+  v_clean_key := trim(COALESCE(p_idempotency_key, ''));
+  IF v_clean_key = '' THEN
+    RAISE EXCEPTION 'IDEMPOTENCY_KEY_REQUIRED: Idempotency key is required';
+  END IF;
+
+  v_auth_uid := auth.uid();
+  IF v_auth_uid IS NULL THEN
+    RAISE EXCEPTION 'AUTH_REQUIRED: Unauthenticated caller cannot execute handover';
+  END IF;
+
+  SELECT s.id, s.branch_id, s.system_role, s.is_active, s.full_name
+    INTO v_staff
+  FROM public.staff s WHERE s.auth_user_id = v_auth_uid;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'STAFF_NOT_FOUND: No staff record for authenticated caller';
+  END IF;
+  IF NOT v_staff.is_active THEN
+    RAISE EXCEPTION 'STAFF_INACTIVE: Caller is inactive';
+  END IF;
+  IF v_staff.system_role NOT IN ('owner', 'manager', 'assistant_manager', 'store_manager', 'crm') THEN
+    RAISE EXCEPTION 'CASH_ROLE_UNAUTHORIZED: Caller cannot perform drawer handover';
+  END IF;
+
+  -- Concurrency serialization
+  PERFORM pg_advisory_xact_lock(hashtext('cash_session_handover_' || p_session_id::text));
+  PERFORM pg_advisory_xact_lock(hashtext('cash_session_handover_idem_' || v_clean_key));
+
+  -- Lock session row for update
+  SELECT cs.*
+  INTO v_session
+  FROM public.cash_sessions cs
+  WHERE cs.id = p_session_id
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'SESSION_NOT_FOUND: Cash session % does not exist', p_session_id;
+  END IF;
+
+  IF v_staff.system_role <> 'owner' AND v_staff.branch_id IS DISTINCT FROM v_session.branch_id THEN
+    RAISE EXCEPTION 'BRANCH_UNAUTHORIZED: Caller cannot perform handover in this branch';
+  END IF;
+
+  -- Authorize the session before revealing an idempotent audit record.
+  SELECT h.id, h.cash_session_id, h.outgoing_custodian_id, h.incoming_custodian_id,
+         h.expected_cash, h.counted_cash, h.variance, h.notes, h.created_at,
+         s_out.full_name AS outgoing_name, s_in.full_name AS incoming_name
+  INTO v_existing_by_key
+  FROM public.cash_session_handovers h
+  LEFT JOIN public.staff s_out ON s_out.id = h.outgoing_custodian_id
+  LEFT JOIN public.staff s_in ON s_in.id = h.incoming_custodian_id
+  WHERE h.idempotency_key = v_clean_key;
+
+  IF FOUND THEN
+    IF v_existing_by_key.cash_session_id <> p_session_id
+       OR v_existing_by_key.incoming_custodian_id <> p_incoming_custodian_id
+       OR v_existing_by_key.counted_cash <> p_counted_cash::numeric(12,2)
+       OR v_existing_by_key.notes IS DISTINCT FROM p_notes THEN
+      RAISE EXCEPTION 'IDEMPOTENCY_PAYLOAD_MISMATCH: Idempotency key % already used for differing handover parameters', v_clean_key;
+    END IF;
+
+    RETURN jsonb_build_object(
+      'ok', true,
+      'handoverId', v_existing_by_key.id,
+      'sessionId', v_existing_by_key.cash_session_id,
+      'outgoingCustodianId', v_existing_by_key.outgoing_custodian_id,
+      'outgoingCustodianName', v_existing_by_key.outgoing_name,
+      'incomingCustodianId', v_existing_by_key.incoming_custodian_id,
+      'incomingCustodianName', v_existing_by_key.incoming_name,
+      'expectedCash', v_existing_by_key.expected_cash,
+      'countedCash', v_existing_by_key.counted_cash,
+      'variance', v_existing_by_key.variance,
+      'recordedAt', v_existing_by_key.created_at,
+      'idempotentReplay', true
+    );
+  END IF;
+
+  IF v_session.status <> 'open' THEN
+    RAISE EXCEPTION 'SESSION_NOT_OPEN: Cannot execute handover on % session', v_session.status;
+  END IF;
+
+  v_outgoing_id := COALESCE(v_session.current_custodian_id, v_session.opened_by);
+
+  -- Fetch outgoing custodian name
+  SELECT s.full_name INTO v_outgoing_name
+  FROM public.staff s WHERE s.id = v_outgoing_id;
+
+  -- Validate incoming custodian
+  SELECT s.id, s.branch_id, s.system_role, s.is_active, s.full_name
+  INTO v_incoming
+  FROM public.staff s
+  WHERE s.id = p_incoming_custodian_id;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'INCOMING_STAFF_NOT_FOUND: Incoming custodian % does not exist', p_incoming_custodian_id;
+  END IF;
+
+  IF NOT v_incoming.is_active THEN
+    RAISE EXCEPTION 'INCOMING_STAFF_INACTIVE: Incoming custodian is inactive';
+  END IF;
+
+  IF v_incoming.system_role NOT IN ('owner', 'manager', 'assistant_manager', 'store_manager', 'crm') THEN
+    RAISE EXCEPTION 'INCOMING_STAFF_ROLE_UNAUTHORIZED: Incoming custodian cannot hold drawer custody';
+  END IF;
+
+  IF v_incoming.id = v_outgoing_id THEN
+    RAISE EXCEPTION 'IDENTICAL_CUSTODIAN: Incoming custodian must be different from current custodian';
+  END IF;
+
+  -- Require current, branch-local, real attendance before changing financial custody.
+  -- Lock the check-in so a concurrent clock-out cannot pass this validation.
+  SELECT c.id INTO v_incoming_checkin
+  FROM public.staff_shift_checkins c
+  WHERE c.staff_id = v_incoming.id
+    AND c.branch_id = v_session.branch_id
+    AND c.status = 'checked_in'
+    AND c.checked_out_at IS NULL
+    AND c.is_test = false
+    AND c.checked_in_at >= v_now - interval '18 hours'
+    AND c.checked_in_at <= v_now
+  ORDER BY c.checked_in_at DESC
+  LIMIT 1
+  FOR SHARE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'INCOMING_STAFF_NOT_CLOCKED_IN: Incoming custodian must be clocked in at the drawer branch';
+  END IF;
+
+  IF NOT public.cash_handover_staff_eligible(v_incoming.id, v_session.branch_id, v_now) THEN
+    RAISE EXCEPTION 'INCOMING_STAFF_NOT_ELIGIBLE: Incoming custodian needs a valid active shift and attendance';
+  END IF;
+
+  -- Calculate expected cash atomically from opening float + posted movements since opened_at
+  SELECT COALESCE(SUM(fam.amount), 0.00)
+  INTO v_movements_total
+  FROM public.financial_account_movements fam
+  JOIN public.financial_transactions ft ON ft.id = fam.transaction_id
+  WHERE fam.financial_account_id = v_session.cash_drawer_account_id
+    AND ft.status = 'posted'
+    AND fam.created_at >= v_session.opened_at;
+
+  v_expected_cash := v_session.opening_float + v_movements_total;
+  v_variance := (p_counted_cash::numeric(12,2)) - v_expected_cash;
+
+  -- Record the handover event
+  INSERT INTO public.cash_session_handovers (
+    cash_session_id,
+    cash_drawer_account_id,
+    branch_id,
+    outgoing_custodian_id,
+    incoming_custodian_id,
+    expected_cash,
+    counted_cash,
+    variance,
+    notes,
+    recorded_by,
+    idempotency_key,
+    created_at
+  ) VALUES (
+    p_session_id,
+    v_session.cash_drawer_account_id,
+    v_session.branch_id,
+    v_outgoing_id,
+    v_incoming.id,
+    v_expected_cash,
+    p_counted_cash::numeric(12,2),
+    v_variance,
+    p_notes,
+    v_staff.id,
+    v_clean_key,
+    v_now
+  )
+  RETURNING id INTO v_handover_id;
+
+  -- Update session current custodian
+  UPDATE public.cash_sessions
+  SET current_custodian_id = v_incoming.id,
+      updated_at = v_now
+  WHERE id = p_session_id;
+
+  RETURN jsonb_build_object(
+    'ok', true,
+    'handoverId', v_handover_id,
+    'sessionId', p_session_id,
+    'outgoingCustodianId', v_outgoing_id,
+    'outgoingCustodianName', v_outgoing_name,
+    'incomingCustodianId', v_incoming.id,
+    'incomingCustodianName', v_incoming.full_name,
+    'expectedCash', v_expected_cash,
+    'countedCash', p_counted_cash::numeric(12,2),
+    'variance', v_variance,
+    'recordedAt', v_now,
+    'idempotentReplay', false
+  );
+END;
+$func$;
+
+REVOKE ALL ON FUNCTION public.handover_cash_session_atomic(UUID, UUID, NUMERIC, TEXT, TEXT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.handover_cash_session_atomic(UUID, UUID, NUMERIC, TEXT, TEXT) TO authenticated, service_role;
+

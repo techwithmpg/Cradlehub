@@ -15,6 +15,7 @@ vi.mock("server-only", () => ({}));
 const routerRefreshMock = vi.fn();
 const routerPushMock = vi.fn();
 vi.mock("next/navigation", () => ({
+  usePathname: () => "/crm/today",
   useRouter: () => ({
     refresh: routerRefreshMock,
     push: routerPushMock,
@@ -161,6 +162,7 @@ function makeOperationalData(bookingCount = 1, collected = 1000): CrmTodayOperat
         total: 1,
         scheduledToday: 1,
         checkedIn: 1,
+        physicallyPresentNow: 1,
         notCheckedIn: 0,
         availableNow: 1,
         busyNow: 0,

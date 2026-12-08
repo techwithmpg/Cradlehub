@@ -27,6 +27,11 @@ vi.mock("@/lib/cash-flow/cash-flow-actions", () => ({
   closeCashSessionAction: mocks.close,
   handoverCashSessionAction: mocks.handover,
 }));
+vi.mock("@supabase/ssr", () => ({
+  createBrowserClient: () => ({
+    rpc: async () => ({ data: [{ id: "staff-2", name: "CSR Two" }], error: null }),
+  }),
+}));
 
 import { OpenCashDrawerModal } from "@/components/features/cash-flow/open-cash-drawer-modal";
 import { CloseDrawerModal } from "@/components/features/cash-flow/close-drawer-modal";
@@ -148,6 +153,8 @@ describe("PERF-8 failed Cash Flow mutations", () => {
       />
     );
 
+    await waitFor(() => expect(screen.getByRole("option", { name: "CSR Two" })).toBeTruthy());
+    fireEvent.change(screen.getByLabelText(/Next CSR \/ Custodian/i), { target: { value: "staff-2" } });
     fireEvent.change(
       screen.getByLabelText(/Physical count/i),
       { target: { value: "150" } }

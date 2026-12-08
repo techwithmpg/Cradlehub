@@ -5,10 +5,17 @@ function minute(value: string): number {
   return match ? Number(match[1]) * 60 + Number(match[2]) : -1;
 }
 
+export function isFreshStationCheckin(checkedInAt: string | null, nowMs: number): boolean {
+  const checkedInMs = Date.parse(checkedInAt ?? "");
+  return Number.isFinite(checkedInMs) && checkedInMs <= nowMs &&
+    checkedInMs >= nowMs - 18 * 60 * 60_000;
+}
+
 export function dutyWindowAt(
   schedule: ResolvedStaffSchedule | undefined,
   nowMinute: number,
-  preWindowMinutes = 15
+  preWindowMinutes = 15,
+  fromPreviousDay = false
 ) {
   if (schedule?.status !== "resolved") return null;
   return (
@@ -18,8 +25,8 @@ export function dutyWindowAt(
       if (start < 0 || end < 0) return false;
       const effectiveStart = Math.max(0, start - preWindowMinutes);
       return end <= start
-        ? nowMinute >= effectiveStart || nowMinute < end
-        : nowMinute >= effectiveStart && nowMinute < end;
+        ? fromPreviousDay ? nowMinute < end : nowMinute >= effectiveStart
+        : !fromPreviousDay && nowMinute >= effectiveStart && nowMinute < end;
     }) ?? null
   );
 }
@@ -48,9 +55,11 @@ export type LiveHandoverOperatorInput = {
   fullName: string;
   systemRole: string;
   schedule?: ResolvedStaffSchedule;
+  previousDaySchedule?: ResolvedStaffSchedule;
   isCheckedIn: boolean;
   checkedInAt?: string | null;
   hasOverride?: boolean;
+  hasPreviousDayOverride?: boolean;
 };
 
 export type LiveHandoverSignal = {
@@ -88,8 +97,16 @@ export type LiveHandoverSignal = {
 
 function hasShiftEndedAt(
   schedule: ResolvedStaffSchedule | undefined,
-  nowMinute: number
+  nowMinute: number,
+  previousDaySchedule?: ResolvedStaffSchedule
 ): boolean {
+  if (dutyWindowAt(previousDaySchedule, nowMinute, 0, true)) return false;
+  if (nowMinute < 12 * 60 && previousDaySchedule?.status === "resolved" &&
+      previousDaySchedule.windows.some((w) => {
+        const start = minute(w.startTime);
+        const end = minute(w.endTime);
+        return start >= 0 && end >= 0 && end <= start && nowMinute >= end;
+      })) return true;
   if (schedule?.status !== "resolved" || schedule.windows.length === 0) {
     return false;
   }
@@ -103,12 +120,8 @@ function hasShiftEndedAt(
     const end = minute(w.endTime);
     if (start < 0 || end < 0) continue;
     if (end <= start) {
-      // Overnight window only counts ended after end <= nowMinute < start - 15
-      if (nowMinute >= end && nowMinute < Math.max(0, start - 15)) {
-        sawClosedSameDay = true;
-      } else {
-        return false;
-      }
+      // Today's overnight duty cannot have ended before tomorrow.
+      return false;
     } else if (nowMinute >= end) {
       sawClosedSameDay = true;
     } else {
@@ -163,14 +176,12 @@ export function evaluateLiveHandoverSignal(input: {
   let scheduledIncomingCandidate: LiveHandoverSignal["scheduledIncomingCandidate"] = null;
   for (const op of otherOperators) {
     if (op.staffId === custodianId) continue;
-    const win = dutyWindowAt(op.schedule, nowMinute, 15);
+    const todayWindow = dutyWindowAt(op.schedule, nowMinute, 15);
+    const win = todayWindow ?? dutyWindowAt(op.previousDaySchedule, nowMinute, 0, true);
     if (!win) continue;
     const startMin = minute(win.startTime);
-    const endMin = minute(win.endTime);
-    const minutesAfterStart =
-      endMin <= startMin && nowMinute < startMin
-        ? nowMinute + 1440 - startMin
-        : nowMinute - startMin;
+    const elapsedMinutes = todayWindow ? nowMinute - startMin : nowMinute + 1440 - startMin;
+    const minutesAfterStart = Math.floor(elapsedMinutes);
     const isLate = !op.isCheckedIn && minutesAfterStart >= 10;
     const isAbsent = !op.isCheckedIn && minutesAfterStart >= 30;
     scheduledIncomingCandidate = {
@@ -181,7 +192,7 @@ export function evaluateLiveHandoverSignal(input: {
       isLate,
       isAbsent,
       minutesLate: isLate ? minutesAfterStart : 0,
-      hasOverride: Boolean(op.hasOverride),
+      hasOverride: Boolean(todayWindow ? op.hasOverride : op.hasPreviousDayOverride),
     };
     break;
   }
@@ -194,7 +205,7 @@ export function evaluateLiveHandoverSignal(input: {
     isSameBranchDrawer &&
       currentStaffId &&
       custodianId === currentStaffId &&
-      hasShiftEndedAt(currentOp?.schedule, nowMinute)
+      hasShiftEndedAt(currentOp?.schedule, nowMinute, currentOp?.previousDaySchedule)
   );
 
   if (incomingClockedInCandidate) {

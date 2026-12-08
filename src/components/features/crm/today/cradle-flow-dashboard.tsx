@@ -294,7 +294,7 @@ export function CradleFlowDashboard(props: CradleFlowDashboardProps) {
           <CradleFlowWorkflow
             bookings={bookings}
             businessDate={props.attendanceScanDate}
-            staffAvailable={props.snapshot.staffReadiness.availableNow}
+            staffAvailable={props.snapshot.staffReadiness.physicallyPresentNow}
             pendingFollowUps={props.actionNotifications.length}
             pendingBooking={pendingBooking}
             onOpen={openBooking}

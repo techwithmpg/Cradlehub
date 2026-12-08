@@ -5,6 +5,7 @@ import { BRANCH_TIMEZONE, getBranchBusinessDate, getBranchTime } from "@/lib/eng
 import { createNotificationOnce } from "@/lib/notifications/create";
 import {
   evaluateLiveHandoverSignal,
+  isFreshStationCheckin,
   type LiveHandoverSignal,
 } from "@/lib/queries/front-desk-duty-contract";
 import { getResolvedStaffSchedulesForDate } from "@/lib/queries/resolved-staff-schedules";
@@ -46,7 +47,8 @@ export async function GET(request: NextRequest) {
 
     const businessDate = getBranchBusinessDate();
     const minOpenShiftDate = previousCalendarDate(businessDate);
-    const nowMinute = getBranchTime(new Date(), BRANCH_TIMEZONE).minutesIntoDay;
+    const now = new Date();
+    const nowMinute = getBranchTime(now, BRANCH_TIMEZONE).minutesIntoDay;
 
     type CashSessionRow = {
       id: string;
@@ -91,8 +93,8 @@ export async function GET(request: NextRequest) {
         .eq("is_test", false),
       supabase
         .from("schedule_overrides")
-        .select("staff_id")
-        .eq("override_date", businessDate),
+        .select("staff_id, override_date")
+        .in("override_date", [minOpenShiftDate, businessDate]),
     ]);
 
     const crmStaff = (staffRes.data ?? []).filter((s) =>
@@ -101,23 +103,25 @@ export async function GET(request: NextRequest) {
       )
     );
 
-    const schedules = await getResolvedStaffSchedulesForDate({
-      supabase,
-      branchId,
-      date: businessDate,
-      staff: crmStaff.map((s) => ({
+    const scheduleStaff = crmStaff.map((s) => ({
         id: s.id,
         staff_type: s.staff_type,
         system_role: s.system_role,
-      })),
-    });
+      }));
+    const [schedules, previousDaySchedules] = await Promise.all([
+      getResolvedStaffSchedulesForDate({ supabase, branchId, date: businessDate, staff: scheduleStaff }),
+      getResolvedStaffSchedulesForDate({ supabase, branchId, date: minOpenShiftDate, staff: scheduleStaff }),
+    ]);
 
     const checkinByStaff = new Map<string, string | null>();
     for (const row of checkinsRes.data ?? []) {
-      checkinByStaff.set(row.staff_id, row.checked_in_at);
+      if (isFreshStationCheckin(row.checked_in_at, now.getTime())) {
+        checkinByStaff.set(row.staff_id, row.checked_in_at);
+      }
     }
 
-    const overrideStaffIds = new Set((overridesRes.data ?? []).map((r) => r.staff_id));
+    const overrideStaffIds = new Set((overridesRes.data ?? []).filter((r) => r.override_date === businessDate).map((r) => r.staff_id));
+    const previousOverrideStaffIds = new Set((overridesRes.data ?? []).filter((r) => r.override_date === minOpenShiftDate).map((r) => r.staff_id));
     const nameByStaffId = new Map(
       (staffRes.data ?? []).map((s) => [s.id, s.nickname || s.full_name])
     );
@@ -144,9 +148,11 @@ export async function GET(request: NextRequest) {
         fullName: s.nickname || s.full_name,
         systemRole: canonicalizeSystemRole(String(s.system_role ?? "")),
         schedule: schedules.get(s.id),
+        previousDaySchedule: previousDaySchedules.get(s.id),
         isCheckedIn: checkinByStaff.has(s.id),
         checkedInAt: checkinByStaff.get(s.id) ?? null,
         hasOverride: overrideStaffIds.has(s.id),
+        hasPreviousDayOverride: previousOverrideStaffIds.has(s.id),
       })),
     });
 

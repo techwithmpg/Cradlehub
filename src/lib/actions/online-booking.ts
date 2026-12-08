@@ -19,6 +19,7 @@ import {
 } from "@/lib/engine/availability";
 import { computeEndTimeForResolvedDuration } from "@/lib/engine/booking-time";
 import { allocateResourcesForAttendees } from "@/lib/engine/resource-availability";
+import { getServiceResourceEligibility } from "@/lib/engine/service-resource-eligibility";
 import { buildBookingSnapshot } from "@/lib/engine/snapshot";
 import {
   validateBookingAgainstBranchRules,
@@ -835,7 +836,18 @@ export async function createOnlineBookingMultiAction(
       });
     }
 
-    if (deliveryType === "in_spa" && attendees.length > 1) {
+    if (deliveryType === "in_spa") {
+      const roomEligibility = await Promise.all(attendees.map((attendee) =>
+        getServiceResourceEligibility(d.branchId, attendee.serviceIds)
+      ));
+      const unconfiguredIndex = roomEligibility.findIndex((entry) => entry.resourceIds.length === 0);
+      if (unconfiguredIndex !== -1) {
+        return {
+          ok: false,
+          code: "RESOURCE_NOT_CONFIGURED",
+          message: `No compatible treatment room is configured for ${attendees[unconfiguredIndex]!.name}. Please contact the branch.`,
+        };
+      }
       const roomWindows = attendees.map((attendee, attendeeIndex) => {
         let endTime = d.startTime;
         attendee.serviceIds.forEach((serviceId, lineIndex) => {
@@ -849,8 +861,8 @@ export async function createOnlineBookingMultiAction(
         });
         return { startTime: d.startTime, endTime };
       });
-      if (!await allocateResourcesForAttendees({ branchId: d.branchId, date: d.date, windows: roomWindows })) {
-        return { ok: false, code: "RESOURCE_UNAVAILABLE", message: "Not enough treatment room capacity is available for every guest at this time. Please choose another time or contact the branch." };
+      if (!await allocateResourcesForAttendees({ branchId: d.branchId, date: d.date, windows: roomWindows, eligibleResourceIdsByWindow: roomEligibility.map((entry) => entry.resourceIds) })) {
+        return { ok: false, code: "RESOURCE_UNAVAILABLE", message: "No compatible treatment room is available at this time. Please choose another time or contact the branch." };
       }
     }
 

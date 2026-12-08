@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { CrmAvailabilitySummary } from "@/lib/queries/crm-today";
+import { MVP_CHECKIN_PAUSED } from "@/lib/config/mvp-flags";
 
 type Props = {
   summary: CrmAvailabilitySummary;
@@ -14,12 +15,12 @@ type Row = {
 export function TodayStaffReadiness({ summary }: Props) {
   const rows: Row[] = [
     {
-      label: "Checked In",
-      value: summary.checkedIn,
+      label: "Clocked In",
+      value: summary.physicallyPresentNow,
       color: "var(--cs-success)",
     },
     {
-      label: "Available Now",
+      label: MVP_CHECKIN_PAUSED ? "Scheduled Free" : "Available Now",
       value: summary.availableNow,
       color: "var(--cs-success)",
     },
@@ -29,7 +30,7 @@ export function TodayStaffReadiness({ summary }: Props) {
       color: "var(--cs-sand)",
     },
     {
-      label: "Not Checked In",
+      label: MVP_CHECKIN_PAUSED ? "Attendance Not Enforced" : "Not Checked In",
       value: summary.notCheckedIn,
       color: summary.notCheckedIn > 0 ? "var(--cs-info)" : "var(--cs-text-muted)",
     },

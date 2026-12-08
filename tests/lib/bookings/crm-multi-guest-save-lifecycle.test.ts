@@ -184,6 +184,36 @@ beforeEach(() => {
 });
 
 describe("CRM Multi-Guest Booking Save Lifecycle", () => {
+  it("requires current check-ins when assigning today's group walk-in", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-11-02T01:00:00Z"));
+    try {
+      const result = await executeInhouseBookingCreation({
+        idempotencyKey: "123e4567-e89b-12d3-a456-426614174099",
+        branchId,
+        customerId,
+        bookingFor: "me_and_others",
+        serviceIds: [serviceA, serviceB],
+        date: "2026-11-02",
+        startTime: "14:00",
+        type: "walkin",
+        fullName: "Organizer Name",
+        phone: "09171234567",
+        attendees: [
+          { id: att1, name: "Organizer Name", isOrganizer: true, serviceIds: [serviceA] },
+          { id: att2, name: "Guest 2", isOrganizer: false, serviceIds: [serviceB] },
+        ],
+      }, operator);
+      expect(result.ok).toBe(true);
+      expect(assignTherapistsForOrder).toHaveBeenCalledWith(
+        expect.objectContaining({ requireCurrentCheckIn: true })
+      );
+    } finally {
+      vi.useRealTimers();
+      vi.clearAllMocks();
+    }
+  });
+
   it("creates a 2-guest booking under one atomic order with distinct staff and rooms", async () => {
     const input = {
       idempotencyKey: "123e4567-e89b-12d3-a456-426614174000",

@@ -114,6 +114,7 @@ export type CrmAvailabilityReasonCode =
   | "no_schedule_for_time"
   | "blocked_by_override"
   | "blocked_by_booking"
+  | "attendance_required_for_walkin"
   | "outside_home_service_hours"
   | "outside_in_spa_hours"
   | "attendance_not_checked_in_preference_only"
@@ -987,7 +988,10 @@ async function getActiveCheckinQueue(params: {
   if (error) throw new Error(`Attendance queue lookup failed: ${error.message}`);
 
   const queue = new Map<string, number>();
+  const nowMs = Date.now();
   for (const row of (data ?? []) as ActiveCheckinQueueRow[]) {
+    const checkedInMs = Date.parse(row.checked_in_at ?? "");
+    if (!Number.isFinite(checkedInMs) || checkedInMs > nowMs || checkedInMs < nowMs - 18 * 60 * 60_000) continue;
     if (!queue.has(row.staff_id)) queue.set(row.staff_id, queue.size + 1);
   }
 
@@ -1345,6 +1349,16 @@ export async function getAvailableSlotsForOrder(params: {
 
 export { GroupTherapistAllocationError };
 
+export function filterGroupBookingCandidatesByAttendance<T extends { staff_id: string }>(
+  candidates: T[],
+  checkinQueue: ReadonlyMap<string, number>,
+  requireCurrentCheckIn: boolean
+): T[] {
+  return requireCurrentCheckIn
+    ? candidates.filter((candidate) => checkinQueue.has(candidate.staff_id))
+    : candidates;
+}
+
 /**
  * Assigns distinct therapists to each attendee concurrently at startTime.
  * Prioritizes seniority and ensures no therapist is double-booked across attendees.
@@ -1357,6 +1371,7 @@ export async function assignTherapistsForOrder(params: {
   deliveryMode?: ServiceDeliveryMode;
   preferredStaffId?: string;
   requireStaffServiceAssignment?: boolean;
+  requireCurrentCheckIn?: boolean;
 }): Promise<Array<{ attendeeId?: string; staffId: string }>> {
   const { branchId, attendees, date, startTime, deliveryMode, preferredStaffId } = params;
 
@@ -1385,9 +1400,14 @@ export async function assignTherapistsForOrder(params: {
         date,
         staffIds: candidates.map((c) => c.staff_id),
       });
-      candidates.sort((a, b) => compareCandidatesByFcfsAndShift(a, b, metrics));
+      const eligibleCandidates = filterGroupBookingCandidatesByAttendance(
+        candidates,
+        metrics.checkinQueue,
+        params.requireCurrentCheckIn === true
+      );
+      eligibleCandidates.sort((a, b) => compareCandidatesByFcfsAndShift(a, b, metrics));
 
-      let staffIds = candidates.map((c) => c.staff_id);
+      let staffIds = eligibleCandidates.map((c) => c.staff_id);
 
       // If preferred staff is specified and capable for attendee 0, prioritize them
       if (idx === 0 && preferredStaffId && staffIds.includes(preferredStaffId)) {

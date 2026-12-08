@@ -1132,9 +1132,11 @@ export function buildLiveMapDriversViewModel(input: {
     });
 
     const routeMetrics = input.routeMetricsByDriver?.get(group.driverId);
-    const etaMinutes = routeMetrics?.etaMinutes ?? activeStop?.etaMinutes ?? null;
+    const etaMinutes = reliability.isStale
+      ? null
+      : routeMetrics?.etaMinutes ?? activeStop?.etaMinutes ?? null;
     const estimatedArrivalIso =
-      routeMetrics?.estimatedArrivalIso ??
+      (reliability.isStale ? null : routeMetrics?.estimatedArrivalIso) ??
       (etaMinutes !== null ? new Date(nowMs + etaMinutes * 60_000).toISOString() : null);
 
     const statusLabel = activeStop?.statusLabel ?? "Awaiting Travel";
@@ -1165,7 +1167,7 @@ export function buildLiveMapDriversViewModel(input: {
       routeKey,
       etaMinutes,
       estimatedArrivalIso,
-      distanceMeters: routeMetrics?.distanceMeters ?? null,
+      distanceMeters: reliability.isStale ? null : routeMetrics?.distanceMeters ?? null,
     });
   }
 

@@ -4,6 +4,7 @@ export type OneOrMany<T> = T | T[] | null;
 
 export type WorkspaceBookingRow = {
   id: string;
+  service_id?: string | null;
   staff_id?: string | null;
   requested_staff_id?: string | null;
   therapist_selection_source?: string | null;

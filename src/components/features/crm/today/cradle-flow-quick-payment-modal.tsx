@@ -285,6 +285,29 @@ export function CradleFlowQuickPaymentModal({
     return printed;
   };
 
+  const scheduleAutomaticReceiptPrint = (receipt: PrintableReceiptData) => {
+    // Let the confirmed ledger state paint before a browser print dialog can
+    // block JavaScript. A print failure must never reclassify a committed
+    // payment as an uncertain submission.
+    setPrintWarning("Payment confirmed. Opening the receipt print dialog…");
+    window.requestAnimationFrame(() => {
+      window.setTimeout(() => {
+        const printed = dispatchAutomaticReceiptPrint(receipt);
+        setPrintWarning(printed
+          ? "Payment confirmed. If printing was canceled, click 'Print Again' to reopen the receipt."
+          : "Payment recorded, but the receipt print dialog could not be opened. Click 'Print Again' to retry printing.");
+      }, 0);
+    });
+  };
+
+  const notifyCommittedPayment = () => {
+    try {
+      onSuccess();
+    } catch (error) {
+      console.error("Committed payment refresh failed", error);
+    }
+  };
+
   const eligible = useMemo(
     () => (data?.payableOrders ?? []).filter(isQuickPaymentEligible),
     [data]
@@ -573,22 +596,8 @@ export function CradleFlowQuickPaymentModal({
         setConfirmedReceipt(receiptData);
         setUnresolvedAttemptKey(null);
 
-        const printed = dispatchAutomaticReceiptPrint(receiptData);
-        if (!printed) {
-          setPrintWarning(
-            "Transaction confirmed on ledger, but browser print dialog could not be opened automatically. Click 'Print Again' to retry."
-          );
-        } else {
-          setPrintWarning(null);
-        }
-        onSuccess();
-
-        if (printed) {
-          if (autoCloseTimerRef.current) clearTimeout(autoCloseTimerRef.current);
-          autoCloseTimerRef.current = setTimeout(() => {
-            handleClose();
-          }, 1200);
-        }
+        notifyCommittedPayment();
+        scheduleAutomaticReceiptPrint(receiptData);
 
         // Keep modal open so CRM staff can continue recording other transactions
       } else {
@@ -653,6 +662,7 @@ export function CradleFlowQuickPaymentModal({
     };
     setUnresolvedAttemptKey(keyToUse);
 
+    let committedTransactionId: string | null = null;
     try {
       const result =
         selected.sourceKind === "legacy_booking"
@@ -856,9 +866,10 @@ export function CradleFlowQuickPaymentModal({
           `Payment was processed by server, but receipt confirmation is unverified (${unverifiedReason ?? "Missing confirmed transaction ID"}). Check the Cash Flow ledger to verify the transaction before printing a receipt.`
         );
         setConfirmedReceipt(null);
-        onSuccess();
+        notifyCommittedPayment();
         return;
       }
+      committedTransactionId = confirmedTxnId;
 
       const receiptData: PrintableReceiptData = {
         companyName: "CRADLE WELLNESS LIVING INC.",
@@ -917,25 +928,17 @@ export function CradleFlowQuickPaymentModal({
       setConfirmedReceipt(receiptData);
       setUnresolvedAttemptKey(null);
 
-      const printed = dispatchAutomaticReceiptPrint(receiptData);
-      if (!printed) {
-        setPrintWarning(
-          "Automatic printing could not be opened. Click 'Print Again' to retry, or check browser print permissions."
-        );
-      } else {
-        setPrintWarning(null);
-      }
-      onSuccess();
-
-      if (printed) {
-        if (autoCloseTimerRef.current) clearTimeout(autoCloseTimerRef.current);
-        autoCloseTimerRef.current = setTimeout(() => {
-          handleClose();
-        }, 1200);
-      }
+      notifyCommittedPayment();
+      scheduleAutomaticReceiptPrint(receiptData);
 
       // Keep modal open so CRM staff can continue recording other transactions
     } catch (err) {
+      if (committedTransactionId) {
+        setUnresolvedAttemptKey(null);
+        setPrintWarning("Payment was recorded, but receipt presentation was interrupted. Review the ledger and print the receipt again.");
+        console.error("Confirmed payment presentation failed", { transactionId: committedTransactionId, error: err });
+        return;
+      }
       setPaymentError(
         err instanceof Error
           ? err.message

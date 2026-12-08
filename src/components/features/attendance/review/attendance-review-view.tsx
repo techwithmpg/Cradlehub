@@ -294,7 +294,7 @@ export function AttendanceReviewView({
       },
     },
     {
-      label: "Unclosed shifts",
+      label: "Checkout reviews",
       count: bucketCounts.unclosed,
       icon: Clock3,
       tone: "border-[#EFE1BE] bg-[#FDF8EC] text-[#94681C]",
@@ -304,7 +304,7 @@ export function AttendanceReviewView({
       },
     },
     {
-      label: "Duplicate / conflict",
+      label: "Schedule / scan conflicts",
       count: bucketCounts.duplicate_conflict,
       icon: CopyCheck,
       tone: "border-[#EFE1BE] bg-[#FDF8EC] text-[#94681C]",
@@ -314,7 +314,7 @@ export function AttendanceReviewView({
       },
     },
     {
-      label: "Missing scan",
+      label: "Scan / schedule reviews",
       count: bucketCounts.missing_scan,
       icon: ScanLine,
       tone: "border-[#E8DEC8] bg-[#FAF6EE] text-[#7D5A20]",
@@ -339,14 +339,14 @@ export function AttendanceReviewView({
     icon?: typeof Clock3;
   }> = [
     { key: "all", label: "All", count: bucketCounts.all },
-    { key: "unclosed", label: "Unclosed Shifts", count: bucketCounts.unclosed, icon: Clock3 },
+    { key: "unclosed", label: "Checkout Reviews", count: bucketCounts.unclosed, icon: Clock3 },
     {
       key: "duplicate_conflict",
-      label: "Duplicate / Conflict",
+      label: "Schedule / Scan Conflict",
       count: bucketCounts.duplicate_conflict,
       icon: CopyCheck,
     },
-    { key: "missing_scan", label: "Missing Scan", count: bucketCounts.missing_scan, icon: ScanLine },
+    { key: "missing_scan", label: "Scan / Schedule Review", count: bucketCounts.missing_scan, icon: ScanLine },
     { key: "other", label: "Other", count: bucketCounts.other, icon: MoreHorizontal },
   ];
 

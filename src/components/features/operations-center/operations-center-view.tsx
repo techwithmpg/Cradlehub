@@ -325,7 +325,7 @@ export function OperationsCenterView({
           variant={criticalCount > 0 ? "critical" : "normal"}
         />
         <Summary
-          label="Attendance Reviews"
+          label="Attendance health issues"
           value={attendanceAvailable ? String(attendanceCount) : "Unavailable"}
           icon={Smartphone}
         />

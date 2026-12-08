@@ -10,6 +10,7 @@ import {
 } from "@/lib/validations/booking";
 import { assertSlotAvailable } from "@/lib/engine/availability";
 import { isResourceAvailable, autoAssignBookingResource } from "@/lib/engine/resource-availability";
+import { getServiceResourceEligibility, isEligibleTreatmentResource } from "@/lib/engine/service-resource-eligibility";
 import { computeEndTime } from "@/lib/engine/booking-time";
 import { buildBookingSnapshot } from "@/lib/engine/snapshot";
 import { revalidateOperationalBookingSurfaces } from "@/lib/bookings/revalidate-booking-surfaces";
@@ -150,17 +151,22 @@ export async function updateBookingStatusAction(rawInput: unknown) {
     // 1. Fetch current booking details
     const { data: booking } = await supabase
       .from("bookings")
-      .select("branch_id, booking_date, start_time, end_time, type, delivery_type, resource_id")
+      .select("branch_id, service_id, booking_date, start_time, end_time, type, delivery_type, resource_id")
       .eq("id", parsed.data.bookingId)
       .eq("branch_id", me.branch_id)
       .single();
 
     if (booking && booking.delivery_type !== "home_service" && !booking.resource_id) {
+      const eligibility = await getServiceResourceEligibility(booking.branch_id, [booking.service_id]);
+      if (eligibility.resourceIds.length === 0) {
+        return { success: false, error: "No compatible treatment room is configured for this service. Ask a manager to configure one." };
+      }
       const assignedResourceId = await autoAssignBookingResource({
         branchId: booking.branch_id,
         date: booking.booking_date,
         startTime: booking.start_time,
         endTime: booking.end_time,
+        eligibleResourceIds: eligibility.resourceIds,
       });
 
       if (!assignedResourceId) {
@@ -414,6 +420,15 @@ export async function editBookingAction(rawInput: unknown) {
       resolvedResourceId &&
       (changes.resourceId !== undefined || changes.date || changes.startTime || changes.serviceId)
     ) {
+      const { data: resource } = await createAdminClient()
+        .from("branch_resources")
+        .select("id, branch_id, type, is_active")
+        .eq("id", resolvedResourceId)
+        .maybeSingle();
+      const eligibility = await getServiceResourceEligibility(current.branch_id, [resolvedServiceId]);
+      if (!resource || resource.branch_id !== current.branch_id || !isEligibleTreatmentResource(resource, eligibility)) {
+        return { success: false, error: "The selected room is not configured for this service at this branch." };
+      }
       const isAvailable = await isResourceAvailable({
         resourceId: resolvedResourceId,
         date: resolvedDate,

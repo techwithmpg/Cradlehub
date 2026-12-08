@@ -11,6 +11,7 @@ import { resolveConfirmedBookingRequestAlerts } from "@/lib/notifications/shared
 import { publishServiceTransition } from "@/lib/bookings/service-transition-notifications";
 import { getNotificationTargetPath } from "@/lib/notifications/notification-targets";
 import { isResourceAvailable } from "@/lib/engine/resource-availability";
+import { getServiceResourceEligibility, isEligibleTreatmentResource } from "@/lib/engine/service-resource-eligibility";
 import { revalidateOperationalBookingSurfaces } from "@/lib/bookings/revalidate-booking-surfaces";
 import { scheduleBranchOptimizationReevaluation } from "@/lib/optimization/auto-reevaluate";
 import { onlineConfirmationErrorMessage } from "@/lib/bookings/online-confirmation-error";
@@ -954,17 +955,19 @@ export async function rescheduleBooking(
   }
 
   if (targetResourceId && !isHomeServiceBooking(booking) && (scheduleChanged || roomChanged)) {
-    if (roomChanged) {
-      const admin = createAdminClient();
-      const { data: resource, error: resourceError } = await admin
-        .from("branch_resources")
-        .select("id, branch_id, is_active")
-        .eq("id", targetResourceId)
-        .maybeSingle();
+    const admin = createAdminClient();
+    const { data: resource, error: resourceError } = await admin
+      .from("branch_resources")
+      .select("id, branch_id, type, is_active")
+      .eq("id", targetResourceId)
+      .maybeSingle();
 
-      if (resourceError || !resource || resource.branch_id !== booking.branch_id || !resource.is_active) {
-        return { success: false, error: "Selected room is not available for this branch." };
-      }
+    if (resourceError || !resource || resource.branch_id !== booking.branch_id || !resource.is_active) {
+      return { success: false, error: "Selected room is not available for this branch." };
+    }
+    const eligibility = await getServiceResourceEligibility(booking.branch_id, [booking.service_id]);
+    if (!isEligibleTreatmentResource(resource, eligibility)) {
+      return { success: false, error: "The assigned room is not configured for this service. Choose an eligible room before saving the schedule change." };
     }
 
     const resourceAvailable = await isResourceAvailable(
@@ -2319,7 +2322,12 @@ export async function startCrmBookingService(
       bookingId: parsed.data.bookingId,
       error,
     });
-    return { success: false, error: error.message };
+    return {
+      success: false,
+      error: error.message.includes("SERVICE_PROVIDER_NOT_CLOCKED_IN")
+        ? "The assigned therapist must clock in at this branch before service can start."
+        : error.message,
+    };
   }
 
   revalidateServiceSurfaces(booking.branch_id);

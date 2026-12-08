@@ -72,6 +72,31 @@ function makeBooking(overrides: Partial<RealDispatchItem> = {}): RealDispatchIte
 }
 
 describe("O2 CRM Live Map — Domain Model, GPS Reliability, Arrivals & Collection Rules", () => {
+  it("hides ETA and remaining distance when the driver's GPS is stale", () => {
+    const staleBooking = makeBooking({
+      currentLocation: {
+        lat: 14.58,
+        lng: 121.0,
+        recorded_at: new Date(NOW - 30 * 60_000).toISOString(),
+        accuracyMeters: 12,
+        staffId: "driver-1",
+      },
+    });
+    const [driver] = buildLiveMapDriversViewModel({
+      items: [staleBooking],
+      nowMs: NOW,
+      routeMetricsByDriver: new Map([["driver-1", {
+        etaMinutes: 50,
+        estimatedArrivalIso: new Date(NOW + 50 * 60_000).toISOString(),
+        distanceMeters: 25_600,
+      }]]),
+    }).drivers;
+    expect(driver?.reliability.isStale).toBe(true);
+    expect(driver?.etaMinutes).toBeNull();
+    expect(driver?.estimatedArrivalIso).toBeNull();
+    expect(driver?.distanceMeters).toBeNull();
+  });
+
   it("Scenario 1 & 2: displays multiple drivers simultaneously and moves markers monotonically", () => {
     const driver1Booking = makeBooking({ id: "b-1", driverId: "driver-1", driverName: "Carlos" });
     const driver2Booking = makeBooking({

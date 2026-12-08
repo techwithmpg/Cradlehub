@@ -82,9 +82,7 @@ export function useGenerationAwareWorkspaceSWR<T>(
   useLayoutEffect(() => {
     if (lastKey.current !== requestKey) {
       lastKey.current = requestKey;
-      if (lastFallbackRef.current === fallbackData) {
-        store?.invalidate(moduleId);
-      }
+      store?.invalidate(moduleId);
     }
     attempt.current = null;
     return () => {

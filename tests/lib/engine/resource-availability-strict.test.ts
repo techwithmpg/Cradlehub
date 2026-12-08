@@ -31,8 +31,8 @@ it("accepts a genuine empty overlap result", async () =>
 
 it("reserves separate capacity-one rooms for concurrent guests", async () => {
   db = fakeDatabase({ branch_resources: [
-    { id: "room-a", branch_id: "branch", is_active: true, capacity: 1 },
-    { id: "room-b", branch_id: "branch", is_active: true, capacity: 1 },
+    { id: "room-a", branch_id: "branch", is_active: true, type: "room", capacity: 1 },
+    { id: "room-b", branch_id: "branch", is_active: true, type: "room", capacity: 1 },
   ], bookings: [] });
   mocks.admin.mockReturnValue(db.client);
   expect(await allocateResourcesForAttendees({ branchId: "branch", date: "2026-10-10", windows: [
@@ -42,10 +42,22 @@ it("reserves separate capacity-one rooms for concurrent guests", async () => {
 
 it("rejects a group when room capacity cannot cover overlap", async () => {
   db = fakeDatabase({ branch_resources: [
-    { id: "room-a", branch_id: "branch", is_active: true, capacity: 1 },
+    { id: "room-a", branch_id: "branch", is_active: true, type: "room", capacity: 1 },
   ], bookings: [] });
   mocks.admin.mockReturnValue(db.client);
   expect(await allocateResourcesForAttendees({ branchId: "branch", date: "2026-10-10", windows: [
     { startTime: "10:00", endTime: "11:00" }, { startTime: "10:30", endTime: "11:30" },
   ] })).toBeNull();
+});
+
+it("rejects an attendee when only inactive mapped rooms remain", async () => {
+  db = fakeDatabase({ branch_resources: [
+    { id: "room-a", branch_id: "branch", is_active: false, type: "room", capacity: 1 },
+  ], bookings: [] });
+  mocks.admin.mockReturnValue(db.client);
+  expect(await allocateResourcesForAttendees({
+    branchId: "branch", date: "2026-10-10",
+    windows: [{ startTime: "10:00", endTime: "11:00" }],
+    eligibleResourceIdsByWindow: [["room-a"]],
+  })).toBeNull();
 });

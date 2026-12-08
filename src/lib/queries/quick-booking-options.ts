@@ -111,7 +111,7 @@ export async function getQuickBookingOptions(branchId: string): Promise<{
 }> {
   const admin = createAdminClient();
   const today = getBranchBusinessDate();
-  const [branchServices, staffResult, borrowedEntries, resourcesResult] = await Promise.all([
+  const [branchServices, staffResult, borrowedEntries, resourcesResult, eligibilityResult] = await Promise.all([
     getBranchServiceCatalog(branchId, { audience: "crm" }),
     admin
       .from("staff")
@@ -136,7 +136,13 @@ export async function getQuickBookingOptions(branchId: string): Promise<{
       .eq("is_active", true)
       .order("sort_order", { ascending: true })
       .order("name", { ascending: true }),
+    admin
+      .from("branch_service_resources")
+      .select("service_id, resource_id")
+      .eq("branch_id", branchId)
+      .eq("is_active", true),
   ]);
+  if (eligibilityResult.error) throw eligibilityResult.error;
 
   const services = (branchServices as BranchServiceRow[])
     .map((row): QuickBookingServiceOption | null => {
@@ -220,6 +226,9 @@ export async function getQuickBookingOptions(branchId: string): Promise<{
     name: resource.name,
     type: resource.type,
     capacity: resource.capacity,
+    eligibleServiceIds: (eligibilityResult.data ?? [])
+      .filter((entry) => entry.resource_id === resource.id)
+      .map((entry) => entry.service_id),
   }));
 
   return { services, staff, resources };

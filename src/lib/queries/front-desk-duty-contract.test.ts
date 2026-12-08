@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   dutyWindowAt,
   evaluateLiveHandoverSignal,
+  isFreshStationCheckin,
   shouldRemindHandover,
 } from "./front-desk-duty-contract";
 import type { ResolvedStaffSchedule } from "@/lib/schedule/resolve-staff-schedule";
@@ -17,6 +18,12 @@ const closing = {
 } as ResolvedStaffSchedule;
 
 describe("Front Desk handover evidence", () => {
+  it("ignores obsolete or future-dated open scans for custody alerts", () => {
+    const now = Date.parse("2026-12-06T01:00:00+08:00");
+    expect(isFreshStationCheckin(new Date(now - 17 * 60 * 60_000).toISOString(), now)).toBe(true);
+    expect(isFreshStationCheckin(new Date(now - 19 * 60 * 60_000).toISOString(), now)).toBe(false);
+    expect(isFreshStationCheckin(new Date(now + 60_000).toISOString(), now)).toBe(false);
+  });
   it("requires a resolved duty window at the branch time", () => {
     expect(dutyWindowAt(closing, 15 * 60)?.shiftType).toBe("closing");
     expect(dutyWindowAt(closing, 9 * 60)).toBeNull();
@@ -74,7 +81,7 @@ describe("Front Desk handover evidence", () => {
 
     // 2. Incoming CRM is late (>10m past scheduled start and not clocked in)
     const lateIncoming = evaluateLiveHandoverSignal({
-      nowMinute: 14 * 60 + 12,
+      nowMinute: 14 * 60 + 12.65,
       currentStaffId: "csr-open",
       viewedBranchId: "branch-1",
       activeCashSession: session,
@@ -85,6 +92,7 @@ describe("Front Desk handover evidence", () => {
     });
     expect(lateIncoming.recommendedAlert?.kind).toBe("incoming_late");
     expect(lateIncoming.scheduledIncomingCandidate?.minutesLate).toBe(12);
+    expect(lateIncoming.recommendedAlert?.message).toContain("12m past shift start");
     expect(lateIncoming.recommendedAlert?.requiresManualHandover).toBe(true);
 
     // 3. Outgoing shift ended while cash drawer custody is still under outgoing CSR
@@ -112,5 +120,53 @@ describe("Front Desk handover evidence", () => {
       ],
     });
     expect(custodyTransferred.recommendedAlert).toBeNull();
+  });
+
+  it("does not mark an overnight operator absent before shift start, then counts elapsed minutes after midnight", () => {
+    const overnight = {
+      status: "resolved",
+      windows: [{ shiftType: "closing", startTime: "22:00", endTime: "06:00" }],
+    } as ResolvedStaffSchedule;
+    const base = {
+      currentStaffId: "outgoing",
+      viewedBranchId: "branch-1",
+      activeCashSession: {
+        id: "sess-1",
+        branchId: "branch-1",
+        custodianId: "outgoing",
+        custodianName: "Outgoing CSR",
+      },
+      crmOperators: [
+        { staffId: "outgoing", fullName: "Outgoing CSR", systemRole: "crm", isCheckedIn: true },
+        { staffId: "incoming", fullName: "Incoming CSR", systemRole: "crm", schedule: overnight, isCheckedIn: false },
+      ],
+    };
+
+    const beforeStart = evaluateLiveHandoverSignal({ ...base, nowMinute: 21 * 60 + 50 });
+    expect(beforeStart.scheduledIncomingCandidate?.minutesLate).toBe(0);
+    expect(beforeStart.recommendedAlert).toBeNull();
+
+    const tonightNotStarted = evaluateLiveHandoverSignal({ ...base, nowMinute: 40.5 });
+    expect(tonightNotStarted.scheduledIncomingCandidate).toBeNull();
+
+    const afterMidnight = evaluateLiveHandoverSignal({
+      ...base,
+      nowMinute: 40.5,
+      crmOperators: [
+        base.crmOperators[0]!,
+        { ...base.crmOperators[1]!, schedule: undefined, previousDaySchedule: overnight },
+      ],
+    });
+    expect(afterMidnight.scheduledIncomingCandidate?.minutesLate).toBe(160);
+    expect(afterMidnight.recommendedAlert?.message).toContain("160m past shift start");
+
+    const afterShiftEnd = evaluateLiveHandoverSignal({
+      ...base,
+      nowMinute: 7 * 60,
+      crmOperators: [
+        { ...base.crmOperators[0]!, previousDaySchedule: overnight },
+      ],
+    });
+    expect(afterShiftEnd.outgoingShiftEndedWithDrawer).toBe(true);
   });
 });

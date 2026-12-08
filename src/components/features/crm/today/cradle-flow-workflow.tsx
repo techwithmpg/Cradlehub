@@ -221,7 +221,7 @@ export function CradleFlowWorkflow({
                   />
                   <EmptyContextCard
                     icon={<UserRoundCheck className="size-4" />}
-                    label="Staff available"
+                    label="Staff clocked in"
                     value={`${staffAvailable} now`}
                     href="/crm/schedule"
                   />

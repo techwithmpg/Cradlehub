@@ -79,6 +79,8 @@ export type CrmAvailabilitySummary = {
   total: number;
   scheduledToday: number;
   checkedIn: number;
+  /** Real open check-ins, independent of the attendance enforcement flag. */
+  physicallyPresentNow: number;
   notCheckedIn: number;
   availableNow: number;
   busyNow: number;
@@ -278,6 +280,7 @@ export async function getCrmAvailabilitySnapshot(params: {
 
   const scheduled = staffRows.filter((s) => s.scheduleStatus === "scheduled");
   const checkedIn = staffRows.filter((s) => s.presenceStatus === "checked_in");
+  const physicallyPresentNow = staffRows.filter((s) => s.checkInId && s.checkedInAt && !s.checkedOutAt);
   const notCheckedIn = staffRows.filter((s) => s.presenceStatus === "not_checked_in");
   const availableNow = staffRows.filter((s) => s.liveStatus === "available_now");
   const busyNow = staffRows.filter((s) => s.liveStatus === "busy_now");
@@ -305,6 +308,7 @@ export async function getCrmAvailabilitySnapshot(params: {
       total: staffRows.length,
       scheduledToday: scheduled.length,
       checkedIn: checkedIn.length,
+      physicallyPresentNow: physicallyPresentNow.length,
       notCheckedIn: notCheckedIn.length,
       availableNow: availableNow.length,
       busyNow: busyNow.length,

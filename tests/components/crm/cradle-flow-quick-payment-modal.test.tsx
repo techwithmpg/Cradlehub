@@ -1203,7 +1203,7 @@ describe("CRM quick payment modal", () => {
     expect(screen.queryByText(/export pdf/i)).toBeNull();
   });
 
-  it("automatically auto-closes the modal after successful payment and print dispatch", async () => {
+  it("keeps confirmed payment visible after print dispatch so the cashier can reprint", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       render(
@@ -1229,7 +1229,9 @@ describe("CRM quick payment modal", () => {
       // Advance timers by 1300ms
       vi.advanceTimersByTime(1300);
 
-      expect(callbacks.onClose).toHaveBeenCalledTimes(1);
+      expect(callbacks.onClose).not.toHaveBeenCalled();
+      expect(screen.getByText(/Payment confirmed\. If printing was canceled/i)).toBeTruthy();
+      expect(screen.getAllByRole("button", { name: /Print Again/i }).length).toBeGreaterThan(0);
     } finally {
       vi.useRealTimers();
     }
@@ -1290,7 +1292,7 @@ describe("CRM quick payment modal", () => {
     await waitFor(() => expect(mocks.printReceipt).toHaveBeenCalledTimes(1));
 
     // Notice text that print was blocked
-    expect(screen.getByText(/Automatic printing could not be opened/i)).toBeTruthy();
+    expect(screen.getByText(/Payment recorded, but the receipt print dialog could not be opened/i)).toBeTruthy();
 
     // Modal is NOT closed
     expect(callbacks.onClose).not.toHaveBeenCalled();
@@ -1328,7 +1330,7 @@ describe("CRM quick payment modal", () => {
       await waitFor(() => expect(mocks.printReceipt).toHaveBeenCalledTimes(1));
 
       // First attempt failed: warning displayed and modal kept open
-      expect(screen.getByText(/Automatic printing could not be opened/i)).toBeTruthy();
+      expect(screen.getByText(/Payment recorded, but the receipt print dialog could not be opened/i)).toBeTruthy();
       expect(callbacks.onClose).not.toHaveBeenCalled();
 
       // Second automatic confirmation attempt / re-render for the same transaction
@@ -1345,7 +1347,7 @@ describe("CRM quick payment modal", () => {
       expect(mocks.printReceipt).toHaveBeenCalledTimes(1);
 
       // Verify failure warning is STILL displayed and NOT cleared
-      expect(screen.getByText(/Automatic printing could not be opened/i)).toBeTruthy();
+      expect(screen.getByText(/Payment recorded, but the receipt print dialog could not be opened/i)).toBeTruthy();
 
       // Advance timers by 2000ms: modal must NOT auto-close
       vi.advanceTimersByTime(2000);
@@ -1356,7 +1358,7 @@ describe("CRM quick payment modal", () => {
       const printAgainButtons = screen.getAllByRole("button", { name: /Print Again/i });
       fireEvent.click(printAgainButtons[0]!);
       expect(mocks.printReceipt).toHaveBeenCalledTimes(2);
-      expect(screen.queryByText(/Automatic printing could not be opened/i)).toBeNull();
+      expect(screen.queryByText(/Payment recorded, but the receipt print dialog could not be opened/i)).toBeNull();
     } finally {
       vi.useRealTimers();
     }

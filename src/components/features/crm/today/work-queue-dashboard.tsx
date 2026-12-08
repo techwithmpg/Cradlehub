@@ -12,6 +12,7 @@ import { AttendanceScanFeedCard } from "@/components/features/attendance/attenda
 import { useAdministrativeBookingModal } from "@/components/features/bookings/administrative-booking-modal-provider";
 import type { AvailableDriver } from "@/components/features/control-console/driver-assign-menu";
 import { getWorkQueueNextAction } from "@/lib/crm/work-queue-next-actions";
+import { MVP_CHECKIN_PAUSED } from "@/lib/config/mvp-flags";
 import type { AttendanceScanFeedData } from "@/lib/attendance/types";
 import type { CrmTodaySnapshot } from "@/lib/queries/crm-today";
 import type { ReadinessIssue, ReadinessStatus } from "@/types/readiness";
@@ -205,12 +206,12 @@ export function WorkQueueDashboard({
           >
             <div style={{ display: "flex", flexDirection: "column", gap: "0.45rem" }}>
               <SideMetric
-                label="Available"
+                label={MVP_CHECKIN_PAUSED ? "Scheduled free" : "Available"}
                 value={`${snapshot.staffReadiness.availableNow}/${snapshot.staffReadiness.scheduledToday}`}
               />
               <SideMetric label="Busy" value={String(snapshot.staffReadiness.busyNow)} />
               <SideMetric
-                label="Not checked in"
+                label={MVP_CHECKIN_PAUSED ? "Attendance not enforced" : "Not checked in"}
                 value={String(snapshot.staffReadiness.notCheckedIn)}
                 highlight={snapshot.staffReadiness.notCheckedIn > 0}
               />

@@ -2,6 +2,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { bookingBlocksAvailability } from "@/lib/bookings/hold-status";
 import { getActiveRoomTurnoversForDate } from "@/lib/optimization/onsite-availability-adapter";
 import { rangesOverlap, timeToMinutes } from "./slot-time";
+import { TREATMENT_RESOURCE_TYPES } from "./service-resource-eligibility";
 
 type BookingResourceRow = {
   id: string;
@@ -117,13 +118,14 @@ export async function autoAssignBookingResource(params: {
   startTime: string;
   endTime: string;
   excludeBookingId?: string;
+  eligibleResourceIds?: readonly string[];
 }): Promise<string | null> {
   const supabase = createAdminClient();
 
   // 1. Fetch all active resources for this branch
   const { data: resources, error: resErr } = await supabase
     .from("branch_resources")
-    .select("id, capacity")
+    .select("id, capacity, type")
     .eq("branch_id", params.branchId)
     .eq("is_active", true)
     .order("sort_order", { ascending: true })
@@ -157,6 +159,8 @@ export async function autoAssignBookingResource(params: {
 
   // 3. Find the first resource where current occupancy < capacity and no active turnover overlaps
   for (const res of resources) {
+    if (!TREATMENT_RESOURCE_TYPES.has(res.type) ||
+        (params.eligibleResourceIds && !params.eligibleResourceIds.includes(res.id))) continue;
     const turnUntil = turnovers.get(res.id);
     if (turnUntil !== undefined && start < turnUntil) {
       continue;
@@ -186,17 +190,18 @@ export async function allocateResourcesForAttendees(params: {
   branchId: string;
   date: string;
   windows: Array<{ startTime: string; endTime: string }>;
+  eligibleResourceIdsByWindow?: Array<readonly string[]>;
 }): Promise<Array<string | null> | null> {
   const supabase = createAdminClient();
   const { data: resources, error: resourceError } = await supabase
     .from("branch_resources")
-    .select("id, capacity")
+    .select("id, capacity, type")
     .eq("branch_id", params.branchId)
     .eq("is_active", true)
     .order("sort_order", { ascending: true })
     .order("name", { ascending: true });
   if (resourceError) throw resourceError;
-  if (!resources?.length) return params.windows.map(() => null);
+  if (!resources?.length) return null;
 
   const { data: bookings, error: bookingError } = await supabase
     .from("bookings")
@@ -218,10 +223,13 @@ export async function allocateResourcesForAttendees(params: {
   ]);
   const reservations: Array<{ resourceId: string; start: number; end: number }> = [];
   const assigned: Array<string | null> = [];
-  for (const window of params.windows) {
+  for (const [index, window] of params.windows.entries()) {
     const start = timeToMinutes(window.startTime);
     const end = timeToMinutes(window.endTime);
     const resource = resources.find((candidate) => {
+      if (!TREATMENT_RESOURCE_TYPES.has(candidate.type) ||
+          (params.eligibleResourceIdsByWindow &&
+            !params.eligibleResourceIdsByWindow[index]?.includes(candidate.id))) return false;
       const turnUntil = turnovers.get(candidate.id);
       if (turnUntil !== undefined && start < turnUntil) return false;
       const existing = ((bookings ?? []) as BookingResourceRow[]).filter((booking) =>

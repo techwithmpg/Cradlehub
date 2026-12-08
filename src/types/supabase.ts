@@ -1694,6 +1694,52 @@ export type Database = {
           },
         ]
       }
+      branch_service_resources: {
+        Row: {
+          branch_id: string
+          service_id: string
+          resource_id: string
+          is_active: boolean
+          created_at: string
+        }
+        Insert: {
+          branch_id: string
+          service_id: string
+          resource_id: string
+          is_active?: boolean
+          created_at?: string
+        }
+        Update: {
+          branch_id?: string
+          service_id?: string
+          resource_id?: string
+          is_active?: boolean
+          created_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "branch_service_resources_branch_id_fkey"
+            columns: ["branch_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "branch_service_resources_service_id_fkey"
+            columns: ["service_id"]
+            isOneToOne: false
+            referencedRelation: "services"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "branch_service_resources_branch_resource_fkey"
+            columns: ["branch_id", "resource_id"]
+            isOneToOne: false
+            referencedRelation: "branch_resources"
+            referencedColumns: ["branch_id", "id"]
+          },
+        ]
+      }
       branch_services: {
         Row: {
           available_home_service: boolean

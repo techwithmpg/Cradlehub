@@ -2,7 +2,18 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-import { resolveExactCrmScheduleMatch } from "./exact-crm-booking-time";
+import { isExactCrmProviderSelectable, resolveExactCrmScheduleMatch } from "./exact-crm-booking-time";
+
+describe("CRM immediate versus future provider eligibility", () => {
+  it("requires check-in for today's walk-in while preserving future and phone appointments", () => {
+    const base = { availableAtTime: true, checkedIn: false };
+    expect(isExactCrmProviderSelectable({ ...base, sameDay: true, bookingMode: "walkin" })).toBe(false);
+    expect(isExactCrmProviderSelectable({ ...base, sameDay: false, bookingMode: "walkin" })).toBe(true);
+    expect(isExactCrmProviderSelectable({ ...base, sameDay: true, bookingMode: "phone" })).toBe(true);
+    expect(isExactCrmProviderSelectable({ ...base, checkedIn: true, sameDay: true, bookingMode: "walkin" })).toBe(true);
+    expect(isExactCrmProviderSelectable({ ...base, checkedIn: true, availableAtTime: false, sameDay: true, bookingMode: "walkin" })).toBe(false);
+  });
+});
 
 const window = (startTime: string, endTime: string) => ({
   shiftType: "single" as const,

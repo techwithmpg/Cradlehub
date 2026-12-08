@@ -10,6 +10,7 @@ import {
   type CreateInhouseBookingMultiInput,
 } from "@/lib/validations/booking";
 import { resolveExactCrmBookingTime } from "@/lib/engine/exact-crm-booking-time";
+import { getBranchBusinessDate } from "@/lib/engine/slot-time";
 import { parseBookingTime } from "@/lib/bookings/booking-clock-time";
 import {
   validateBookingAgainstBranchRules,
@@ -23,6 +24,7 @@ import {
 } from "@/lib/home-service/distance-service";
 import { buildGoogleMapsSearchUrl } from "@/lib/maps/google-maps";
 import { isResourceAvailable, autoAssignBookingResource, allocateResourcesForAttendees } from "@/lib/engine/resource-availability";
+import { getServiceResourceEligibility, isEligibleTreatmentResource } from "@/lib/engine/service-resource-eligibility";
 import {
   assignTherapistsForOrder,
 } from "@/lib/engine/availability";
@@ -475,6 +477,7 @@ export async function executeInhouseBookingCreation(
         deliveryMode: deliveryType,
         preferredStaffId: d.staffId,
         requireStaffServiceAssignment: true,
+        requireCurrentCheckIn: crmBookingMode === "walkin" && d.date === getBranchBusinessDate(),
       });
       attendeeStaffIds = attendees.map((attendee) => {
         const assignment = assignments.find((item) => item.attendeeId === attendee.id);
@@ -527,6 +530,11 @@ export async function executeInhouseBookingCreation(
           title = "Therapist already booked";
           field = "staffId";
           correctiveAction = "Choose another therapist or select a different start time.";
+        } else if (exactAvailability.reasonCode === "attendance_required_for_walkin") {
+          code = "THERAPIST_CLOCK_IN_REQUIRED";
+          title = "Therapist not clocked in";
+          field = "staffId";
+          correctiveAction = "Ask a qualified scheduled therapist to clock in, then retry the immediate walk-in.";
         } else if (exactAvailability.reasonCode === "no_schedule_for_time") {
           code = "NO_SCHEDULE_AT_START";
           title = "Therapist not scheduled";
@@ -608,6 +616,37 @@ export async function executeInhouseBookingCreation(
       };
     }
 
+    const attendeeResourceEligibility = deliveryType === "home_service"
+      ? []
+      : await Promise.all(attendees.map((attendee) =>
+          getServiceResourceEligibility(resolvedBranchId, attendee.serviceIds)
+        ));
+    const unconfiguredGuestIndex = attendeeResourceEligibility.findIndex(
+      (eligibility) => eligibility.unconfiguredServiceIds.length > 0 || eligibility.resourceIds.length === 0
+    );
+    if (unconfiguredGuestIndex !== -1) {
+      const attendee = attendees[unconfiguredGuestIndex]!;
+      const eligibility = attendeeResourceEligibility[unconfiguredGuestIndex]!;
+      const unconfiguredServiceId = eligibility.unconfiguredServiceIds[0];
+      const serviceName = unconfiguredServiceId
+        ? durationServiceById.get(unconfiguredServiceId)?.name ?? "Selected service"
+        : attendee.serviceIds.map((id) => durationServiceById.get(id)?.name ?? "service").join(" and ");
+      return {
+        ok: false,
+        code: unconfiguredServiceId ? "RESOURCE_NOT_CONFIGURED" : "RESOURCE_INCOMPATIBLE",
+        title: "No compatible treatment room",
+        message: unconfiguredServiceId
+          ? `No compatible treatment room is configured for ${serviceName} (${attendee.name}).`
+          : `No single treatment room supports every selected service for ${attendee.name}.`,
+        guestIndex: unconfiguredGuestIndex,
+        guestName: attendee.name,
+        serviceName,
+        field: "resourceId",
+        correctiveAction: "Ask a manager to configure an eligible treatment room or change the service selection.",
+        retrySafety: "do_not_retry",
+      };
+    }
+
     // The single-person room path remains unchanged; groups reserve capacity per attendee.
     let attendeeResourceIds: Array<string | null> = attendees.map(() => null);
     if (groupBooking && deliveryType !== "home_service") {
@@ -626,6 +665,7 @@ export async function executeInhouseBookingCreation(
         branchId: resolvedBranchId,
         date: d.date,
         windows: attendeeEndTimes.map((endTime) => ({ startTime, endTime: endTime ?? startTime })),
+        eligibleResourceIdsByWindow: attendeeResourceEligibility.map((entry) => entry.resourceIds),
       });
       if (!allocated) {
         return {
@@ -646,6 +686,7 @@ export async function executeInhouseBookingCreation(
         date: d.date,
         startTime,
         endTime: combinedEndTime,
+        eligibleResourceIds: attendeeResourceEligibility[0]?.resourceIds,
       });
 
       if (!resolvedResourceId) {
@@ -679,7 +720,7 @@ export async function executeInhouseBookingCreation(
     if (!groupBooking && d.resourceId) {
       const { data: selectedResource, error: selectedResourceError } = await admin
         .from("branch_resources")
-        .select("id")
+        .select("id, type, is_active")
         .eq("id", d.resourceId)
         .eq("branch_id", resolvedBranchId)
         .eq("is_active", true)
@@ -693,6 +734,17 @@ export async function executeInhouseBookingCreation(
           message: "The selected room does not belong to this branch or is inactive.",
           field: "resourceId",
           correctiveAction: "Select Automatic room assignment or choose an active room.",
+          retrySafety: "safe",
+        };
+      }
+      if (!isEligibleTreatmentResource(selectedResource, attendeeResourceEligibility[0]!)) {
+        return {
+          ok: false,
+          code: "RESOURCE_INCOMPATIBLE",
+          title: "Room does not support this service",
+          message: "The selected treatment room is not configured for this service.",
+          field: "resourceId",
+          correctiveAction: "Choose an eligible room or ask a manager to update room configuration.",
           retrySafety: "safe",
         };
       }

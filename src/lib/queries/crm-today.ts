@@ -39,6 +39,7 @@ const DEFAULT_STAFF_READINESS: CrmAvailabilitySummary = {
   total: 0,
   scheduledToday: 0,
   checkedIn: 0,
+  physicallyPresentNow: 0,
   notCheckedIn: 0,
   availableNow: 0,
   busyNow: 0,

@@ -6,6 +6,7 @@ import { isDevAuthBypassEnabled } from "@/lib/dev-bypass";
 import { createWalkinBookingSchema } from "@/lib/validations/booking";
 import { assertSlotAvailable } from "@/lib/engine/availability";
 import { isResourceAvailable, autoAssignBookingResource } from "@/lib/engine/resource-availability";
+import { getServiceResourceEligibility, isEligibleTreatmentResource } from "@/lib/engine/service-resource-eligibility";
 import { computeEndTime } from "@/lib/engine/booking-time";
 import { buildBookingSnapshot } from "@/lib/engine/snapshot";
 import { SlotUnavailableError } from "@/types/errors";
@@ -69,6 +70,10 @@ export async function createWalkinBookingAction(rawInput: unknown) {
     const endTime = await computeEndTime(d.startTime, d.serviceId);
 
     let resolvedResourceId = d.resourceId ?? null;
+    const eligibility = await getServiceResourceEligibility(branchId, [d.serviceId]);
+    if (eligibility.resourceIds.length === 0) {
+      return { success: false, error: "No compatible treatment room is configured for this service. Ask a manager to configure one." };
+    }
 
     // ── Auto-assign room if not provided ──────────────────────────────────
     if (!resolvedResourceId) {
@@ -77,6 +82,7 @@ export async function createWalkinBookingAction(rawInput: unknown) {
         date: d.date,
         startTime: d.startTime,
         endTime,
+        eligibleResourceIds: eligibility.resourceIds,
       });
 
       if (!resolvedResourceId) {
@@ -90,6 +96,14 @@ export async function createWalkinBookingAction(rawInput: unknown) {
 
     // Verify resource availability if provided manually
     if (d.resourceId) {
+      const { data: resource } = await createAdminClient()
+        .from("branch_resources")
+        .select("id, branch_id, type, is_active")
+        .eq("id", d.resourceId)
+        .maybeSingle();
+      if (!resource || resource.branch_id !== branchId || !isEligibleTreatmentResource(resource, eligibility)) {
+        return { success: false, error: "The selected room is not configured for this service at this branch." };
+      }
       const isAvailable = await isResourceAvailable({
         resourceId: d.resourceId,
         date: d.date,

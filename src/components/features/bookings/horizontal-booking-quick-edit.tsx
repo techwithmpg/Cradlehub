@@ -40,6 +40,7 @@ type HorizontalBookingQuickEditProps = {
 
 type SavedLineBaseline = {
   lineId: string;
+  serviceId: string;
   date: string;
   time: string;
   notes: string;
@@ -80,10 +81,12 @@ function readHomeServiceAccessNote(line: WorkspaceBookingRow): string | undefine
 }
 
 function createLineBaseline(line: WorkspaceBookingRow): SavedLineBaseline {
+  const serviceRel = firstBookingRelation(line.services);
   const staffRel = firstBookingRelation(line.staff);
   const resourceRel = firstBookingRelation(line.branch_resources);
   return {
     lineId: line.id,
+    serviceId: line.service_id ?? serviceRel?.id ?? "",
     date: line.booking_date,
     time: line.start_time.slice(0, 5),
     notes: readBookingNote(line).trim(),
@@ -139,6 +142,33 @@ export function HorizontalBookingQuickEdit({
   const [isCancelBookingOpen, setIsCancelBookingOpen] = useState(false);
 
   const savedBaselineRef = useRef<SavedLineBaseline>(createLineBaseline(activeLine));
+  const authoritativeBaselineKey = JSON.stringify(createLineBaseline(activeLine));
+  const lastObservedBaselineKey = useRef(authoritativeBaselineKey);
+
+  // A reschedule can complete in the separate booking wizard while this editor
+  // remains mounted. Reconcile clean fields with the committed booking rather
+  // than leaving the previous room selected beside a new "Current" label.
+  useEffect(() => {
+    if (authoritativeBaselineKey === lastObservedBaselineKey.current) return;
+    lastObservedBaselineKey.current = authoritativeBaselineKey;
+    const previous = savedBaselineRef.current;
+    const isClean = serviceId === previous.serviceId && date === previous.date && time === previous.time &&
+      staffId === previous.staffId && resourceId === previous.resourceId &&
+      notes.trim() === previous.notes;
+    if (!isClean) {
+      setSaveError("This booking changed while you were editing. Close and reopen it to review the latest assignment before saving.");
+      return;
+    }
+    const committed = JSON.parse(authoritativeBaselineKey) as SavedLineBaseline;
+    savedBaselineRef.current = committed;
+    setServiceId(committed.serviceId);
+    setDate(committed.date);
+    setTime(committed.time);
+    setStaffId(committed.staffId);
+    setResourceId(committed.resourceId);
+    setNotes(committed.notes);
+    setSaveError(null);
+  }, [authoritativeBaselineKey, serviceId, date, time, staffId, resourceId, notes]);
 
   // Smart availability states
   const [recommendedStaff, setRecommendedStaff] = useState<ScoredStaff[]>([]);
@@ -253,6 +283,10 @@ export function HorizontalBookingQuickEdit({
 
   // Handle Save Changes: Executes authorized operations with partial-failure protection
   function handleSaveChanges() {
+    if (JSON.stringify(savedBaselineRef.current) !== authoritativeBaselineKey) {
+      setSaveError("This booking changed while you were editing. Close and reopen it to review the latest assignment before saving.");
+      return;
+    }
     if (serviceChanged) {
       toast.error("Service change requires Reschedule", {
         description:
@@ -683,16 +717,22 @@ export function HorizontalBookingQuickEdit({
                         : res.isRecommended
                           ? "(Recommended)"
                           : !res.isAvailable
-                            ? "(Occupied)"
+                            ? `(${res.reason})`
                             : ""}
                     </option>
                   ))
                 ) : (
-                  fallbackResourceOptions.map((res) => (
-                    <option key={res.id} value={res.id}>
-                      {res.name} {res.id === initialResourceId ? "(Current)" : ""}
-                    </option>
-                  ))
+                  fallbackResourceOptions.map((res) => {
+                    const current = res.id === initialResourceId;
+                    const physical = ["room", "bed", "chair"].includes(res.type ?? "");
+                    const compatible = physical && Boolean(initialServiceId) &&
+                      res.eligibleServiceIds?.includes(initialServiceId);
+                    return (
+                      <option key={res.id} value={res.id} disabled={!current && !compatible}>
+                        {res.name} {current ? "(Current)" : !physical ? "(Not a treatment space)" : !compatible ? "(Not configured for this service)" : ""}
+                      </option>
+                    );
+                  })
                 )}
               </select>
               <div className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-400 text-xs">

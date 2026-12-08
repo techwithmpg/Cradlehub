@@ -1,10 +1,10 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
+import { createBrowserClient } from "@supabase/ssr";
 import { ArrowLeftRight, Loader2, X } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { handoverCashSessionAction } from "@/lib/cash-flow/cash-flow-actions";
-import { canonicalizeSystemRole } from "@/constants/staff";
 import type { CashSessionSummary, StaffOption } from "@/lib/cash-flow/cash-flow-types";
 
 interface HandoverDrawerModalProps {
@@ -20,30 +20,45 @@ export function HandoverDrawerModal({
   open,
   onOpenChange,
   session,
-  staffOptions,
   preferredIncomingStaffId,
   onSuccess,
 }: HandoverDrawerModalProps) {
   const currentCustodianId = session?.currentCustodianId || session?.openedBy || "";
   const currentCustodianName = session?.currentCustodianName || session?.openedByName || "Staff";
+  const supabase = useMemo(() => createBrowserClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+  ), []);
+  const [candidates, setCandidates] = useState<{ branchId: string; rows: Array<{ id: string; name: string }> } | null>(null);
 
-  // Eligible next CSRs: active branch staff with cash-handling roles, excluding current custodian
+  useEffect(() => {
+    if (!open || !session?.branchId) return;
+    let cancelled = false;
+    const loadAttendance = async () => {
+      const { data, error } = await supabase.rpc("list_cash_handover_candidates", {
+        p_branch_id: session.branchId,
+      });
+      if (!cancelled) setCandidates({
+        branchId: session.branchId,
+        rows: error ? [] : (data ?? []) as Array<{ id: string; name: string }>,
+      });
+    };
+    void loadAttendance();
+    return () => { cancelled = true; };
+  }, [open, session?.branchId, supabase]);
+
+  // The canonical RPC includes approved receiving-branch custodians who may
+  // not appear in the branch-local staffOptions passed by Cash Flow.
   const eligibleStaff = useMemo(() => {
-    return staffOptions.filter(
-      (s) =>
-        s.id !== currentCustodianId &&
-        ["owner", "manager", "assistant_manager", "store_manager", "crm"].includes(
-          canonicalizeSystemRole(s.role)
-        )
-    );
-  }, [staffOptions, currentCustodianId]);
+    return candidates && candidates.branchId === session?.branchId
+      ? candidates.rows.filter((s) => s.id !== currentCustodianId)
+      : [];
+  }, [candidates, currentCustodianId, session?.branchId]);
 
-  const [nextStaffId, setNextStaffId] = useState(
-    () =>
-      eligibleStaff.find((member) => member.id === preferredIncomingStaffId)?.id ??
-      eligibleStaff[0]?.id ??
-      ""
-  );
+  const [nextStaffId, setNextStaffId] = useState("");
+  const selectedStaffId = eligibleStaff.some((member) => member.id === nextStaffId)
+    ? nextStaffId
+    : eligibleStaff.find((member) => member.id === preferredIncomingStaffId)?.id ?? "";
   const [physicalCount, setPhysicalCount] = useState("");
   const [notes, setNotes] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -62,7 +77,7 @@ export function HandoverDrawerModal({
   const hasCount = physicalCount.trim() !== "" && Number.isFinite(counted) && counted >= 0;
   const variance = hasCount ? counted - session.expectedCash : 0;
 
-  const canSubmit = !!session.id && !!nextStaffId && hasCount && !isSubmitting;
+  const canSubmit = !!session.id && !!selectedStaffId && hasCount && !isSubmitting;
 
   const formatPeso = (val: number) =>
     `₱${val.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -77,7 +92,7 @@ export function HandoverDrawerModal({
     try {
       const result = await handoverCashSessionAction({
         sessionId: session.id,
-        incomingCustodianId: nextStaffId,
+        incomingCustodianId: selectedStaffId,
         countedCash: counted,
         notes: notes.trim() || undefined,
         idempotencyKey,
@@ -212,21 +227,24 @@ export function HandoverDrawerModal({
               Next CSR / Custodian <span className="text-rose-500">*</span>
             </label>
 
-            {eligibleStaff.length === 0 ? (
+            {candidates?.branchId !== session.branchId ? (
+              <p className="text-xs text-[#6B5D52]">Checking current shift and attendance…</p>
+            ) : eligibleStaff.length === 0 ? (
               <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 p-2.5 rounded-lg">
-                No other active cash-handling staff available in this branch.
+                No other eligible cash custodian has an active shift and attendance for this branch.
               </p>
             ) : (
               <select
                 id="handover-next-csr"
-                value={nextStaffId}
+                value={selectedStaffId}
                 onChange={(event) => setNextStaffId(event.target.value)}
                 disabled={isSubmitting}
                 className="h-11 w-full rounded-xl border border-[#DCD4CA] bg-white px-3 text-sm text-[#1E1916] outline-none transition focus:border-[#1B4D3E] focus:ring-2 focus:ring-[#1B4D3E]/10 disabled:bg-[#F7F5F2]"
               >
+                <option value="">Select a clocked-in custodian</option>
                 {eligibleStaff.map((s) => (
                   <option key={s.id} value={s.id}>
-                    {s.name} ({s.role})
+                    {s.name}
                   </option>
                 ))}
               </select>
