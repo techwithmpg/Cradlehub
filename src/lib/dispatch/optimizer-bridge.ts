@@ -965,7 +965,7 @@ export async function buildDispatchOptimizerSnapshot(args: {
     const isDelivLocked =
       Boolean(delivDriverId) &&
       ((stage !== null && delivLockedStages.has(stage)) ||
-        ["in_route", "arrived_at_customer", "service_started", "completed"].includes(
+        ["travel_started", "arrived", "session_started", "in_route", "arrived_at_customer", "service_started", "completed"].includes(
           b.home_service_tracking_status
         ));
 
@@ -1517,7 +1517,7 @@ export async function commitOptimizedDispatchPlan(args: {
       }
 
       const isActiveLifecycle =
-        ["in_route", "arrived_at_customer", "service_started", "completed"].includes(
+        ["travel_started", "arrived", "session_started", "in_route", "arrived_at_customer", "service_started", "completed"].includes(
           current.home_service_tracking_status
         ) || current.booking_progress_status !== "not_started";
       if (isActiveLifecycle && current.driver_id !== targetDriver) {

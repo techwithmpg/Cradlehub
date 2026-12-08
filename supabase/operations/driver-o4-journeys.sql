@@ -132,8 +132,8 @@ begin
           else 'collection_pending'
         end
       when b.booking_progress_status = 'session_started' or b.status = 'in_progress' then 'service_active'
-      when b.home_service_tracking_status = 'arrived_at_customer' then 'customer_arrived'
-      when b.home_service_tracking_status = 'in_route' then 'delivery_enroute'
+      when b.home_service_tracking_status in ('arrived', 'arrived_at_customer') then 'customer_arrived'
+      when b.home_service_tracking_status in ('travel_started', 'in_route') then 'delivery_enroute'
       else 'pickup_pending'
     end
   );
@@ -532,15 +532,15 @@ begin
     v_booking_changed := true;
   end if;
 
-  if v_next = 'delivery_enroute' and b.home_service_tracking_status is distinct from 'in_route' then
+  if v_next = 'delivery_enroute' and b.home_service_tracking_status is distinct from 'travel_started' then
     update public.bookings
-    set home_service_tracking_status = 'in_route',
+    set home_service_tracking_status = 'travel_started',
         travel_started_at = coalesce(travel_started_at, now())
     where id = b.id;
     v_booking_changed := true;
-  elsif v_next = 'customer_arrived' and b.home_service_tracking_status is distinct from 'arrived_at_customer' then
+  elsif v_next = 'customer_arrived' and b.home_service_tracking_status is distinct from 'arrived' then
     update public.bookings
-    set home_service_tracking_status = 'arrived_at_customer',
+    set home_service_tracking_status = 'arrived',
         arrived_at = coalesce(arrived_at, v_obs, now())
     where id = b.id;
     v_booking_changed := true;
@@ -562,8 +562,8 @@ begin
       (v_point->>'lng')::double precision,
       v_acc,
       v_obs,
-      case when v_action = 'gps_arrival' then 'driver_unified_arrival' else 'driver_unified_location' end,
-      jsonb_build_object('stage', v_next, 'leg', v_snapshot->>'leg', 'vehicleJourneyId', j.vehicle_journey_id)
+      'gps',
+      jsonb_build_object('action', v_action, 'stage', v_next, 'leg', v_snapshot->>'leg', 'vehicleJourneyId', j.vehicle_journey_id)
     );
   end if;
 
@@ -778,7 +778,7 @@ begin
   end if;
   if (
     (new.home_service_tracking_status is distinct from old.home_service_tracking_status
-      and new.home_service_tracking_status in ('in_route', 'arrived_at_customer'))
+      and new.home_service_tracking_status in ('travel_started', 'arrived', 'in_route', 'arrived_at_customer'))
     or (new.booking_progress_status is distinct from old.booking_progress_status
       and new.booking_progress_status in ('travel_started', 'arrived'))
   ) then

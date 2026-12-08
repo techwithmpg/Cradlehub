@@ -148,7 +148,7 @@ async function main() {
       await admin.query(`
         alter table public.bookings
           add column if not exists end_time time default '11:30:00',
-          add column if not exists home_service_tracking_status text default 'awaiting_driver',
+          add column if not exists home_service_tracking_status text default 'not_started',
           add column if not exists travel_started_at timestamptz,
           add column if not exists arrived_at timestamptz,
           add column if not exists session_started_at timestamptz,
@@ -157,6 +157,10 @@ async function main() {
           add column if not exists nickname text;
         alter table public.staff_location_snapshots
           add column if not exists metadata jsonb default '{}'::jsonb;
+        alter table public.staff_location_snapshots add constraint sls_source_check
+          check (source in ('gps', 'manual', 'system'));
+        alter table public.bookings add constraint bookings_home_service_tracking_status_check
+          check (home_service_tracking_status in ('not_started', 'travel_started', 'arrived', 'session_started', 'completed'));
         alter table public.bookings alter column session_completion_source type text;
       `);
 
@@ -214,16 +218,16 @@ async function main() {
           status, booking_progress_status, delivery_type, home_service_tracking_status, metadata
         ) values
           ('${B1_ID}', '${BRANCH_ID}', '${TH1_ID}', '${CUST_ID}', null, (now() at time zone 'Asia/Manila')::date, '10:00:00', '11:00:00',
-           'confirmed', 'confirmed', 'home_service', 'awaiting_driver',
+           'confirmed', 'confirmed', 'home_service', 'not_started',
            '{"home_service_address":{"lat":10.6800,"lng":122.9550,"full_address":"Mandalagan, Bacolod","barangay":"Mandalagan"}}'::jsonb),
           ('${B2_ID}', '${BRANCH_ID}', '${TH2_ID}', '${CUST_ID}', null, (now() at time zone 'Asia/Manila')::date, '10:15:00', '11:15:00',
-           'confirmed', 'confirmed', 'home_service', 'awaiting_driver',
+           'confirmed', 'confirmed', 'home_service', 'not_started',
            '{"home_service_address":{"lat":10.6850,"lng":122.9600,"full_address":"Bata, Bacolod","barangay":"Bata"}}'::jsonb),
           ('${B3_ID}', '${BRANCH_ID}', '${TH3_ID}', '${CUST_ID}', null, (now() at time zone 'Asia/Manila')::date, '10:30:00', '11:30:00',
-           'confirmed', 'confirmed', 'home_service', 'awaiting_driver',
+           'confirmed', 'confirmed', 'home_service', 'not_started',
            '{"home_service_address":{"lat":10.6900,"lng":122.9650,"full_address":"Banago, Bacolod","barangay":"Banago"}}'::jsonb),
           ('${B4_ID}', '${BRANCH_ID}', '${TH1_ID}', '${CUST_ID}', '${DRV_A_ID}', (now() at time zone 'Asia/Manila')::date, '14:00:00', '15:00:00',
-           'confirmed', 'confirmed', 'home_service', 'ready',
+           'confirmed', 'confirmed', 'home_service', 'not_started',
            '{"home_service_address":{"lat":10.6800,"lng":122.9550,"full_address":"Manual Single Stop"}}'::jsonb);
 
         update driver_unified_private.control set enabled = true where id;
@@ -421,6 +425,17 @@ async function main() {
         await c.query("select public.driver_unified_event($1)", [{ bookingId: B2_ID, requestId: "82000000-0000-4000-8000-000000000008", expectedRevision: 5, action: "gps_arrival", point: { lat: 10.6850, lng: 122.9600, accuracyMeters: 12, observedAt: nowIso() } }]);
       });
 
+      const delivered = await admin.query(
+        "select home_service_tracking_status from public.bookings where id = $1",
+        [B1_ID]
+      );
+      assert.equal(delivered.rows[0].home_service_tracking_status, "arrived");
+      const arrivalLocation = await admin.query(
+        "select source, metadata->>'action' as action from public.staff_location_snapshots where booking_id = $1 and metadata->>'stage' = 'customer_arrived'",
+        [B1_ID]
+      );
+      assert.deepEqual(arrivalLocation.rows, [{ source: "gps", action: "gps_arrival" }]);
+
       // Mid-leg lock protection: cannot reassign B1 delivery driver away from Driver A
       await expectError(
         withSession(dbConfig, { sub: CRM_AUTH, role: "authenticated" }, (c) =>
@@ -437,7 +452,7 @@ async function main() {
 
       // Guard direct booking travel overwrite
       await expectError(
-        admin.query(`update public.bookings set home_service_tracking_status = 'in_route' where id = '${B3_ID}'`),
+        admin.query(`update public.bookings set home_service_tracking_status = 'travel_started' where id = '${B3_ID}'`),
         "unified_journey_controls_booking_travel"
       );
 
@@ -611,7 +626,7 @@ async function main() {
         ) values (
           '${autoDueId}', '${BRANCH_ID}', '${TH1_ID}', '${CUST_ID}', '${DRV_A_ID}',
           (now() at time zone 'Asia/Manila')::date, '16:00:00', '17:00:00',
-          'completed', 'completed', 'home_service', 'arrived_at_customer',
+          'completed', 'completed', 'home_service', 'arrived',
           now(), 'auto_due', '{"home_service_address":{"lat":10.6800,"lng":122.9550,"full_address":"Test"}}'::jsonb
         );
         insert into driver_unified_private.journeys(booking_id, branch_id, driver_id, delivery_driver_id, collection_driver_id, therapist_id, stage)
@@ -641,11 +656,11 @@ async function main() {
         ) values
           ('${splitDeliveryId}', '${BRANCH_ID}', '${TH1_ID}', '${CUST_ID}', '${DRV_A_ID}',
            (now() at time zone 'Asia/Manila')::date, '17:00:00', '18:00:00',
-           'confirmed', 'confirmed', 'home_service', 'in_route',
+           'confirmed', 'confirmed', 'home_service', 'travel_started',
            '{"home_service_address":{"lat":10.6800,"lng":122.9550,"full_address":"Test"}}'::jsonb),
           ('${drvBOwnId}', '${BRANCH_ID}', '${TH2_ID}', '${CUST_ID}', '${DRV_B_ID}',
            (now() at time zone 'Asia/Manila')::date, '17:30:00', '18:30:00',
-           'confirmed', 'confirmed', 'home_service', 'ready',
+           'confirmed', 'confirmed', 'home_service', 'not_started',
            '{"home_service_address":{"lat":10.6850,"lng":122.9600,"full_address":"Test 2"}}'::jsonb);
         insert into driver_unified_private.journeys(booking_id, branch_id, driver_id, delivery_driver_id, collection_driver_id, therapist_id, stage) values
           ('${splitDeliveryId}', '${BRANCH_ID}', '${DRV_A_ID}', '${DRV_A_ID}', '${DRV_B_ID}', '${TH1_ID}', 'delivery_enroute'),
@@ -659,6 +674,18 @@ async function main() {
         ])
       );
       assert.equal(splitStart.rows[0].j.stage, "pickup_enroute");
+      await withSession(dbConfig, { sub: DRV_B_AUTH, role: "authenticated" }, (c) =>
+        c.query("select public.driver_unified_event($1)", [{
+          bookingId: drvBOwnId, requestId: "84000000-0000-4000-8000-000000000010",
+          expectedRevision: splitStart.rows[0].j.revision, action: "location",
+          point: { lat: 10.6765, lng: 122.9509, accuracyMeters: 8, observedAt: nowIso() },
+        }])
+      );
+      const liveLocation = await admin.query(
+        "select source, metadata->>'action' as action from public.staff_location_snapshots where booking_id = $1",
+        [drvBOwnId]
+      );
+      assert.deepEqual(liveLocation.rows, [{ source: "gps", action: "location" }]);
 
       // Regression guard (P1): Historical and same-day un-enrolled completed bookings must NEVER leak
       // into driver_unified_snapshot(null) or allow driver_unified_event() initialization, and 'review' stage
@@ -673,15 +700,15 @@ async function main() {
         ) values
           ('${histUnenrolledId}', '${BRANCH_ID}', '${TH1_ID}', '${CUST_ID}', '${DRV_B_ID}',
            ((now() at time zone 'Asia/Manila')::date - 2), '10:00:00', '11:00:00',
-           'completed', 'completed', 'home_service', 'arrived_at_customer',
+           'completed', 'completed', 'home_service', 'arrived',
            '{"home_service_address":{"lat":10.6800,"lng":122.9550,"full_address":"Old Done"}}'::jsonb),
           ('${todayUnenrolledDoneId}', '${BRANCH_ID}', '${TH2_ID}', '${CUST_ID}', '${DRV_B_ID}',
            (now() at time zone 'Asia/Manila')::date, '11:00:00', '12:00:00',
-           'completed', 'completed', 'home_service', 'arrived_at_customer',
+           'completed', 'completed', 'home_service', 'arrived',
            '{"home_service_address":{"lat":10.6810,"lng":122.9560,"full_address":"Today Unenrolled"}}'::jsonb),
           ('${reviewProtectedId}', '${BRANCH_ID}', '${TH1_ID}', '${CUST_ID}', '${DRV_A_ID}',
            (now() at time zone 'Asia/Manila')::date, '18:00:00', '19:00:00',
-           'completed', 'completed', 'home_service', 'arrived_at_customer',
+           'completed', 'completed', 'home_service', 'arrived',
            '{"home_service_address":{"lat":10.6820,"lng":122.9570,"full_address":"Needs Review"}}'::jsonb);
         update public.bookings set session_completed_at = now(), session_completion_source = 'staff_pwa' where id = '${reviewProtectedId}';
         insert into driver_unified_private.journeys(booking_id, branch_id, driver_id, delivery_driver_id, collection_driver_id, therapist_id, stage, reason)
