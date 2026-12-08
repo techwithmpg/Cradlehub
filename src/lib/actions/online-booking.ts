@@ -19,7 +19,7 @@ import {
 } from "@/lib/engine/availability";
 import { computeEndTimeForResolvedDuration } from "@/lib/engine/booking-time";
 import { allocateResourcesForAttendees } from "@/lib/engine/resource-availability";
-import { getServiceResourceEligibility } from "@/lib/engine/service-resource-eligibility";
+import { getServiceResourceEligibility, isServiceRoomEligibilityEnabled } from "@/lib/engine/service-resource-eligibility";
 import { buildBookingSnapshot } from "@/lib/engine/snapshot";
 import {
   validateBookingAgainstBranchRules,
@@ -836,11 +836,11 @@ export async function createOnlineBookingMultiAction(
       });
     }
 
-    if (deliveryType === "in_spa") {
+    if (deliveryType === "in_spa" && (attendees.length > 1 || isServiceRoomEligibilityEnabled())) {
       const roomEligibility = await Promise.all(attendees.map((attendee) =>
         getServiceResourceEligibility(d.branchId, attendee.serviceIds)
       ));
-      const unconfiguredIndex = roomEligibility.findIndex((entry) => entry.resourceIds.length === 0);
+      const unconfiguredIndex = roomEligibility.findIndex((entry) => entry?.resourceIds.length === 0);
       if (unconfiguredIndex !== -1) {
         return {
           ok: false,
@@ -861,7 +861,7 @@ export async function createOnlineBookingMultiAction(
         });
         return { startTime: d.startTime, endTime };
       });
-      if (!await allocateResourcesForAttendees({ branchId: d.branchId, date: d.date, windows: roomWindows, eligibleResourceIdsByWindow: roomEligibility.map((entry) => entry.resourceIds) })) {
+      if (!await allocateResourcesForAttendees({ branchId: d.branchId, date: d.date, windows: roomWindows, eligibleResourceIdsByWindow: roomEligibility.map((entry) => entry?.resourceIds) })) {
         return { ok: false, code: "RESOURCE_UNAVAILABLE", message: "No compatible treatment room is available at this time. Please choose another time or contact the branch." };
       }
     }

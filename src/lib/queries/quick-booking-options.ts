@@ -1,3 +1,4 @@
+import { isServiceRoomEligibilityEnabled } from "@/lib/engine/service-resource-eligibility";
 import "server-only";
 
 import { getBranchBookingRulesOrDefault } from "@/lib/queries/branch-booking-rules";
@@ -136,13 +137,11 @@ export async function getQuickBookingOptions(branchId: string): Promise<{
       .eq("is_active", true)
       .order("sort_order", { ascending: true })
       .order("name", { ascending: true }),
-    admin
-      .from("branch_service_resources")
-      .select("service_id, resource_id")
-      .eq("branch_id", branchId)
-      .eq("is_active", true),
+    isServiceRoomEligibilityEnabled()
+      ? admin.from("branch_service_resources").select("service_id, resource_id").eq("branch_id", branchId).eq("is_active", true)
+      : null,
   ]);
-  if (eligibilityResult.error) throw eligibilityResult.error;
+  if (eligibilityResult?.error) throw eligibilityResult.error;
 
   const services = (branchServices as BranchServiceRow[])
     .map((row): QuickBookingServiceOption | null => {
@@ -226,9 +225,9 @@ export async function getQuickBookingOptions(branchId: string): Promise<{
     name: resource.name,
     type: resource.type,
     capacity: resource.capacity,
-    eligibleServiceIds: (eligibilityResult.data ?? [])
-      .filter((entry) => entry.resource_id === resource.id)
-      .map((entry) => entry.service_id),
+    eligibleServiceIds: eligibilityResult
+      ? (eligibilityResult.data ?? []).filter((entry) => entry.resource_id === resource.id).map((entry) => entry.service_id)
+      : undefined,
   }));
 
   return { services, staff, resources };

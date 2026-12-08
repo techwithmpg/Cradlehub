@@ -190,7 +190,7 @@ export async function allocateResourcesForAttendees(params: {
   branchId: string;
   date: string;
   windows: Array<{ startTime: string; endTime: string }>;
-  eligibleResourceIdsByWindow?: Array<readonly string[]>;
+  eligibleResourceIdsByWindow?: Array<readonly string[] | undefined>;
 }): Promise<Array<string | null> | null> {
   const supabase = createAdminClient();
   const { data: resources, error: resourceError } = await supabase
@@ -201,7 +201,9 @@ export async function allocateResourcesForAttendees(params: {
     .order("sort_order", { ascending: true })
     .order("name", { ascending: true });
   if (resourceError) throw resourceError;
-  if (!resources?.length) return null;
+  if (!resources?.length) {
+    return params.eligibleResourceIdsByWindow?.some(Boolean) ? null : params.windows.map(() => null);
+  }
 
   const { data: bookings, error: bookingError } = await supabase
     .from("bookings")
@@ -227,9 +229,9 @@ export async function allocateResourcesForAttendees(params: {
     const start = timeToMinutes(window.startTime);
     const end = timeToMinutes(window.endTime);
     const resource = resources.find((candidate) => {
+      const eligibleIds = params.eligibleResourceIdsByWindow?.[index];
       if (!TREATMENT_RESOURCE_TYPES.has(candidate.type) ||
-          (params.eligibleResourceIdsByWindow &&
-            !params.eligibleResourceIdsByWindow[index]?.includes(candidate.id))) return false;
+          (eligibleIds && !eligibleIds.includes(candidate.id))) return false;
       const turnUntil = turnovers.get(candidate.id);
       if (turnUntil !== undefined && start < turnUntil) return false;
       const existing = ((bookings ?? []) as BookingResourceRow[]).filter((booking) =>

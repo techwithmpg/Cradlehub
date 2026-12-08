@@ -8,11 +8,16 @@ export type ServiceResourceEligibility = {
   unconfiguredServiceIds: string[];
 };
 
+export function isServiceRoomEligibilityEnabled(): boolean {
+  return process.env.CRADLEHUB_SERVICE_ROOM_ELIGIBILITY_ENABLED === "true";
+}
+
 /** A multi-service guest keeps one resource, so it must support every service. */
 export async function getServiceResourceEligibility(
   branchId: string,
   serviceIds: readonly string[]
-): Promise<ServiceResourceEligibility> {
+): Promise<ServiceResourceEligibility | null> {
+  if (!isServiceRoomEligibilityEnabled()) return null;
   const uniqueServiceIds = [...new Set(serviceIds)];
   if (uniqueServiceIds.length === 0) {
     return { resourceIds: [], unconfiguredServiceIds: [] };
@@ -43,9 +48,9 @@ export async function getServiceResourceEligibility(
 
 export function isEligibleTreatmentResource(
   resource: { id: string; type: string | null; is_active?: boolean },
-  eligibility: ServiceResourceEligibility
+  eligibility: ServiceResourceEligibility | null
 ): boolean {
   return resource.is_active !== false &&
     TREATMENT_RESOURCE_TYPES.has(resource.type ?? "") &&
-    eligibility.resourceIds.includes(resource.id);
+    (eligibility === null || eligibility.resourceIds.includes(resource.id));
 }

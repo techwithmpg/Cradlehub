@@ -372,7 +372,7 @@ export async function getRoomAssignmentOptionsAction(
   const activeResources = resources ?? [];
   const eligibility = await getServiceResourceEligibility(booking.branch_id, booking.service_id ? [booking.service_id] : []);
   const recommendedResourceId =
-    eligibility.resourceIds.length === 0
+    eligibility?.resourceIds.length === 0
       ? null
       : await autoAssignBookingResource({
           branchId: booking.branch_id,
@@ -380,7 +380,7 @@ export async function getRoomAssignmentOptionsAction(
           startTime: booking.start_time,
           endTime: booking.end_time ?? booking.start_time,
           excludeBookingId: booking.id,
-          eligibleResourceIds: eligibility.resourceIds,
+          eligibleResourceIds: eligibility?.resourceIds,
         });
 
   const isTodayBooking = booking.booking_date === getBranchBusinessDate();
@@ -454,7 +454,7 @@ export async function getRoomAssignmentOptionsAction(
     setupWarning:
       activeResources.length === 0
         ? "No active rooms are set up for this branch."
-        : eligibility.resourceIds.length === 0
+        : eligibility?.resourceIds.length === 0
           ? "No compatible treatment room is configured for this service. Ask a manager to configure one."
           : null,
   };

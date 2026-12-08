@@ -158,7 +158,7 @@ export async function updateBookingStatusAction(rawInput: unknown) {
 
     if (booking && booking.delivery_type !== "home_service" && !booking.resource_id) {
       const eligibility = await getServiceResourceEligibility(booking.branch_id, [booking.service_id]);
-      if (eligibility.resourceIds.length === 0) {
+      if (eligibility?.resourceIds.length === 0) {
         return { success: false, error: "No compatible treatment room is configured for this service. Ask a manager to configure one." };
       }
       const assignedResourceId = await autoAssignBookingResource({
@@ -166,7 +166,7 @@ export async function updateBookingStatusAction(rawInput: unknown) {
         date: booking.booking_date,
         startTime: booking.start_time,
         endTime: booking.end_time,
-        eligibleResourceIds: eligibility.resourceIds,
+        eligibleResourceIds: eligibility?.resourceIds,
       });
 
       if (!assignedResourceId) {

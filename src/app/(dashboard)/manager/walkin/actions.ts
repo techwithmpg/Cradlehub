@@ -71,7 +71,7 @@ export async function createWalkinBookingAction(rawInput: unknown) {
 
     let resolvedResourceId = d.resourceId ?? null;
     const eligibility = await getServiceResourceEligibility(branchId, [d.serviceId]);
-    if (eligibility.resourceIds.length === 0) {
+    if (eligibility?.resourceIds.length === 0) {
       return { success: false, error: "No compatible treatment room is configured for this service. Ask a manager to configure one." };
     }
 
@@ -82,7 +82,7 @@ export async function createWalkinBookingAction(rawInput: unknown) {
         date: d.date,
         startTime: d.startTime,
         endTime,
-        eligibleResourceIds: eligibility.resourceIds,
+        eligibleResourceIds: eligibility?.resourceIds,
       });
 
       if (!resolvedResourceId) {

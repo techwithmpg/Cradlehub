@@ -622,7 +622,7 @@ export async function executeInhouseBookingCreation(
           getServiceResourceEligibility(resolvedBranchId, attendee.serviceIds)
         ));
     const unconfiguredGuestIndex = attendeeResourceEligibility.findIndex(
-      (eligibility) => eligibility.unconfiguredServiceIds.length > 0 || eligibility.resourceIds.length === 0
+      (eligibility) => eligibility !== null && (eligibility.unconfiguredServiceIds.length > 0 || eligibility.resourceIds.length === 0)
     );
     if (unconfiguredGuestIndex !== -1) {
       const attendee = attendees[unconfiguredGuestIndex]!;
@@ -665,7 +665,7 @@ export async function executeInhouseBookingCreation(
         branchId: resolvedBranchId,
         date: d.date,
         windows: attendeeEndTimes.map((endTime) => ({ startTime, endTime: endTime ?? startTime })),
-        eligibleResourceIdsByWindow: attendeeResourceEligibility.map((entry) => entry.resourceIds),
+        eligibleResourceIdsByWindow: attendeeResourceEligibility.map((entry) => entry?.resourceIds),
       });
       if (!allocated) {
         return {
@@ -737,7 +737,8 @@ export async function executeInhouseBookingCreation(
           retrySafety: "safe",
         };
       }
-      if (!isEligibleTreatmentResource(selectedResource, attendeeResourceEligibility[0]!)) {
+      const eligibility = attendeeResourceEligibility[0];
+      if (eligibility && !isEligibleTreatmentResource(selectedResource, eligibility)) {
         return {
           ok: false,
           code: "RESOURCE_INCOMPATIBLE",
@@ -1456,7 +1457,7 @@ export async function executeInhouseBookingCreation(
         ok: false,
         code: "GROUP_THERAPIST_CAPACITY_EXCEEDED",
         title: "Not enough therapists for this group",
-        message: gError.message,
+        message: "Not enough distinct qualified therapists are available to serve this group at the selected time.",
         field: "staffId",
         correctiveAction: "Choose another start time or adjust the number of concurrent guests.",
         retrySafety: "safe",

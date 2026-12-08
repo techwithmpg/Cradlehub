@@ -1,5 +1,5 @@
 -- Explicit branch-specific service-to-treatment-space eligibility. Configure
--- each branch before enabling this fail-closed booking rule in production.
+-- each branch before setting CRADLEHUB_SERVICE_ROOM_ELIGIBILITY_ENABLED=true.
 CREATE UNIQUE INDEX IF NOT EXISTS branch_resources_branch_id_id_key
   ON public.branch_resources (branch_id, id);
 

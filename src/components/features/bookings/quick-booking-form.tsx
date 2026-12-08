@@ -2323,7 +2323,7 @@ export function QuickBookingForm({
                   {resources.map((resource) => {
                     const physical = ["room", "bed", "chair"].includes(resource.type ?? "");
                     const compatible = physical && selectedServiceIds.length > 0 &&
-                      selectedServiceIds.every((id) => resource.eligibleServiceIds?.includes(id));
+                      selectedServiceIds.every((id) => resource.eligibleServiceIds?.includes(id) ?? true);
                     return (
                       <option key={resource.id} value={resource.id} disabled={!compatible}>
                         {resource.name}{!physical ? " — not a treatment space" : selectedServiceIds.length === 0 ? " — select a service first" : !compatible ? " — incompatible with selected service" : ""}
@@ -2333,7 +2333,7 @@ export function QuickBookingForm({
                 </select>
                 {selectedServiceIds.length > 0 && !resources.some((resource) =>
                   ["room", "bed", "chair"].includes(resource.type ?? "") &&
-                  selectedServiceIds.every((id) => resource.eligibleServiceIds?.includes(id))
+                  selectedServiceIds.every((id) => resource.eligibleServiceIds?.includes(id) ?? true)
                 ) ? (
                   <p role="alert" className="mt-1 text-xs text-amber-800">
                     No compatible treatment room is configured. Ask a manager to configure one before saving.

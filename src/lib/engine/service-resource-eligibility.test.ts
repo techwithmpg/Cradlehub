@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const fixture = vi.hoisted(() => ({
   rows: [] as Array<{ service_id: string; resource_id: string }>,
@@ -15,7 +15,18 @@ vi.mock("@/lib/supabase/admin", () => {
 import { getServiceResourceEligibility, isEligibleTreatmentResource } from "./service-resource-eligibility";
 
 describe("branch service-resource eligibility", () => {
-  beforeEach(() => { fixture.rows = []; });
+  beforeEach(() => {
+    fixture.rows = [];
+    vi.stubEnv("CRADLEHUB_SERVICE_ROOM_ELIGIBILITY_ENABLED", "true");
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("allows existing treatment rooms before eligibility is configured", async () => {
+    vi.stubEnv("CRADLEHUB_SERVICE_ROOM_ELIGIBILITY_ENABLED", "false");
+    const eligibility = await getServiceResourceEligibility("branch", ["massage"]);
+    expect(eligibility).toBeNull();
+    expect(isEligibleTreatmentResource({ id: "room", type: "room" }, eligibility)).toBe(true);
+  });
 
   it("requires a common eligible treatment space for a guest receiving multiple services", async () => {
     fixture.rows = [

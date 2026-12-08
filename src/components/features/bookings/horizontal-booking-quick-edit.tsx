@@ -726,7 +726,7 @@ export function HorizontalBookingQuickEdit({
                     const current = res.id === initialResourceId;
                     const physical = ["room", "bed", "chair"].includes(res.type ?? "");
                     const compatible = physical && Boolean(initialServiceId) &&
-                      res.eligibleServiceIds?.includes(initialServiceId);
+                      (res.eligibleServiceIds?.includes(initialServiceId) ?? true);
                     return (
                       <option key={res.id} value={res.id} disabled={!current && !compatible}>
                         {res.name} {current ? "(Current)" : !physical ? "(Not a treatment space)" : !compatible ? "(Not configured for this service)" : ""}
