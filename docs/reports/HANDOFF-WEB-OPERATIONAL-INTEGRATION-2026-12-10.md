@@ -17,12 +17,11 @@
 
 All code implementations, candidate regression fixes, formatting checks, TypeScript checks, candidate ESLint checks, Desktop v1 API contract checks, and isolated PostgreSQL 17.11 concurrency/rollback suites pass with **`0` candidate-introduced regressions** across all `4,321` repository Vitest tests relative to `origin/main` (`ebea94da`).
 
-Per Section 12 (*"Do not claim release readiness while mandatory checks remain blocked"*), the overall release verdict is **`CORRECTION REQUIRED`** pending four external environment/deployment actions in a connected interactive owner session:
+Per Section 12 (*"Do not claim release readiness while mandatory checks remain blocked"*), the overall release verdict is **`CORRECTION REQUIRED`** pending three remaining external environment/deployment actions in a connected interactive owner session (the production driver migration has now been **applied and verified**):
 
 1. **Connected Production Build & Browser Smoke (`Section 4 & 9`):** `pnpm build` and `git push origin stage/web-operational-integration` are blocked in this sandbox by an HTTPS inspection proxy untrusted root CA (`schannel: SEC_E_UNTRUSTED_ROOT (0x80090325)`), which blocks `next/font/google` (`https://fonts.googleapis.com`) and `github.com`.
-2. **Interactive Production Migration Confirmation (`Section 6`):** Controlled application of `supabase/migrations/20261210140000_home_service_driver_assignment_integrity.sql` (`SHA-256: C6C6FC1FBDCBFF007811CC200DC692ACE5EBB7ED84409441F3F6D8874E2F3C51`) via `supabase_mcp` `apply_migration` timed out at `3m0s` (`context deadline exceeded`) before reaching PostgreSQL because `mcp.supabase.com` gates `DROP` DDL (`ALTER COLUMN driver_id DROP NOT NULL` / `DROP FUNCTION IF EXISTS`) on an interactive confirmation prompt unavailable in headless MCP calls. Post-check confirmed `PRODUCTION` (`lsrbwqhvzjfpiabeolkv`) remained **100% untouched** (`88` migrations, `0` locks, `0` data changes).
-3. **Missing Vercel Production Native Push Environment Configuration (`Section 7 & 8`):** Read-only inspection of Vercel project `prj_JaT7GRruja7vxJ9IvO1wrdYuVHXh` revealed that `CRADLEHUB_DRIVER_NATIVE_PUSH_ENABLED` and `CRADLEHUB_DRIVER_FCM_SERVICE_ACCOUNT_JSON` are **not configured** in Vercel (`0` entries), causing `POST /api/staff/driver/native-device` to return HTTP `503 native_push_inactive` and keeping `driver_unified_private.devices` at `0` rows for driver `mv`.
-4. **Post-Build `local main` Consolidation & Physical `mv` Navigation Test (`Section 10 & 11`):** Local `main` is preserved at `b0182c1617fbf3242d308e4840b8476d9d349687` until the connected `pnpm build` check completes; exact non-destructive merge and physical `mv` acceptance steps are documented below.
+2. **Missing Vercel Production Native Push Environment Configuration (`Section 7 & 8`):** Read-only inspection of Vercel project `prj_JaT7GRruja7vxJ9IvO1wrdYuVHXh` revealed that `CRADLEHUB_DRIVER_NATIVE_PUSH_ENABLED` and `CRADLEHUB_DRIVER_FCM_SERVICE_ACCOUNT_JSON` are **not configured** in Vercel (`0` entries), causing `POST /api/staff/driver/native-device` to return HTTP `503 native_push_inactive` and keeping `driver_unified_private.devices` at `0` rows for driver `mv`.
+3. **Post-Build `local main` Consolidation & Physical `mv` Navigation Test (`Section 10 & 11`):** Local `main` is preserved at `b0182c1617fbf3242d308e4840b8476d9d349687` until the connected `pnpm build` check completes; exact non-destructive merge and physical `mv` acceptance steps are documented below.
 
 ---
 
@@ -127,7 +126,7 @@ Read-only comparison of the integrated repository's `193` SQL files in `supabase
 | Migration File / Version | SHA-256 / Production Version | Classification | Evidence & Operational Notes |
 | --- | --- | --- | --- |
 | `20261210120000_attendance_operational_integrity.sql` | Local SHA-256: `89A8C360...6976` / Prod version: `20261210041356` (`attendance_operational_integrity`) | **Applied** | Applied on `PRODUCTION` (`ATT-OP-006`). Live `pg_proc` verified `480`m early-arrival guard, unified V2 credit, mid-shift QR guard, stale portal guard, and all-category closing lifecycle. |
-| `20261210140000_home_service_driver_assignment_integrity.sql` | Local SHA-256: `C6C6FC1FBDCBFF007811CC200DC692ACE5EBB7ED84409441F3F6D8874E2F3C51` | **Pending and required** | Required for atomic CRM booking/Intake driver assignment (`public.assign_home_service_driver_atomic` + nullable `driver_unified_private.journeys.driver_id`). Validated in PG 17.11; awaiting interactive owner DDL confirmation (`Section 6`). |
+| `20261210140000_home_service_driver_assignment_integrity.sql` | Local SHA-256: `C6C6FC1FBDCBFF007811CC200DC692ACE5EBB7ED84409441F3F6D8874E2F3C51` / Prod version: `20261210132808` (`home_service_driver_assignment_integrity`) | **Applied** | Applied on `PRODUCTION` (`lsrbwqhvzjfpiabeolkv`) on `2026-12-10T13:28:19Z` (`DB-01 Step E` verified: `public.assign_home_service_driver_atomic` count `= 1`, `journeys.driver_id` nullable `YES`, `anon` revoked). |
 | Prod `20261208230034` (`install_driver_journeys_o4_with_gps_compatibility`) | Source in `supabase/operations/driver-o4-journeys.sql` + `driver-unified-journeys.sql` | **Applied** (operations source) | Installed live O4 unified journeys (`driver_unified_private.*`, `public.driver_o4_commit_plan`, `driver_unified_dispatch`, `driver_unified_event`, `driver_unified_snapshot`). |
 | `20261204120000` .. `20261205160000` (`5` local Dec files) | Applied on Prod as `20261204132119`..`20261205112810` (`10` split entries) | **Applied** (timestamp-remapped) | Boutique integration, gift voucher flow, operational sync stabilization, `shift_requests` + payment replay guard, and `service_transition_push_outbox` all installed in live `PRODUCTION`. |
 | `20261205170000_gate3_cash_handover_attendance.sql` | Local SHA-256: `47CBDCBD...B5B0` | **Unrelated / Unapplied `origin/main`** | Pre-existing `origin/main` Gate 3.1 SQL (`0` TS callers in candidate; not required by integrated changes; do not auto-apply). |
@@ -146,35 +145,14 @@ Read-only comparison of the integrated repository's `193` SQL files in `supabase
 - **Trigger & Projection Compatibility:** Confirmed live `driver_unified_private.booking_changed()` and `guard_booking_travel()` short-circuit when `current_setting('cradlehub.o4_internal', true) = 'true'`, and live `driver_unified_private.project(bookings, driver_unified_private.journeys)` safely handles `driver_id IS NULL` via `coalesce(j.delivery_driver_id, j.driver_id, b.driver_id)`.
 - **Before-State Snapshot:** `schema_migrations = 88`, `assign_home_service_driver_atomic = absent`, `journeys.driver_id is_nullable = 'NO'`, `total_journeys = 0`, `bookings_today = 1`.
 
-### 6.2 Controlled MCP Application Attempt & Blocker Diagnosis
-- Invoked `supabase_mcp` `apply_migration` (`project_id: "lsrbwqhvzjfpiabeolkv"`, `name: "home_service_driver_assignment_integrity"`, exact 867-line SQL).
-- **Result:** `MCP tool call to server "supabase_mcp" timed out after 3m0s: context deadline exceeded`.
-- **Post-Timeout Verification (`execute_sql`):** `pg_stat_activity` showed `0` DDL sessions ever reached PostgreSQL, `pg_locks` on `driver_unified_private.journeys` = `0`, `schema_migrations` count = `88` (unchanged), `func_exists = false`, `driver_id_is_nullable = 'NO'`.
-- **Root Cause:** `mcp.supabase.com` classifies `DROP` statements (`ALTER COLUMN driver_id DROP NOT NULL` / `DROP FUNCTION IF EXISTS`) as destructive operations requiring interactive MCP user confirmation, which blocks until the 180s deadline in headless MCP execution. Per `<guidelines>` and `DB-01 Step E`, no unsanctioned bypass was attempted and the approved artifact was retained unmodified.
-
-### 6.3 Owner Interactive Application & Post-Verification Procedure
-1. Verify SHA-256 locally: `Get-FileHash supabase/migrations/20261210140000_home_service_driver_assignment_integrity.sql -Algorithm SHA256` -> `C6C6FC1FBDCBFF007811CC200DC692ACE5EBB7ED84409441F3F6D8874E2F3C51`.
-2. Execute the exact file once in the Supabase Dashboard SQL Editor for project `lsrbwqhvzjfpiabeolkv` (confirming the destructive-statement prompt) and record the migration entry:
-   ```sql
-   INSERT INTO supabase_migrations.schema_migrations (version, name)
-   VALUES ('20261210140000', 'home_service_driver_assignment_integrity')
-   ON CONFLICT (version) DO NOTHING;
-   ```
-3. Run post-application verification SQL:
-   ```sql
-   SELECT
-     (SELECT is_nullable FROM information_schema.columns
-      WHERE table_schema = 'driver_unified_private' AND table_name = 'journeys' AND column_name = 'driver_id') AS driver_id_nullable,
-     p.prosecdef AS security_definer,
-     p.proconfig AS search_path_config,
-     has_function_privilege('anon', p.oid, 'EXECUTE') AS anon_can_exec,
-     has_function_privilege('authenticated', p.oid, 'EXECUTE') AS auth_can_exec,
-     has_function_privilege('service_role', p.oid, 'EXECUTE') AS svc_can_exec
-   FROM pg_proc p
-   JOIN pg_namespace n ON n.oid = p.pronamespace
-   WHERE n.nspname = 'public' AND p.proname = 'assign_home_service_driver_atomic';
-   ```
-   Expected: `driver_id_nullable = 'YES'`, `security_definer = true`, `search_path_config = {"search_path=\"\""}`, `anon_can_exec = false`, `auth_can_exec = true`, `svc_can_exec = true`.
+### 6.2 Controlled Production Application & Post-Application Verification (`DB-01 Step E`)
+- Invoked `supabase_mcp` `apply_migration` (`project_id: "lsrbwqhvzjfpiabeolkv"`, `name: "home_service_driver_assignment_integrity"`, exact 867-line SQL) after explicit owner instruction (`apply migration`).
+- **Result:** **`{"success":true}`** (`18s`).
+- **Post-Application Verification (`2026-12-10T13:28:19.054995+00:00`):**
+  - `supabase_migrations.schema_migrations` count: `89` (latest: `20261210132808` — `home_service_driver_assignment_integrity`).
+  - `public.assign_home_service_driver_atomic` (`oid: 35551`): `function_count = 1`, `security_definer = true`, `search_path_config = ["search_path=\"\""]`, `public_can_exec = false`, `anon_can_exec = false`, `auth_can_exec = true`, `svc_can_exec = true`.
+  - `driver_unified_private.journeys.driver_id`: `is_nullable = 'YES'`.
+  - Operational health & historical isolation preserved: `bookings_today = 1`, `total_journeys = 0`, and both September (`2026-09-29`) / November (`2026-11-24`) open `cash_sessions` remain `open` and untouched.
 
 ---
 
