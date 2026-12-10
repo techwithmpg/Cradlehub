@@ -22,6 +22,7 @@ export type LiveStationDutySignalsResponse = {
     custodianId: string | null;
     custodianName: string | null;
   } | null;
+  historicalOpenSessionsCount: number;
   signal: LiveHandoverSignal;
 };
 
@@ -53,6 +54,7 @@ export async function GET(request: NextRequest) {
     type CashSessionRow = {
       id: string;
       branch_id: string;
+      business_date: string | null;
       opened_by: string | null;
       current_custodian_id: string | null;
       opened_at: string | null;
@@ -78,11 +80,11 @@ export async function GET(request: NextRequest) {
         .eq("branch_id", branchId)
         .eq("is_active", true),
       cashSessionTable
-        .select("id, branch_id, opened_by, current_custodian_id, opened_at")
+        .select("id, branch_id, business_date, opened_by, current_custodian_id, opened_at")
         .eq("branch_id", branchId)
         .eq("status", "open")
         .order("opened_at", { ascending: false })
-        .limit(1),
+        .limit(10),
       supabase
         .from("staff_shift_checkins")
         .select("staff_id, checked_in_at, status, checked_out_at, is_test")
@@ -126,7 +128,14 @@ export async function GET(request: NextRequest) {
       (staffRes.data ?? []).map((s) => [s.id, s.nickname || s.full_name])
     );
 
-    const openSession = sessionsRes.data?.[0] ?? null;
+    const allOpenSessions = sessionsRes.data ?? [];
+    const currentDaySessions = allOpenSessions.filter(
+      (s) => !s.business_date || s.business_date >= businessDate
+    );
+    const historicalOpenSessions = allOpenSessions.filter(
+      (s) => Boolean(s.business_date && s.business_date < businessDate)
+    );
+    const openSession = currentDaySessions[0] ?? null;
     const custodianId = openSession
       ? openSession.current_custodian_id ?? openSession.opened_by ?? null
       : null;
@@ -135,10 +144,13 @@ export async function GET(request: NextRequest) {
       nowMinute,
       currentStaffId: context.staffId ?? null,
       viewedBranchId: branchId,
+      currentBusinessDate: businessDate,
+      historicalOpenSessionsCount: historicalOpenSessions.length,
       activeCashSession: openSession
         ? {
             id: openSession.id,
             branchId: openSession.branch_id,
+            businessDate: openSession.business_date,
             custodianId,
             custodianName: custodianId ? nameByStaffId.get(custodianId) ?? null : null,
           }
@@ -167,6 +179,7 @@ export async function GET(request: NextRequest) {
             custodianName: custodianId ? nameByStaffId.get(custodianId) ?? null : null,
           }
         : null,
+      historicalOpenSessionsCount: historicalOpenSessions.length,
       signal,
     };
 

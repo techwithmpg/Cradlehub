@@ -6,12 +6,17 @@ import { MapPin } from "lucide-react";
 import { getCrmDriverRouteAction } from "@/lib/actions/dispatch-live-map-actions";
 import { classifyDriverLocation } from "@/lib/dispatch/crm-live-map-model";
 import {
+  classifyRouteEtaDelay,
   decodeEncodedPolyline,
   isValidGeoPoint,
   shouldRecomputeDriverRoute,
   ROUTE_CACHE_TTL_MS,
   type RouteCacheEntry,
 } from "@/lib/dispatch/route-eta";
+import {
+  buildRouteDelayEvent,
+  type OperationalEvent,
+} from "@/lib/notifications/operational-event-contract";
 import { loadGoogleMaps } from "@/lib/maps/load-dispatch-map";
 import type { LiveBoardData, LiveTrip } from "@/lib/cradle-live/types";
 import { Panel, Empty, clock } from "./board-panels";
@@ -200,13 +205,23 @@ const RoadMap = memo(function RoadMap({
 });
 
 const noTrips: LiveTrip[] = [];
-export function Dispatch({ data, now }: { data: LiveBoardData; now: number }) {
+export function Dispatch({
+  data,
+  now,
+  onRouteSignal,
+}: {
+  data: LiveBoardData;
+  now: number;
+  onRouteSignal?: (event: OperationalEvent) => void;
+}) {
   const trips = data.trips ?? noTrips;
   const [choice, choose] = useState<string | null>(null);
   const selected = trips.find((t) => t.id === choice) ?? trips[0];
   const [route, setRoute] = useState<RouteCacheEntry | null>(null);
   const cache = useRef(new Map<string, RouteCacheEntry>());
   const driver = selected?.id,
+    driverLabel = selected?.driver ?? null,
+    bookingId = selected?.bookingId ?? null,
     routeKey = selected?.routeKey,
     point = useMemo(() => (selected ? position(selected) : null), [selected]);
   const reliable = selected ? gps(selected, now).isLive : false;
@@ -236,8 +251,28 @@ export function Dispatch({ data, now }: { data: LiveBoardData; now: number }) {
         if (!active || !result.ok || result.routeKey !== routeKey || result.basis !== "routes_api")
           return;
         const entry = { ...result, origin: point, computedAtMs: Date.parse(result.computedAt) };
+        const previousEntry = cache.current.get(driver);
         cache.current.set(driver, entry);
         setRoute(entry);
+        const delay = classifyRouteEtaDelay({
+          durationMinutes: result.durationMinutes,
+          staticDurationMinutes: result.staticDurationMinutes,
+          previousDurationMinutes: previousEntry?.durationMinutes ?? null,
+        });
+        if (delay && data.branchId) {
+          onRouteSignal?.(
+            buildRouteDelayEvent({
+              branchId: data.branchId,
+              driverId: driver,
+              driverLabel: driverLabel ?? driver,
+              bookingId,
+              verifiedTraffic: delay.kind === "verified_traffic_delay",
+              baselineMinutes: delay.baselineMinutes,
+              updatedMinutes: delay.updatedMinutes,
+              occurredAt: result.computedAt,
+            })
+          );
+        }
       })
       .catch(() => {
         if (active) setRoute(null);
@@ -251,9 +286,12 @@ export function Dispatch({ data, now }: { data: LiveBoardData; now: number }) {
     data.scenario,
     data.refreshedAt,
     driver,
+    driverLabel,
+    bookingId,
     routeKey,
     point,
     reliable,
+    onRouteSignal,
   ]);
   const valid =
     route &&

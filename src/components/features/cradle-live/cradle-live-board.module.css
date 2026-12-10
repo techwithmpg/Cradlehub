@@ -1,4 +1,5 @@
 .wallboard {
+  position: relative;
   --forest: #0e4330;
   --forest-mid: #165940;
   --forest-deep: #08291d;
@@ -1183,4 +1184,150 @@
     transition: none !important;
   }
 }
+
+/* Floating operational awareness overlay (upper-right within wallboard & fullscreen container) */
+.toastLayer {
+  position: fixed;
+  top: 72px;
+  right: 20px;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(370px, calc(100vw - 32px));
+  pointer-events: none;
+}
+
+.toastLayer > * {
+  pointer-events: auto;
+}
+
+.toastCard {
+  background: rgba(13, 31, 24, 0.94);
+  color: #f4f7f5;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-left-width: 4px;
+  border-radius: 12px;
+  padding: 11px 13px;
+  box-shadow: 0 14px 30px rgba(4, 16, 11, 0.28);
+  backdrop-filter: blur(8px);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  animation: toastSlideIn 0.24s ease-out;
+}
+
+.toastCard[data-severity="success"] {
+  border-left-color: #34d399;
+}
+
+.toastCard[data-severity="info"] {
+  border-left-color: #60a5fa;
+}
+
+.toastCard[data-severity="warning"] {
+  border-left-color: #fbbf24;
+}
+
+.toastCard[data-severity="critical"] {
+  border-left-color: #f87171;
+  background: rgba(39, 14, 14, 0.96);
+}
+
+.toastHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.toastBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: #d1fae5;
+}
+
+.toastBadge[data-severity="info"] {
+  color: #bfdbfe;
+}
+
+.toastBadge[data-severity="warning"] {
+  color: #fde68a;
+}
+
+.toastBadge[data-severity="critical"] {
+  color: #fecaca;
+}
+
+.toastAck {
+  background: transparent;
+  border: 0;
+  color: rgba(255, 255, 255, 0.72);
+  padding: 2px;
+  border-radius: 6px;
+  line-height: 1;
+}
+
+.toastAck:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+}
+
+.toastTitle {
+  font-size: 13px;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.toastBody {
+  font-size: 12px;
+  line-height: 1.4;
+  color: rgba(244, 247, 245, 0.88);
+}
+
+.toastFoot {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 2px;
+  font-size: 10.5px;
+  color: rgba(244, 247, 245, 0.72);
+}
+
+.toastQueue,
+.toastCriticalPill {
+  align-self: flex-end;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 999px;
+  padding: 5px 11px;
+  font-size: 11px;
+  font-weight: 600;
+  background: rgba(13, 31, 24, 0.9);
+  color: #e2e8f0;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+}
+
+.toastCriticalPill {
+  background: rgba(127, 29, 29, 0.94);
+  color: #fee2e2;
+  border-color: rgba(248, 113, 113, 0.5);
+}
+
+@keyframes toastSlideIn {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 

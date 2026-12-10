@@ -26,6 +26,8 @@ export type CrmDriverRouteResult =
       driverId: string;
       routeKey: string;
       durationMinutes: number | null;
+      staticDurationMinutes: number | null;
+      trafficDelayMinutes: number | null;
       distanceMeters: number | null;
       encodedPolyline: string | null;
       estimatedArrivalIso: string | null;
@@ -123,11 +125,18 @@ export async function getCrmDriverRouteAction(
       intermediates,
     });
     if (computed) {
+      const trafficDelayMinutes =
+        computed.staticDurationMinutes !== null &&
+        computed.durationMinutes > computed.staticDurationMinutes
+          ? computed.durationMinutes - computed.staticDurationMinutes
+          : null;
       return {
         ok: true,
         driverId: parsed.data.driverId,
         routeKey: driver.routeKey,
         durationMinutes: computed.durationMinutes,
+        staticDurationMinutes: computed.staticDurationMinutes,
+        trafficDelayMinutes,
         distanceMeters: computed.distanceMeters,
         encodedPolyline: computed.encodedPolyline,
         estimatedArrivalIso: new Date(nowMs + computed.durationMinutes * 60_000).toISOString(),

@@ -11,11 +11,19 @@ describe("stale Attendance recovery", () => {
     })).toBe("2026-07-19T09:00:00.000Z");
   });
 
-  it("caps an unscheduled stale record instead of creating a multi-day shift", () => {
+  it("returns null for an unscheduled stale record with no bounded evidence instead of inventing 16h hours", () => {
     expect(resolveStaleAttendanceRecoveryClockOutAt({
       checkedInAt: "2026-07-19T01:00:00.000Z",
       nowIso: "2026-07-21T01:00:00.000Z",
-    })).toBe("2026-07-19T17:00:00.000Z");
+    })).toBeNull();
+  });
+
+  it("uses verified operational completion evidence when schedule end is absent", () => {
+    expect(resolveStaleAttendanceRecoveryClockOutAt({
+      checkedInAt: "2026-07-19T01:00:00.000Z",
+      verifiedCompletionAt: "2026-07-19T11:15:00.000Z",
+      nowIso: "2026-07-21T01:00:00.000Z",
+    })).toBe("2026-07-19T11:15:00.000Z");
   });
 
   it("does not recover a future or malformed record", () => {

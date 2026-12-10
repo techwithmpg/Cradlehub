@@ -23,6 +23,8 @@ type PublicScanBody = {
   publicCode?: string | null;
   requestId?: string | null;
   location?: AttendanceLocation | null;
+  intentionalEarlyDeparture?: boolean;
+  earlyDepartureReason?: string | null;
 };
 
 function revalidatePublicScanResult(result: PublicScanResult): void {
@@ -54,6 +56,7 @@ function toPublicResult(result: PublicScanResult): PublicScanResult {
     deviceConnection: result.deviceConnection,
     accountDeviceMismatch: result.accountDeviceMismatch,
     attendance: result.attendance,
+    midShiftCheck: result.midShiftCheck,
     countdown: result.countdown,
     branchCorrection: result.branchCorrection
       ? { ...result.branchCorrection, deviceId: undefined }
@@ -146,6 +149,8 @@ export async function POST(request: NextRequest) {
     const scanResult = await processQrScan(publicCode, {
       ...requestContext,
       rawDeviceCredential: identity.rawDeviceCredential,
+      intentionalEarlyDeparture: input.intentionalEarlyDeparture === true,
+      earlyDepartureReason: input.earlyDepartureReason ?? null,
     });
     const result: PublicScanResult = {
       ...scanResult,

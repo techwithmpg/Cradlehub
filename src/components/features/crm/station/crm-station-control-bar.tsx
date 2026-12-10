@@ -168,11 +168,11 @@ function StationControls({
         .eq("booking_date", today),
       supabase
         .from("cash_sessions")
-        .select("id, opening_float, opened_at, cash_drawer_account_id, current_custodian_id, opened_by")
+        .select("id, business_date, opening_float, opened_at, cash_drawer_account_id, current_custodian_id, opened_by")
         .eq("branch_id", branchId)
         .eq("status", "open")
         .order("opened_at", { ascending: false })
-        .limit(1),
+        .limit(10),
       supabase.rpc("list_cash_handover_candidates", { p_branch_id: branchId }),
     ]);
 
@@ -190,7 +190,17 @@ function StationControls({
       ).length,
     });
 
-    const openDrawer = cashSessionRes.data?.[0];
+    const openDrawers = (cashSessionRes.data ?? []) as Array<{
+      id: string;
+      business_date?: string | null;
+      opening_float: number | null;
+      opened_at: string | null;
+      cash_drawer_account_id: string | null;
+      current_custodian_id: string | null;
+      opened_by: string | null;
+    }>;
+    const openDrawer =
+      openDrawers.find((d) => !d.business_date || d.business_date >= today) ?? null;
     if (openDrawer) {
       setActiveCashSessionId(openDrawer.id);
       setActiveCashCustodianId(openDrawer.current_custodian_id ?? openDrawer.opened_by ?? null);
@@ -220,11 +230,14 @@ function StationControls({
       return;
     }
 
-    const liveCustodianName = res.activeCashSession?.custodianName ?? null;
-    if (liveCustodianName) {
-      setCashierOperator(liveCustodianName);
-      setActiveCashSessionId(res.activeCashSession?.id ?? null);
-      setActiveCashCustodianId(res.activeCashSession?.custodianId ?? null);
+    if (res.activeCashSession) {
+      const liveCustodianName = res.activeCashSession.custodianName ?? null;
+      if (liveCustodianName) setCashierOperator(liveCustodianName);
+      setActiveCashSessionId(res.activeCashSession.id);
+      setActiveCashCustodianId(res.activeCashSession.custodianId);
+    } else {
+      setActiveCashSessionId(null);
+      setActiveCashCustodianId(null);
     }
 
     const alert = res.signal.recommendedAlert;
@@ -314,24 +327,8 @@ function StationControls({
           ? staffRow.id !== currentStaffId
           : incomingName !== currentStaffName;
         if (isDifferentOperator) {
-          setIncomingClockInAlert({
-            staffId: staffRow.id,
-            fullName: incomingName,
-            clockedInAt: new Date(row.checked_in_at ?? Date.now()).toLocaleTimeString("en-PH", {
-              hour: "numeric",
-              minute: "2-digit",
-            }),
-          });
-          setIncomingStaffId(staffRow.id);
           void loadOperationalSnapshot();
           void evaluateLiveDutySignals();
-          const signalKey = `incoming:${staffRow.id}:${row.checked_in_at ?? ""}`;
-          if (lastToastedSignalKeyRef.current !== signalKey) {
-            lastToastedSignalKeyRef.current = signalKey;
-            toast.info(
-              `Shift Change Detected: ${incomingName} just clocked in. Please initiate Station Handover.`
-            );
-          }
         }
       }
     };

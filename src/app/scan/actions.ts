@@ -237,6 +237,7 @@ function toPublicResult(result: PublicScanResult): PublicScanResult {
     deviceConnection: result.deviceConnection,
     accountDeviceMismatch: result.accountDeviceMismatch,
     attendance: result.attendance,
+    midShiftCheck: result.midShiftCheck,
     countdown: result.countdown,
     branchCorrection: result.branchCorrection
       ? { ...result.branchCorrection, deviceId: undefined }

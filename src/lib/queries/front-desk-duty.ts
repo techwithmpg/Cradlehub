@@ -63,6 +63,7 @@ export async function getFrontDeskDutyContext(
     type Session = {
       id: string;
       branch_id: string;
+      business_date?: string | null;
       opened_by: string;
       current_custodian_id: string | null;
     };
@@ -109,7 +110,7 @@ export async function getFrontDeskDutyContext(
       }),
       sessionClient
         .from("cash_sessions")
-        .select("id, branch_id, opened_by, current_custodian_id")
+        .select("id, branch_id, business_date, opened_by, current_custodian_id")
         .eq("branch_id", context.branchId)
         .eq("status", "open")
         .order("opened_at", { ascending: false }),
@@ -125,9 +126,14 @@ export async function getFrontDeskDutyContext(
           : `${window.shiftType === "opening" ? "Opening" : "Closing"} CSR duty`;
     }
 
-    const sessions = sessionsRes.data;
-    if (sessionsRes.error || !sessions?.length) return result;
-    const ownSession = sessions.find(
+    const allSessions = sessionsRes.data ?? [];
+    if (sessionsRes.error || !allSessions.length) return result;
+    // Separate historical unresolved cash sessions (e.g. Sep/Nov) from current-day opening duty.
+    const currentSessions = allSessions.filter(
+      (session) => !session.business_date || session.business_date >= businessDate
+    );
+    if (!currentSessions.length) return result;
+    const ownSession = currentSessions.find(
       (session) => (session.current_custodian_id || session.opened_by) === staff.id
     );
     result.activeOperator = Boolean(ownSession);
@@ -174,7 +180,7 @@ export async function getFrontDeskDutyContext(
     }
 
     if (!window || ownSession) return result;
-    const session = sessions[0];
+    const session = currentSessions[0];
     if (!session) return result;
     const custodianId = session.current_custodian_id || session.opened_by;
     if (

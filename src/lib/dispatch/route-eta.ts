@@ -13,10 +13,77 @@ export interface RouteCacheEntry {
   origin: GeoPoint;
   computedAtMs: number;
   durationMinutes: number | null;
+  staticDurationMinutes?: number | null;
+  trafficDelayMinutes?: number | null;
   distanceMeters: number | null;
   encodedPolyline: string | null;
   estimatedArrivalIso: string | null;
   basis: "routes_api" | "straight_line_estimate";
+}
+
+export type RouteDelayClassification =
+  | {
+      kind: "verified_traffic_delay";
+      baselineMinutes: number;
+      updatedMinutes: number;
+      delayMinutes: number;
+    }
+  | {
+      kind: "route_eta_increased";
+      baselineMinutes: number;
+      updatedMinutes: number;
+      delayMinutes: number;
+    };
+
+/**
+ * Classifies route ETA delays without inferring traffic congestion from
+ * stationary GPS coordinates or missing traffic baseline data.
+ */
+export function classifyRouteEtaDelay(input: {
+  durationMinutes: number | null | undefined;
+  staticDurationMinutes?: number | null | undefined;
+  previousDurationMinutes?: number | null | undefined;
+  thresholdMinutes?: number;
+}): RouteDelayClassification | null {
+  const threshold = input.thresholdMinutes ?? 5;
+  if (
+    typeof input.durationMinutes !== "number" ||
+    !Number.isFinite(input.durationMinutes)
+  ) {
+    return null;
+  }
+
+  if (
+    typeof input.staticDurationMinutes === "number" &&
+    Number.isFinite(input.staticDurationMinutes)
+  ) {
+    const trafficDiff = input.durationMinutes - input.staticDurationMinutes;
+    if (trafficDiff >= threshold) {
+      return {
+        kind: "verified_traffic_delay",
+        baselineMinutes: input.staticDurationMinutes,
+        updatedMinutes: input.durationMinutes,
+        delayMinutes: trafficDiff,
+      };
+    }
+  }
+
+  if (
+    typeof input.previousDurationMinutes === "number" &&
+    Number.isFinite(input.previousDurationMinutes)
+  ) {
+    const etaDelta = input.durationMinutes - input.previousDurationMinutes;
+    if (etaDelta >= threshold) {
+      return {
+        kind: "route_eta_increased",
+        baselineMinutes: input.previousDurationMinutes,
+        updatedMinutes: input.durationMinutes,
+        delayMinutes: etaDelta,
+      };
+    }
+  }
+
+  return null;
 }
 
 export const ROUTE_MIN_RECALC_INTERVAL_MS = 30_000;

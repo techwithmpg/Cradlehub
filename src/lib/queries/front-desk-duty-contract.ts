@@ -79,6 +79,7 @@ export type LiveHandoverSignal = {
     hasOverride: boolean;
   } | null;
   outgoingShiftEndedWithDrawer: boolean;
+  historicalUnresolvedCashSession?: boolean;
   recommendedAlert:
     | {
         kind:
@@ -131,6 +132,23 @@ function hasShiftEndedAt(
   return sawClosedSameDay;
 }
 
+function isOperatorTransitioningOrOffShift(
+  op: LiveHandoverOperatorInput | undefined,
+  nowMinute: number
+): boolean {
+  if (!op) return true;
+  if (hasShiftEndedAt(op.schedule, nowMinute, op.previousDaySchedule)) return true;
+  const activeToday = dutyWindowAt(op.schedule, nowMinute, 15);
+  const activePrev = dutyWindowAt(op.previousDaySchedule, nowMinute, 0, true);
+  const activeWindow = activeToday ?? activePrev;
+  if (!activeWindow) return true;
+  const endMin = minute(activeWindow.endTime);
+  const startMin = minute(activeWindow.startTime);
+  if (endMin < 0 || startMin < 0) return false;
+  const effectiveEnd = endMin <= startMin && activeToday ? endMin + 1440 : endMin;
+  return effectiveEnd - nowMinute <= 30;
+}
+
 /**
  * Pure evaluator for proactive CRM handover detection while CRM stays open without manual refresh.
  * Never transfers cash custody or workstation responsibility automatically.
@@ -139,9 +157,12 @@ export function evaluateLiveHandoverSignal(input: {
   nowMinute: number;
   currentStaffId: string | null;
   viewedBranchId: string;
+  currentBusinessDate?: string | null;
+  historicalOpenSessionsCount?: number;
   activeCashSession: {
     id: string;
     branchId: string;
+    businessDate?: string | null;
     custodianId: string | null;
     custodianName: string | null;
   } | null;
@@ -149,20 +170,47 @@ export function evaluateLiveHandoverSignal(input: {
 }): LiveHandoverSignal {
   const { nowMinute, currentStaffId, viewedBranchId, activeCashSession, crmOperators } = input;
 
+  const isHistoricalSession = Boolean(
+    activeCashSession?.businessDate &&
+      input.currentBusinessDate &&
+      activeCashSession.businessDate < input.currentBusinessDate
+  );
+  const effectiveSession = isHistoricalSession ? null : activeCashSession;
+  const historicalUnresolvedCashSession =
+    isHistoricalSession || (input.historicalOpenSessionsCount ?? 0) > 0;
+
   const isSameBranchDrawer =
-    Boolean(activeCashSession) && activeCashSession?.branchId === viewedBranchId;
-  const custodianId = isSameBranchDrawer ? activeCashSession?.custodianId ?? null : null;
+    Boolean(effectiveSession) && effectiveSession?.branchId === viewedBranchId;
+  const custodianId = isSameBranchDrawer ? effectiveSession?.custodianId ?? null : null;
 
   const otherOperators = crmOperators.filter((op) =>
     currentStaffId ? op.staffId !== currentStaffId : true
   );
+  const currentOp = currentStaffId
+    ? crmOperators.find((op) => op.staffId === currentStaffId)
+    : undefined;
+  const outgoingShiftEndedWithDrawer = Boolean(
+    isSameBranchDrawer &&
+      currentStaffId &&
+      custodianId === currentStaffId &&
+      hasShiftEndedAt(currentOp?.schedule, nowMinute, currentOp?.previousDaySchedule)
+  );
+  const custodianOp = custodianId
+    ? crmOperators.find((op) => op.staffId === custodianId)
+    : undefined;
+  const custodianTransitioning =
+    isSameBranchDrawer &&
+    isOperatorTransitioningOrOffShift(custodianOp, nowMinute);
 
-  // 1. Incoming checked-in CRM operator (not current operator, and not already the drawer custodian)
-  const clockedInIncoming = otherOperators
-    .filter((op) => op.isCheckedIn && op.staffId !== custodianId)
-    .sort((a, b) =>
-      String(b.checkedInAt ?? "").localeCompare(String(a.checkedInAt ?? ""))
-    )[0];
+  // 1. Incoming checked-in CRM operator (only when a current-day drawer exists and custodian is transitioning/off-shift)
+  const clockedInIncoming =
+    isSameBranchDrawer && custodianTransitioning
+      ? otherOperators
+          .filter((op) => op.isCheckedIn && op.staffId !== custodianId)
+          .sort((a, b) =>
+            String(b.checkedInAt ?? "").localeCompare(String(a.checkedInAt ?? ""))
+          )[0]
+      : undefined;
 
   const incomingClockedInCandidate = clockedInIncoming
     ? {
@@ -197,22 +245,12 @@ export function evaluateLiveHandoverSignal(input: {
     break;
   }
 
-  // 3. Outgoing operator shift ended while still holding open cash drawer
-  const currentOp = currentStaffId
-    ? crmOperators.find((op) => op.staffId === currentStaffId)
-    : undefined;
-  const outgoingShiftEndedWithDrawer = Boolean(
-    isSameBranchDrawer &&
-      currentStaffId &&
-      custodianId === currentStaffId &&
-      hasShiftEndedAt(currentOp?.schedule, nowMinute, currentOp?.previousDaySchedule)
-  );
-
   if (incomingClockedInCandidate) {
     return {
       incomingClockedInCandidate,
       scheduledIncomingCandidate,
       outgoingShiftEndedWithDrawer,
+      historicalUnresolvedCashSession,
       recommendedAlert: {
         kind: "incoming_clocked_in",
         staffId: incomingClockedInCandidate.staffId,
@@ -235,6 +273,7 @@ export function evaluateLiveHandoverSignal(input: {
       incomingClockedInCandidate: null,
       scheduledIncomingCandidate,
       outgoingShiftEndedWithDrawer,
+      historicalUnresolvedCashSession,
       recommendedAlert: {
         kind: "incoming_late",
         staffId: scheduledIncomingCandidate.staffId,
@@ -253,6 +292,7 @@ export function evaluateLiveHandoverSignal(input: {
       incomingClockedInCandidate: null,
       scheduledIncomingCandidate,
       outgoingShiftEndedWithDrawer: true,
+      historicalUnresolvedCashSession,
       recommendedAlert: {
         kind: "shift_ended_open_drawer",
         staffId: scheduledIncomingCandidate?.staffId,
@@ -270,6 +310,7 @@ export function evaluateLiveHandoverSignal(input: {
     incomingClockedInCandidate: null,
     scheduledIncomingCandidate,
     outgoingShiftEndedWithDrawer,
+    historicalUnresolvedCashSession,
     recommendedAlert: null,
   };
 }

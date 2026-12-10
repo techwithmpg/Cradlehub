@@ -22,12 +22,14 @@ export default async function CrmBookingsPage({
     search?: string;
     bookingId?: string;
     tab?: string;
+    dateScope?: string;
     openRoomAssignment?: string;
   }>;
 }) {
   const { branchId, branchName, role } = await getFrontDeskContext();
   const params = await searchParams;
   const upcoming = params.tab === "upcoming";
+  const dateScope = params.dateScope === "past" ? "past" : undefined;
   const bookingId = params.bookingId ?? params.highlight;
 
   const [initialData, optResult] = await Promise.all([
@@ -37,6 +39,7 @@ export default async function CrmBookingsPage({
       role,
       date: params.date,
       upcoming,
+      dateScope,
       bookingId,
     }),
     !upcoming

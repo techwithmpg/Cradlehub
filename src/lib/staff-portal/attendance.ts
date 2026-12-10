@@ -204,6 +204,10 @@ export function portalAvailabilityCopy(input: {
       label: "Close cash session first",
       message: "Close or hand over your open cash session before clocking out.",
     },
+    stale_attendance_recovery_required: {
+      label: "Previous shift requires recovery",
+      message: "This open attendance record is from a previous business day. Ask CRM to recover it before clocking out.",
+    },
     unregistered_device: {
       label: "Registered device required",
       message: "Register this device from your profile before using portal clock-out.",

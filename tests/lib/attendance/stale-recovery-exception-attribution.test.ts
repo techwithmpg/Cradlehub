@@ -543,10 +543,26 @@ describe("Stale exception attribution and active-session isolation", () => {
     });
     expect(dayOffRes.reasonCode).toBe("off_day_exception");
 
-    // 125 minutes early (03:55Z vs 06:00Z) triggers outside_schedule_window citing two hours
+    // 485 minutes early (07:55 Manila vs 16:00 Manila shift) triggers outside_schedule_window citing eight hours
+    vi.setSystemTime(new Date("2026-11-17T23:55:00.000Z"));
+    vi.mocked(getResolvedStaffSchedulesForDate).mockResolvedValueOnce(
+      new Map([
+        [
+          staffId,
+          {
+            source: "individual",
+            status: "resolved",
+            state: "VALID_SCHEDULE",
+            isWorking: true,
+            isDayOff: false,
+            windows: [{ shiftType: "closing", startTime: "16:00:00", endTime: "23:00:00" }],
+          },
+        ],
+      ])
+    );
     const earlyRes = await resumeAttendanceScanFromStoredSource({
       sourceScanEventId: "source-scan-event",
-      continuationRequestId: "req-125m-early",
+      continuationRequestId: "req-485m-early",
       expectedStaffId: staffId,
       expectedBranchId: branchId,
       commit: commitStub,
@@ -555,7 +571,7 @@ describe("Stale exception attribution and active-session isolation", () => {
       },
     });
     expect(earlyRes.reasonCode).toBe("outside_schedule_window");
-    expect(earlyRes.message).toContain("two hours before the authorized shift");
+    expect(earlyRes.message).toContain("eight hours before the authorized shift");
   });
 
   it("isolates prior-day stale exceptions from Staff Portal issues, Today row matches, and resolves hydrated exceptionRecords", () => {

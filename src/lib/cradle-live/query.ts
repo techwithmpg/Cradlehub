@@ -17,10 +17,29 @@ import { isActualTreatment, isWithinDatedWindows, resolveLiveStage, resolveRoomS
 import { isTimeWithinScheduleWindows } from '@/lib/schedule/resolve-staff-schedule';
 import { findUnscheduledProviderConflicts, selectScheduledProviders, summarizeScheduledRoster } from './roster';
 import { buildOperationsIssues, type OperationalStaffMember } from '@/lib/operations-center/issue-model';
+import {
+  buildAuthorizedShiftExtensionEvent,
+  buildPastDayBookingsEvent,
+  type OperationalEvent,
+} from '@/lib/notifications/operational-event-contract';
 import type { AttendanceException } from '@/lib/attendance/types';
 
-type LiveAttendanceRow = AttendanceEvidence & { id: string; shift_date: string | null; attendance_business_date: string | null };
-type LiveCashSessionRow = { id: string; opened_at: string; current_custodian_id: string | null; opened_by: string };
+type LiveAttendanceRow = AttendanceEvidence & {
+  id: string;
+  shift_date: string | null;
+  attendance_business_date: string | null;
+  scheduled_start_at: string | null;
+  scheduled_end_at: string | null;
+  provisional_auto_closed_at: string | null;
+  clock_out_method: string | null;
+};
+type LiveCashSessionRow = {
+  id: string;
+  opened_at: string;
+  current_custodian_id: string | null;
+  opened_by: string;
+  business_date?: string | null;
+};
 type LiveExpenseTransaction = { id: string; transaction_type: string; financial_account_movements: Array<{ amount: number | string }> | null };
 type LiveIdentityRow = {
   id: string; full_name: string; nickname: string | null; phone: string | null;
@@ -49,7 +68,7 @@ export async function getCradleLiveData(): Promise<LiveBoardData> {
     (async () => {
       const db = await createClient();
       const result = await db.from('staff_shift_checkins')
-        .select('id,staff_id,status,checked_in_at,checked_out_at,shift_date,attendance_business_date', { count: 'exact' })
+        .select('id,staff_id,status,checked_in_at,checked_out_at,shift_date,attendance_business_date,scheduled_start_at,scheduled_end_at,provisional_auto_closed_at,clock_out_method', { count: 'exact' })
         .eq('branch_id', branchId)
         .eq('is_test', false)
         .or(`attendance_business_date.eq.${date},shift_date.eq.${date},attendance_business_date.eq.${previousDate},shift_date.eq.${previousDate}`);
@@ -90,7 +109,7 @@ export async function getCradleLiveData(): Promise<LiveBoardData> {
         } }
       } };
       const result = await cashDb.from('cash_sessions')
-        .select('id,opened_at,current_custodian_id,opened_by')
+        .select('id,opened_at,current_custodian_id,opened_by,business_date')
         .eq('branch_id', branchId).eq('status', 'open');
       if (result.error) throw result.error;
       return result.data ?? [];
@@ -302,6 +321,7 @@ export async function getCradleLiveData(): Promise<LiveBoardData> {
   // Only read configured rooms and their active utility turnover tasks; no write,
   // status repair, room-ready mutation, or fabrication of 'ready' without authority.
   let rooms: LiveRoom[] | null = null;
+  let delayedTurnoverCount = 0;
   try {
     const db = await createClient();
     const [resourceResult, turnoverResult, bookingResult] = await Promise.all([
@@ -324,6 +344,9 @@ export async function getCradleLiveData(): Promise<LiveBoardData> {
     const taskByRoom = new Map<string, string>();
     for (const task of turnoverResult.data ?? []) {
       if (task.entity_id && !taskByRoom.has(task.entity_id)) taskByRoom.set(task.entity_id, task.status);
+      if (task.created_at && now.getTime() - Date.parse(task.created_at) >= 15 * 60_000) {
+        delayedTurnoverCount += 1;
+      }
     }
     rooms = (resourceResult.data ?? []).map((r: { id: string; name: string; capacity: number | null; is_active: boolean }) => {
       const status = resolveRoomStatus({
@@ -423,6 +446,222 @@ export async function getCradleLiveData(): Promise<LiveBoardData> {
     return e;
   }).sort((a,b) => b.at.localeCompare(a.at)).slice(0, 12) : null;
 
+  const operationalEvents: OperationalEvent[] = [];
+  const timeFormatter = new Intl.DateTimeFormat('en-PH', {
+    timeZone: BRANCH_TIMEZONE,
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+
+  // 1. Attendance operational events (early arrivals, authorized extensions, provisional recoveries)
+  for (const row of attendance ?? []) {
+    const staffName = nameByStaff.get(row.staff_id) ?? 'Staff member';
+    if (
+      !row.checked_out_at &&
+      row.scheduled_start_at &&
+      Date.parse(row.scheduled_start_at) > now.getTime()
+    ) {
+      operationalEvents.push({
+        id: `early:${row.id}`,
+        category: 'attendance',
+        sourceModule: 'attendance',
+        branchId,
+        occurredAt: row.checked_in_at ?? refreshedAt,
+        severity: 'info',
+        title: 'Early Arrival Recorded',
+        explanation: `${staffName} scanned early; scheduled shift begins at ${timeFormatter.format(new Date(row.scheduled_start_at))}.`,
+        systemResponse: 'Working time will begin automatically at shift start.',
+        interventionRequired: false,
+        resolutionOwner: 'automatic',
+        audience: ['staff', 'crm', 'cradle_live'],
+        entityType: 'checkin',
+        entityId: row.id,
+        actionHref: `/crm/attendance`,
+        status: 'active',
+        dedupeKey: `early-arrival:${row.id}`,
+        resolutionCondition: 'Scheduled duty starts.',
+      });
+    }
+
+    if (
+      !row.checked_out_at &&
+      row.scheduled_end_at &&
+      Date.parse(row.scheduled_end_at) < now.getTime()
+    ) {
+      const activeBooking = (ops?.queueData ?? []).find(
+        (b) => b.staff_id === row.staff_id && isActualTreatment(b) && b.session_started_at && !b.session_completed_at
+      );
+      if (activeBooking) {
+        const extensionMinutes = Math.max(
+          1,
+          Math.round((now.getTime() - Date.parse(row.scheduled_end_at)) / 60_000)
+        );
+        operationalEvents.push(
+          buildAuthorizedShiftExtensionEvent({
+            branchId,
+            checkinId: row.id,
+            staffId: row.staff_id,
+            staffName,
+            bookingId: activeBooking.id,
+            serviceName: activeBooking.service_name ?? 'Active treatment',
+            scheduledEndLabel: timeFormatter.format(new Date(row.scheduled_end_at)),
+            extensionMinutes,
+            occurredAt: refreshedAt,
+          })
+        );
+      }
+    }
+
+    if (row.provisional_auto_closed_at && getBranchBusinessDate(new Date(row.provisional_auto_closed_at)) >= previousDate) {
+      operationalEvents.push({
+        id: `provisional:${row.id}`,
+        category: 'attendance',
+        sourceModule: 'attendance',
+        branchId,
+        occurredAt: row.provisional_auto_closed_at,
+        severity: 'warning',
+        title: 'Previous Shift Provisionally Recovered',
+        explanation: `${staffName}'s prior open shift was bounded and provisionally closed for finishing-time confirmation.`,
+        systemResponse: 'Retaining missed clock-out audit trail without inventing overnight hours.',
+        interventionRequired: true,
+        resolutionOwner: 'staff',
+        audience: ['staff', 'crm', 'cradle_live'],
+        entityType: 'checkin',
+        entityId: row.id,
+        actionHref: `/crm/attendance`,
+        status: 'active',
+        dedupeKey: `provisional-recovery:${row.id}`,
+        resolutionCondition: 'Staff or CRM confirms finishing time.',
+      });
+    }
+  }
+
+  // 2. Overdue treatments & delayed room turnovers
+  for (const b of liveBookings ?? []) {
+    if (b.stage === 'in_service' && b.dueAt && Date.parse(b.dueAt) < now.getTime()) {
+      operationalEvents.push({
+        id: `service-overdue:${b.id}`,
+        category: 'treatments',
+        sourceModule: 'treatments',
+        branchId,
+        occurredAt: b.dueAt,
+        severity: 'critical',
+        title: 'Service Overdue',
+        explanation: `${b.service}${b.therapist ? ` (${b.therapist})` : ''} exceeded its scheduled treatment end time.`,
+        systemResponse: 'Tracking active treatment overrun before closing attendance.',
+        interventionRequired: true,
+        resolutionOwner: 'crm',
+        audience: ['crm', 'cradle_live'],
+        entityType: 'booking',
+        entityId: b.id,
+        actionHref: `/crm/bookings?bookingId=${encodeURIComponent(b.id)}`,
+        status: 'active',
+        dedupeKey: `treatment-overdue:${b.id}`,
+        resolutionCondition: 'Service marked completed in CRM.',
+      });
+    }
+  }
+
+  if (delayedTurnoverCount > 0) {
+    operationalEvents.push({
+      id: `rooms-turnover-delayed:${branchId}`,
+      category: 'rooms',
+      sourceModule: 'rooms',
+      branchId,
+      occurredAt: refreshedAt,
+      severity: 'warning',
+      title: 'Room Turnover Delayed',
+      explanation: `${delayedTurnoverCount} room turnover task${delayedTurnoverCount === 1 ? ' remains' : 's remain'} open past 15 minutes.`,
+      systemResponse: 'Room remains unavailable until utility turnover completes.',
+      interventionRequired: false,
+      resolutionOwner: 'crm',
+      audience: ['crm', 'cradle_live'],
+      entityType: 'branch',
+      entityId: branchId,
+      actionHref: '/crm/spaces-rules',
+      status: 'active',
+      dedupeKey: `room-turnover-delayed:${branchId}`,
+      resolutionCondition: 'Utility completes room turnover.',
+    });
+  }
+
+  // 3. Stale driver GPS distinguished cleanly from traffic delay
+  for (const driver of dispatch?.drivers ?? []) {
+    if (driver.reliability.isStale) {
+      operationalEvents.push({
+        id: `gps-stale:${driver.driverKey}`,
+        category: 'dispatch',
+        sourceModule: 'dispatch',
+        branchId,
+        occurredAt: driver.location?.recordedAt ?? refreshedAt,
+        severity: 'warning',
+        title: 'Driver GPS Stale',
+        explanation: `${driver.driverName}: ${driver.reliability.label}. Route congestion is not assumed from stale coordinates.`,
+        systemResponse: 'Pausing automated route ETA delay classification until fresh GPS arrives.',
+        interventionRequired: false,
+        resolutionOwner: 'crm',
+        audience: ['crm', 'cradle_live'],
+        entityType: 'driver',
+        entityId: driver.driverKey,
+        actionHref: '/crm/dispatch?view=map',
+        status: 'active',
+        dedupeKey: `driver-gps-stale:${driver.driverKey}`,
+        resolutionCondition: 'Fresh driver location ping received.',
+      });
+    }
+  }
+
+  // 4. December-onward past-day unresolved bookings (privacy-safe aggregate on Cradle Live)
+  const decPastDayBookings = (ops?.queueData ?? []).filter(
+    (b) =>
+      b.booking_date >= '2026-12-01' &&
+      b.booking_date < date &&
+      ['pending', 'pending_payment', 'pending_crm_confirmation', 'confirmed', 'in_progress', 'awaiting_payment'].includes(
+        b.status ?? ''
+      )
+  );
+  if (decPastDayBookings.length > 0) {
+    const sortedDates = decPastDayBookings.map((b) => b.booking_date).sort();
+    operationalEvents.push(
+      buildPastDayBookingsEvent({
+        branchId,
+        count: decPastDayBookings.length,
+        oldestDate: sortedDates[0]!,
+        newestDate: sortedDates[sortedDates.length - 1]!,
+        occurredAt: refreshedAt,
+        firstBookingId: decPastDayBookings[0]?.id ?? null,
+      })
+    );
+  }
+
+  // 5. Critical unresolved attendance / schedule exceptions (strictly privacy-filtered)
+  const blockingExceptions = (exceptions ?? []).filter(
+    (ex) => !isTimingOnlyAttendanceException(ex) && ex.severity === 'critical'
+  );
+  if (blockingExceptions.length > 0) {
+    const firstEx = blockingExceptions[0]!;
+    operationalEvents.push({
+      id: `att-critical:${branchId}`,
+      category: 'attendance',
+      sourceModule: 'attendance',
+      branchId,
+      occurredAt: firstEx.last_detected_at ?? firstEx.detected_at ?? refreshedAt,
+      severity: 'critical',
+      title: 'Attendance Review Required',
+      explanation: `${blockingExceptions.length} critical attendance incident${blockingExceptions.length === 1 ? ' requires' : 's require'} supervisor review in CRM.`,
+      systemResponse: 'Preventing invalid clock-out or working-hour overwrite.',
+      interventionRequired: true,
+      resolutionOwner: 'crm',
+      audience: ['crm', 'manager', 'cradle_live'],
+      entityType: 'attendance_exception',
+      entityId: firstEx.id,
+      actionHref: '/crm/attendance',
+      status: 'active',
+      dedupeKey: `attendance-critical:${branchId}`,
+      resolutionCondition: 'Open critical attendance exceptions resolved.',
+    });
+  }
+
   return {
     branch: branchName, branchId,
     businessDate: date,
@@ -449,6 +688,7 @@ export async function getCradleLiveData(): Promise<LiveBoardData> {
     trips,
     issues,
     events,
+    operationalEvents,
     errors,
   };
 }

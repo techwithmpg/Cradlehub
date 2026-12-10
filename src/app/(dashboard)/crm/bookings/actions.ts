@@ -842,6 +842,7 @@ export async function crmCompleteServiceAction(
 export async function refreshCrmBookingsOperationalDataAction(params?: {
   date?: string;
   upcoming?: boolean;
+  dateScope?: "past";
   bookingId?: string;
 }): Promise<CrmBookingsOperationalData> {
   const context = await getFrontDeskContext();
@@ -851,6 +852,7 @@ export async function refreshCrmBookingsOperationalDataAction(params?: {
     role: context.role,
     date: params?.date,
     upcoming: params?.upcoming,
+    dateScope: params?.dateScope,
     bookingId: params?.bookingId,
   });
 }

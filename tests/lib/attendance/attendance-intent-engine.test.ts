@@ -117,8 +117,8 @@ describe("resolveAttendanceScanIntent", () => {
     expect(intent.action).toBe("clock_out");
   });
 
-  it("closes the sole open record even when the scan is outside ordinary windows", () => {
-    const intent = resolveAttendanceScanIntent(
+  it("treats mid-shift re-scan of an active check-in as informational unless intentional early departure is confirmed", () => {
+    const midShiftIntent = resolveAttendanceScanIntent(
       input({
         scanIso: "2026-07-10T05:00:00.000Z",
         scanTime: "13:00:00",
@@ -129,8 +129,24 @@ describe("resolveAttendanceScanIntent", () => {
         },
       })
     );
-    expect(intent.action).toBe("clock_out");
-    expect(intent.shouldWriteAttendance).toBe(true);
+    expect(midShiftIntent.type).toBe("already_checked_in");
+    expect(midShiftIntent.shouldWriteAttendance).toBe(false);
+
+    const earlyDepartureIntent = resolveAttendanceScanIntent(
+      input({
+        scanIso: "2026-07-10T05:00:00.000Z",
+        scanTime: "13:00:00",
+        intentionalEarlyDeparture: true,
+        activeCheckin: {
+          checkedInAt: "2026-07-10T01:00:00.000Z",
+          scheduledStartAt: "2026-07-10T01:00:00.000Z",
+          scheduledEndAt: "2026-07-10T10:00:00.000Z",
+        },
+      })
+    );
+    expect(earlyDepartureIntent.type).toBe("early_clock_out");
+    expect(earlyDepartureIntent.action).toBe("clock_out");
+    expect(earlyDepartureIntent.shouldWriteAttendance).toBe(true);
   });
 
   it("keeps overnight active check-out after midnight as clock-out", () => {

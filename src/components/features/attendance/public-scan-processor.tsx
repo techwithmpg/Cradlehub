@@ -62,6 +62,8 @@ async function processPublicQrScan(input: {
   publicCode: string;
   requestId: string;
   location?: AttendanceLocation;
+  intentionalEarlyDeparture?: boolean;
+  earlyDepartureReason?: string;
 }): Promise<PublicScanResult> {
   const response = await fetch("/api/attendance/public-scan", {
     method: "POST",
@@ -136,6 +138,7 @@ export function PublicScanProcessor(props: PublicScanProcessorProps) {
   const [claimPending, setClaimPending] = useState(
     () => attendanceCode && scanBasePath === "/staff/scan/process"
   );
+  const [earlyDeparturePending, setEarlyDeparturePending] = useState(false);
   const [retryCount, setRetryCount] = useState(0);
   const startedRef = useRef(false);
   const qrFeedbackShownRef = useRef(false);
@@ -449,6 +452,49 @@ export function PublicScanProcessor(props: PublicScanProcessorProps) {
     setRetryCount((current) => current + 1);
   }
 
+  async function handleIntentionalEarlyDeparture(reason: string) {
+    if (!scanPublicCode || earlyDeparturePending) return;
+    setEarlyDeparturePending(true);
+    try {
+      const earlyRequestId = createRequestId();
+      let location: AttendanceLocation | undefined;
+      if (locationRequired) {
+        try {
+          location = await freshAttendanceLocation();
+        } catch (error) {
+          setResult(
+            withAttendanceScanResolution({
+              ...browserLocationFailureResult(error),
+              operationId: earlyRequestId,
+            })
+          );
+          return;
+        }
+      }
+      const next = await processPublicQrScan({
+        publicCode: scanPublicCode,
+        requestId: earlyRequestId,
+        location,
+        intentionalEarlyDeparture: true,
+        earlyDepartureReason: reason,
+      });
+      setResult(next);
+    } catch {
+      setResult(
+        withAttendanceScanResolution({
+          ok: false,
+          outcome: "error",
+          reasonCode: "network_error",
+          title: "Early departure could not be recorded",
+          message: "Reconnect and try again, or ask CRM for help.",
+          securityNote: "No Attendance change was confirmed.",
+        })
+      );
+    } finally {
+      if (mountedRef.current) setEarlyDeparturePending(false);
+    }
+  }
+
   async function handleSwitchAccount() {
     await switchScanAccountAction();
     restartScan();
@@ -495,6 +541,8 @@ export function PublicScanProcessor(props: PublicScanProcessorProps) {
         <PublicScanResultView
           result={result}
           branchCorrectionState={branchCorrectionState}
+          earlyDeparturePending={earlyDeparturePending}
+          onIntentionalEarlyDeparture={mode === "scan" ? handleIntentionalEarlyDeparture : undefined}
           onRequestBranchCorrection={handleBranchCorrectionRequest}
           onSwitchAccount={handleSwitchAccount}
           onDisconnectPhone={handleDisconnectPhone}

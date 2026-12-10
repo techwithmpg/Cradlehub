@@ -22,6 +22,7 @@ export type AttendanceScanIntentType =
   | "clock_out"
   | "early_clock_out"
   | "overtime_clock_out"
+  | "already_checked_in"
   | "duplicate_scan"
   | "ambiguous_scan"
   | "outside_schedule_window"
@@ -61,6 +62,8 @@ export type ActiveAttendanceIntentCheckin = {
   checkedInAt: string;
   scheduledStartAt?: string | null;
   scheduledEndAt?: string | null;
+  earliestNormalClockOutAt?: string | null;
+  latestNormalClockOutAt?: string | null;
   shiftDate?: string | null;
   shiftType?: string | null;
 };
@@ -74,6 +77,7 @@ export type ResolveAttendanceScanIntentInput = {
   settings: AttendanceSettings;
   schedule: ResolvedStaffSchedule;
   duplicateScan?: boolean;
+  intentionalEarlyDeparture?: boolean;
   activeCheckin?: ActiveAttendanceIntentCheckin | null;
 };
 
@@ -256,7 +260,13 @@ function isInClockOutWindow(params: {
 }): boolean {
   const end = absoluteWindowEndMinutes(params.window);
   if (end === null) return false;
-  const start = end - params.settings.clock_out_window_before_shift_end_minutes;
+  // Cap pre-end closing detection at 120 minutes so wide branch clock-out settings (e.g. 360m)
+  // never misclassify mid-shift first scans as closing scans.
+  const beforeEndMinutes = Math.min(
+    Math.max(0, params.settings.clock_out_window_before_shift_end_minutes),
+    120
+  );
+  const start = end - beforeEndMinutes;
   const windowEnd = end + params.settings.clock_out_window_after_shift_end_minutes;
   return inWindowMinutes({
     scanTime: params.scanTime,
@@ -273,17 +283,13 @@ function isInClockInWindow(params: {
   window: ResolvedStaffScheduleWindow;
 }): boolean {
   const start = timeToMinutes(params.window.startTime);
-  const end = absoluteWindowEndMinutes(params.window);
   if (start === null) return false;
-  const latestAllowed =
-    end !== null
-      ? Math.max(end, start + params.settings.clock_in_window_after_shift_start_minutes)
-      : start + Math.max(720, params.settings.clock_in_window_after_shift_start_minutes);
+  const earlyMinutes = params.attendanceV2 ? EARLY_ARRIVAL_LIMIT_MINUTES : EARLIEST_CLOCK_IN_MINUTES;
   return inWindowMinutes({
     scanTime: params.scanTime,
     window: params.window,
-    start: start - (params.attendanceV2 ? EARLY_ARRIVAL_LIMIT_MINUTES : Math.max(480, EARLIEST_CLOCK_IN_MINUTES)),
-    end: latestAllowed,
+    start: start - earlyMinutes,
+    end: start + params.settings.clock_in_window_after_shift_start_minutes,
   });
 }
 
@@ -310,7 +316,7 @@ function clockInIntentForWindow(params: {
   const current = win ? absoluteScanMinutesForWindow(params.scanTime, win) : timeToMinutes(params.scanTime);
   const start = win ? timeToMinutes(win.startTime) : null;
   if (current === null || start === null) return "clock_in";
-  // Early arrivals are recorded as a normal clock-in; credited timer starts at scheduledStartAt
+  if (current < start) return "early_clock_in";
   if (current <= start + params.settings.late_grace_minutes) return "clock_in";
   return "late_clock_in";
 }
@@ -474,28 +480,41 @@ export function resolveAttendanceScanIntent(
   }
 
   if (input.activeCheckin) {
-    const scheduledEnd = input.activeCheckin.scheduledEndAt
-      ? new Date(input.activeCheckin.scheduledEndAt).getTime()
-      : NaN;
+    const scheduledEnd = toMillis(input.activeCheckin.scheduledEndAt);
+    const earliestNormalClockOut =
+      toMillis(input.activeCheckin.earliestNormalClockOutAt) ??
+      (scheduledEnd !== null
+        ? scheduledEnd - input.settings.early_leave_threshold_minutes * 60000
+        : null);
+    const latestNormalClockOut =
+      toMillis(input.activeCheckin.latestNormalClockOutAt) ??
+      (scheduledEnd !== null
+        ? scheduledEnd + input.settings.overtime_threshold_minutes * 60000
+        : null);
     const scanAt = new Date(input.scanIso).getTime();
 
-    if (
-      Number.isFinite(scheduledEnd) &&
-      scanAt < scheduledEnd - input.settings.early_leave_threshold_minutes * 60000
-    ) {
+    if (earliestNormalClockOut !== null && scanAt < earliestNormalClockOut) {
+      if (input.intentionalEarlyDeparture) {
+        return intent({
+          type: "early_clock_out",
+          action: "clock_out",
+          schedule,
+          title: "Early clock-out",
+          message: "Intentional early departure confirmed before scheduled shift end.",
+        });
+      }
       return intent({
-        type: "early_clock_out",
-        action: "clock_out",
+        type: "already_checked_in",
+        action: "duplicate_scan",
         schedule,
-        title: "Early clock-out",
-        message: "Clock-out is before the scheduled end time.",
+        shouldWriteAttendance: false,
+        requiresRecovery: false,
+        title: "You are already clocked in",
+        message: "No changes were made to your attendance. Continue your shift normally.",
       });
     }
 
-    if (
-      Number.isFinite(scheduledEnd) &&
-      scanAt > scheduledEnd + input.settings.overtime_threshold_minutes * 60000
-    ) {
+    if (latestNormalClockOut !== null && scanAt > latestNormalClockOut) {
       return intent({
         type: "overtime_clock_out",
         action: "clock_out",
@@ -605,16 +624,22 @@ export function resolveAttendanceScanIntent(
       type,
       action: "clock_in",
       schedule: clockInSchedule,
-      title: extremelyLate
-        ? "Extremely late clock-in"
-        : type === "late_clock_in"
-          ? "Late clock-in"
-          : "Clock-in",
-      message: extremelyLate
-        ? "Extremely late arrival recorded in staff attendance record."
-        : type === "late_clock_in"
-          ? "Late arrival recorded in staff attendance record."
-          : "Attendance recorded; shift timer starts at scheduled shift start.",
+      title:
+        type === "early_clock_in"
+          ? "Early arrival recorded"
+          : extremelyLate
+            ? "Extremely late clock-in"
+            : type === "late_clock_in"
+              ? "Late clock-in"
+              : "Clock-in",
+      message:
+        type === "early_clock_in"
+          ? "Arrival recorded. Working time will begin automatically at your scheduled shift start."
+          : extremelyLate
+            ? "Extremely late arrival recorded in staff attendance record."
+            : type === "late_clock_in"
+              ? "Late arrival recorded in staff attendance record."
+              : "Attendance recorded; shift timer starts at scheduled shift start.",
     });
   }
 

@@ -1,4 +1,5 @@
 import type { RoomState, TherapistState, VerifiedPresence } from './status';
+import type { OperationalEvent } from '@/lib/notifications/operational-event-contract';
 
 export type LiveStage = 'upcoming' | 'waiting' | 'in_service' | 'ready_to_pay' | 'completed' | 'needs_attention';
 export type LiveBooking = {
@@ -96,5 +97,6 @@ export type LiveBoardData = {
   availableSpaces: number | null;
   issues: LiveIssue[] | null;
   events: LiveEvent[] | null;
+  operationalEvents?: OperationalEvent[] | null;
   errors: string[];
 };

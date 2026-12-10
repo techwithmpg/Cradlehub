@@ -4,10 +4,9 @@ export type StaleAttendanceRecoveryInput = {
   attendanceExpectedEndAt?: string | null;
   latestNormalClockOutAt?: string | null;
   scheduledEndAt?: string | null;
+  verifiedCompletionAt?: string | null;
   nowIso: string;
 };
-
-const MAX_UNSCHEDULED_SHIFT_MINUTES = 16 * 60;
 
 function validInstant(value: string | null | undefined): number | null {
   if (!value) return null;
@@ -17,8 +16,9 @@ function validInstant(value: string | null | undefined): number | null {
 
 /**
  * Selects a bounded, policy-derived closing instant for a stale open record.
- * It never stretches the old shift to the current scan and therefore cannot
- * convert a legitimate new-day clock-in into a multi-day clock-out.
+ * Never stretches the old shift to the current scan and never fabricates
+ * arbitrary fallback working hours when no bounded schedule, policy, or
+ * verified operational completion evidence exists.
  */
 export function resolveStaleAttendanceRecoveryClockOutAt(
   input: StaleAttendanceRecoveryInput
@@ -32,6 +32,7 @@ export function resolveStaleAttendanceRecoveryClockOutAt(
     input.attendanceExpectedEndAt,
     input.latestNormalClockOutAt,
     input.scheduledEndAt,
+    input.verifiedCompletionAt,
   ];
   for (const candidate of policyCandidates) {
     const instant = validInstant(candidate);
@@ -40,9 +41,5 @@ export function resolveStaleAttendanceRecoveryClockOutAt(
     }
   }
 
-  const boundedFallback = Math.min(
-    now,
-    checkedInAt + MAX_UNSCHEDULED_SHIFT_MINUTES * 60_000
-  );
-  return boundedFallback > checkedInAt ? new Date(boundedFallback).toISOString() : null;
+  return null;
 }
