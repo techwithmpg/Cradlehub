@@ -1703,8 +1703,11 @@ export async function executeInhouseBookingCreation(
       insertedIds.length > 0
     ) {
       try {
+        const cookieClient = operator.supabase
+          ? null
+          : await (await import("@/lib/supabase/server")).createClient().catch(() => null);
         const assignmentClient =
-          operator.supabase ?? (admin as unknown as SupabaseClient<Database>);
+          operator.supabase ?? cookieClient ?? (admin as unknown as SupabaseClient<Database>);
         const assignRes = await assignHomeServiceDriver(
           assignmentClient,
           {
