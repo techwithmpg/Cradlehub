@@ -17,6 +17,8 @@ export type BookingEntityDelta = {
   amountPaid?: number | null;
   staffId?: string | null;
   staffName?: string | null;
+  driverId?: string | null;
+  driverName?: string | null;
   resourceId?: string | null;
   resourceName?: string | null;
   startTime?: string;

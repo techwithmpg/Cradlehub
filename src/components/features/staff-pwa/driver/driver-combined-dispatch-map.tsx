@@ -9,6 +9,7 @@ import { updateBookingProgressAction } from "@/app/(dashboard)/staff-portal/acti
 import { recordAssignedDriverLiveLocationAction } from "@/app/(dashboard)/staff/driver/map/live-location-action";
 import { getNextDriverAction } from "@/lib/staff-pwa/driver-ui-model";
 import { invalidateStaffSafeMemory } from "@/components/features/staff-pwa/safe-memory";
+import { createClient } from "@/lib/supabase/client";
 import {
   calculateDriverCombinedRouteAction,
   getDriverDispatchSnapshotAction,
@@ -113,12 +114,41 @@ export function DriverCombinedDispatchMap({
     window.addEventListener("online", onVisible);
     window.addEventListener("focus", onVisible);
     window.addEventListener("CRADLEHUB_DRIVER_DISPATCH_UPDATE", onPush);
+
+    let disposed = false;
+    let supabaseClient: ReturnType<typeof createClient> | null = null;
+    let channel: ReturnType<ReturnType<typeof createClient>["channel"]> | null = null;
+    try {
+      supabaseClient = createClient();
+      channel = supabaseClient
+        .channel(`driver-dispatch-bookings:${snapshotRef.current.date}`)
+        .on(
+          "postgres_changes",
+          {
+            event: "*",
+            schema: "public",
+            table: "bookings",
+            filter: "delivery_type=eq.home_service",
+          },
+          () => {
+            if (!disposed) void refresh();
+          }
+        )
+        .subscribe();
+    } catch {
+      // Environment without browser Supabase config falls back to polling + push events.
+    }
+
     return () => {
+      disposed = true;
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("online", onVisible);
       window.removeEventListener("focus", onVisible);
       window.removeEventListener("CRADLEHUB_DRIVER_DISPATCH_UPDATE", onPush);
+      if (supabaseClient && channel) {
+        void supabaseClient.removeChannel(channel);
+      }
     };
   }, [refresh]);
 

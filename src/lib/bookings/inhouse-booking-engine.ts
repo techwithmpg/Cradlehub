@@ -39,6 +39,16 @@ import { bookingCreationProvenance } from "@/lib/bookings/therapist-provenance";
 import { validateBranchServiceEligibility } from "@/lib/services/service-catalog";
 import { resolveBookingLineQuotes } from "@/lib/services/resolve-booking-line-quotes";
 import { ServiceLineQuoteError, toServiceLineCommercialSnapshot } from "@/lib/services/service-line-quote";
+import { assignHomeServiceDriver } from "@/lib/home-service/dispatch-operations";
+import {
+  evaluateDriverEligibilityForWindow,
+  type DriverBlockedTimeRow,
+  type DriverOverrideRow,
+  type DriverScheduleRow,
+  type DriverTripForConflictCheck,
+} from "@/lib/home-service/driver-eligibility";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Database } from "@/types/supabase";
 
 export type BookingFailureDiagnostics = {
   ok: false;
@@ -51,6 +61,7 @@ export type BookingFailureDiagnostics = {
     | "date"
     | "time"
     | "staffId"
+    | "driverId"
     | "service"
     | "resourceId"
     | "homeServiceAddress"
@@ -76,6 +87,9 @@ export type CreateInhouseBookingResult =
       serviceCount?: number;
       attendeeCount?: number;
       warning?: string;
+      driverId?: string | null;
+      driverAssignmentStatus?: "assigned" | "attention_required" | "unassigned";
+      driverAssignmentError?: string | null;
     }
   | BookingFailureDiagnostics;
 
@@ -88,6 +102,7 @@ export type InhouseBookingOperator = {
   } | null;
   staffRole: string | null;
   isDevBypass: boolean;
+  supabase?: SupabaseClient<Database>;
 };
 
 type ServiceRow = {
@@ -348,22 +363,43 @@ export async function executeInhouseBookingCreation(
         }
         const [attendeeRows, bookingRows] = await Promise.all([
           replayClient.from("booking_attendees").select("id, sequence").eq("booking_order_id", existingOrder.id),
-          replayClient.from("bookings").select("id, attendee_id, line_sequence").eq("order_id", existingOrder.id),
+          replayClient.from("bookings").select("id, attendee_id, line_sequence, driver_id").eq("order_id", existingOrder.id),
         ]);
         if (attendeeRows.error || bookingRows.error) throw attendeeRows.error ?? bookingRows.error;
         const sortedAttendees = [...(attendeeRows.data ?? [])].sort((a, b) => a.sequence - b.sequence);
         const sequenceById = new Map(sortedAttendees.map((row) => [row.id, row.sequence]));
-        const serviceLineIds = [...(bookingRows.data ?? [])].sort((a, b) =>
+        const sortedBookings = [...(bookingRows.data ?? [])].sort((a, b) =>
           (sequenceById.get(a.attendee_id ?? "") ?? 0) - (sequenceById.get(b.attendee_id ?? "") ?? 0) ||
           (a.line_sequence ?? 0) - (b.line_sequence ?? 0)
-        ).map((row) => row.id);
+        );
+        const serviceLineIds = sortedBookings.map((row) => row.id);
         if (serviceLineIds.length !== orderedServiceIds.length || sortedAttendees.length !== attendees.length) {
           throw new Error("Group booking replay rows are incomplete");
         }
+        const replayDriverIds = sortedBookings.map((row) => row.driver_id).filter((id): id is string => Boolean(id));
+        const allLinesHaveDriver =
+          sortedBookings.length > 0 && sortedBookings.every((row) => Boolean(row.driver_id));
+        const replayDriverId: string | null = replayDriverIds[0] ?? null;
+        const replayDriverStatus: "assigned" | "attention_required" | "unassigned" | undefined =
+          deliveryType === "home_service"
+            ? allLinesHaveDriver
+              ? "assigned"
+              : d.driverId
+                ? "attention_required"
+                : "unassigned"
+            : undefined;
+        const replayDriverError: string | null =
+          replayDriverStatus === "attention_required"
+            ? "Booking already exists without a confirmed driver. Retry driver assignment separately without recreating the booking."
+            : null;
+
         return { ok: true, bookingId: serviceLineIds[0]!, orderId: existingOrder.id,
           orderNumber: existingOrder.order_number, serviceLineIds,
           attendeeIds: sortedAttendees.map((row) => row.id),
-          serviceCount: serviceLineIds.length, attendeeCount: sortedAttendees.length };
+          serviceCount: serviceLineIds.length, attendeeCount: sortedAttendees.length,
+          driverId: replayDriverId,
+          driverAssignmentStatus: replayDriverStatus,
+          driverAssignmentError: replayDriverError };
       }
     }
     const admin = createAdminClient();
@@ -614,6 +650,113 @@ export async function executeInhouseBookingCreation(
         correctiveAction: "Select an earlier start time so the service finishes before midnight.",
         retrySafety: "safe",
       };
+    }
+
+    if (deliveryType === "home_service" && d.driverId) {
+      const { data: driverRowRaw, error: driverRowError } = await admin
+        .from("staff")
+        .select("id, branch_id, system_role, staff_type, is_active, archived_at, merged_into_staff_id, metadata")
+        .eq("id", d.driverId)
+        .maybeSingle();
+
+      const driverRow = driverRowRaw as {
+        id: string;
+        branch_id: string | null;
+        system_role: string | null;
+        staff_type: string | null;
+        is_active: boolean | null;
+        archived_at?: string | null;
+        merged_into_staff_id?: string | null;
+        metadata?: unknown;
+      } | null;
+
+      if (driverRowError || !driverRow) {
+        return {
+          ok: false,
+          code: "DRIVER_NOT_FOUND",
+          title: "Driver not found",
+          message: "The selected driver could not be found.",
+          field: "driverId",
+          correctiveAction: "Select another eligible driver or choose 'Assign driver later'.",
+          retrySafety: "safe",
+        };
+      }
+
+      const [driverSchedulesRes, driverOverridesRes, driverBlockedRes, driverTripsRes] =
+        await Promise.all([
+          admin
+            .from("staff_schedules")
+            .select("id, staff_id, day_of_week, shift_type, start_time, end_time, is_active, window_order, ends_next_day")
+            .eq("staff_id", d.driverId),
+          admin
+            .from("schedule_overrides")
+            .select("id, staff_id, override_date, shift_type, is_day_off, start_time, end_time, ends_next_day")
+            .eq("staff_id", d.driverId)
+            .eq("override_date", d.date),
+          admin
+            .from("blocked_times")
+            .select("staff_id, block_date, start_time, end_time")
+            .eq("staff_id", d.driverId)
+            .eq("block_date", d.date),
+          admin
+            .from("bookings")
+            .select("id, order_id, attendee_id, customer_id, driver_id, booking_date, start_time, end_time, travel_buffer_mins, status, booking_progress_status, metadata")
+            .eq("branch_id", resolvedBranchId)
+            .eq("booking_date", d.date)
+            .eq("driver_id", d.driverId),
+        ]);
+
+      const existingTrips: DriverTripForConflictCheck[] = (driverTripsRes?.data ?? [])
+        .filter((row) => Boolean(row.driver_id) && Boolean(row.end_time))
+        .map((row) => {
+          const meta = row.metadata as Record<string, unknown> | null;
+          const dc = meta?.driver_collection as Record<string, unknown> | undefined;
+          const o4Plan = meta?.o4_plan as Record<string, unknown> | undefined;
+          return {
+            bookingId: row.id,
+            orderId: row.order_id ?? null,
+            attendeeId: row.attendee_id ?? null,
+            customerId: row.customer_id ?? null,
+            driverId: row.driver_id as string,
+            vehicleJourneyId:
+              typeof o4Plan?.vehicleJourneyId === "string" ? o4Plan.vehicleJourneyId : null,
+            startTime: row.start_time,
+            endTime: row.end_time as string,
+            travelBufferMins: row.travel_buffer_mins ?? null,
+            status: row.status,
+            bookingProgressStatus: row.booking_progress_status ?? null,
+            collectionDecision: typeof dc?.decision === "string" ? dc.decision : null,
+          };
+        });
+
+      const driverEligibility = evaluateDriverEligibilityForWindow({
+        driver: driverRow,
+        targetBranchId: resolvedBranchId,
+        bookingDate: d.date,
+        businessDate: getBranchBusinessDate(),
+        startTime,
+        endTime: combinedEndTime,
+        targetBookingIds: [],
+        requestedPassengerCount: attendees.length,
+        schedules: (driverSchedulesRes?.data ?? []) as DriverScheduleRow[],
+        overrides: (driverOverridesRes?.data ?? []) as DriverOverrideRow[],
+        blockedTimes: (driverBlockedRes?.data ?? []) as DriverBlockedTimeRow[],
+        existingTrips,
+      });
+
+      if (!driverEligibility.eligible) {
+        return {
+          ok: false,
+          code: driverEligibility.code,
+          title: driverEligibility.statusLabel,
+          message:
+            driverEligibility.reason ??
+            "Selected driver is not eligible for this home-service booking window.",
+          field: "driverId",
+          correctiveAction: "Choose another eligible driver or choose 'Assign driver later'.",
+          retrySafety: "safe",
+        };
+      }
     }
 
     const attendeeResourceEligibility = deliveryType === "home_service"
@@ -1401,11 +1544,73 @@ export async function executeInhouseBookingCreation(
         source: "crm_booking",
       });
     }
+    let driverAssignmentStatus: "assigned" | "attention_required" | "unassigned" | undefined =
+      deliveryType === "home_service" ? "unassigned" : undefined;
+    let driverAssignmentError: string | null = null;
+    let assignedDriverId: string | null = null;
+
+    if (isReplay && deliveryType === "home_service" && insertedIds.length > 0) {
+      const { data: currentDriverRows } = await admin
+        .from("bookings")
+        .select("id, driver_id")
+        .in("id", insertedIds);
+      const currentRows = currentDriverRows ?? [];
+      const allAssigned =
+        currentRows.length > 0 && currentRows.every((row) => Boolean(row.driver_id));
+      assignedDriverId = currentRows.find((row) => Boolean(row.driver_id))?.driver_id ?? null;
+      if (allAssigned && assignedDriverId) {
+        driverAssignmentStatus = "assigned";
+      } else if (d.driverId) {
+        driverAssignmentStatus = "attention_required";
+        driverAssignmentError =
+          "Booking already exists without a confirmed driver. Retry driver assignment separately without recreating the booking.";
+      } else {
+        driverAssignmentStatus = "unassigned";
+      }
+    } else if (!isReplay && deliveryType === "home_service" && d.driverId && insertedIds.length > 0) {
+      try {
+        const assignmentClient = operator.supabase ?? (admin as unknown as SupabaseClient<Database>);
+        const assignRes = await assignHomeServiceDriver(
+          assignmentClient,
+          {
+            staffId: staff?.id ?? operator.authUserId,
+            branchId: resolvedBranchId,
+            role: staff?.system_role ?? staffRole ?? "crm",
+            allowOwnerCrossBranch: true,
+          },
+          {
+            bookingId: insertedIds[0]!,
+            bookingIds: insertedIds,
+            driverId: d.driverId,
+            applyToGroupOrder: true,
+            expectedDriverId: null,
+            requestId: d.idempotencyKey ? `booking-create:${d.idempotencyKey}` : crypto.randomUUID(),
+          },
+          { onlyIfUnassigned: false }
+        );
+
+        if (assignRes.ok) {
+          driverAssignmentStatus = "assigned";
+          assignedDriverId = d.driverId;
+        } else {
+          driverAssignmentStatus = "attention_required";
+          driverAssignmentError = assignRes.message;
+        }
+      } catch (assignErr) {
+        driverAssignmentStatus = "attention_required";
+        driverAssignmentError =
+          assignErr instanceof Error ? assignErr.message : "Driver assignment could not be completed.";
+      }
+    }
+
     return {
       ok: true, bookingId: insertedIds[0]!, orderId: atomicData.order_id,
       orderNumber: atomicData.order_number, serviceLineIds: insertedIds,
       attendeeIds: atomicData.attendee_ids, serviceCount: insertedIds.length,
       attendeeCount: attendees.length, warning: availabilityWarning,
+      driverId: assignedDriverId,
+      driverAssignmentStatus,
+      driverAssignmentError,
     };
   } catch (error) {
     if (error instanceof ServiceLineQuoteError) {

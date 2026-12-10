@@ -28,6 +28,7 @@ import { DispatchLiveMapTab } from "./dispatch-live-map-tab";
 import { FloatingOperationsAssistant } from "@/components/features/optimization/floating-operations-assistant";
 import type { TieredCrmOperationsSummary } from "@/lib/optimization/crm-operations-assistant";
 import { useWorkspaceSWRKey } from "@/components/features/dashboard/workspace-swr-cache";
+import { useWorkspaceEntityDelta } from "@/lib/workspace/entity-delta-bus";
 import { useLiveCrmDispatchData } from "./use-live-crm-dispatch-data";
 
 type TabId = "flow" | "map";
@@ -164,6 +165,18 @@ export function HomeServiceDispatchWorkspace({
     window.addEventListener(BOOKINGS_CHANGED_EVENT, revalidate);
     return () => window.removeEventListener(BOOKINGS_CHANGED_EVENT, revalidate);
   }, [activeTab, isCrmRetainedDispatch, mutateLegacyDispatch, mutateMap]);
+
+  useWorkspaceEntityDelta(branchId ?? ownerBranchId ?? null, (delta) => {
+    if (delta.kind !== "booking.status_patched" && delta.kind !== "booking.upserted") return;
+    if (!isCrmRetainedDispatch) {
+      void mutateLegacyDispatch();
+    } else if (delta.booking.driverId !== undefined || delta.booking.deliveryType === "home_service") {
+      void crmDispatch.revalidate();
+    }
+    if (activeTab === "map") {
+      void mutateMap();
+    }
+  });
 
   const metrics = useMemo(() => {
     const count = (status: string) =>

@@ -82,6 +82,8 @@ export function patchCrmBookingsDataFromDelta(
     amountPaid?: number | null;
     staffId?: string | null;
     staffName?: string | null;
+    driverId?: string | null;
+    driverName?: string | null;
     resourceId?: string | null;
     resourceName?: string | null;
   }
@@ -102,12 +104,17 @@ export function patchCrmBookingsDataFromDelta(
     b.staffId !== null &&
     b.staffId !== existing.staff_id &&
     !b.staffName;
+  const driverChangedMissingName =
+    b.driverId !== undefined &&
+    b.driverId !== null &&
+    b.driverId !== existing.driver_id &&
+    !b.driverName;
   const roomChangedMissingName =
     b.resourceId !== undefined &&
     b.resourceId !== null &&
     b.resourceId !== existing.resource_id &&
     !b.resourceName;
-  if (staffChangedMissingName || roomChangedMissingName) {
+  if (staffChangedMissingName || driverChangedMissingName || roomChangedMissingName) {
     return current;
   }
   return {
@@ -115,6 +122,7 @@ export function patchCrmBookingsDataFromDelta(
     bookings: current.bookings.map((row) => {
       if (row.id !== b.id) return row;
       const existingStaff = Array.isArray(row.staff) ? row.staff[0] : row.staff;
+      const existingDriver = Array.isArray(row.driver) ? row.driver[0] : row.driver;
       const existingRes = Array.isArray(row.branch_resources)
         ? row.branch_resources[0]
         : row.branch_resources;
@@ -130,6 +138,19 @@ export function patchCrmBookingsDataFromDelta(
                     ? { ...existingStaff, id: b.staffId, full_name: b.staffName }
                     : { id: b.staffId, full_name: b.staffName }
                   : row.staff,
+              };
+      const nextDriverPatch =
+        b.driverId === undefined
+          ? {}
+          : b.driverId === null
+            ? { driver_id: null, driver: null }
+            : {
+                driver_id: b.driverId,
+                driver: b.driverName
+                  ? existingDriver?.id === b.driverId
+                    ? { ...existingDriver, id: b.driverId, full_name: b.driverName }
+                    : { id: b.driverId, full_name: b.driverName }
+                  : row.driver,
               };
       const nextResourcePatch =
         b.resourceId === undefined
@@ -160,6 +181,7 @@ export function patchCrmBookingsDataFromDelta(
           ? { amount_paid: b.amountPaid }
           : {}),
         ...nextStaffPatch,
+        ...nextDriverPatch,
         ...nextResourcePatch,
       };
     }),
@@ -259,7 +281,17 @@ export function CrmBookingsView({
 
   useWorkspaceEntityDelta(initialData.branchId, (delta) => {
     if (delta.kind === "booking.status_patched" || delta.kind === "booking.upserted") {
-      patchData((current) => patchCrmBookingsDataFromDelta(current, delta.booking));
+      let needsRevalidate = false;
+      patchData((current) => {
+        const next = patchCrmBookingsDataFromDelta(current, delta.booking);
+        if (next === current && delta.booking.driverId !== undefined) {
+          needsRevalidate = true;
+        }
+        return next;
+      });
+      if (needsRevalidate) {
+        void revalidate();
+      }
     } else if (delta.kind === "financial.payment_recorded") {
       // CrmBookingsOperationalData rows use parent order_payment_status/order_total_amount,
       // so leave financial payment deltas dirty so retained tabs reconcile canonical order payables.

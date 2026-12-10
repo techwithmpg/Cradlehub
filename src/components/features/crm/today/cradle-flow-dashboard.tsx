@@ -33,6 +33,7 @@ import {
   type CradleFlowFinancialEntryRequest,
 } from "./cradle-flow-financial-entry";
 import { CradleFlowTherapistDialog } from "./cradle-flow-therapist-dialog";
+import { CradleFlowDriverDialog } from "./cradle-flow-driver-dialog";
 import {
   getCradleFlowDisplayCounts,
   groupCradleFlowBookings,
@@ -100,7 +101,7 @@ export function CradleFlowDashboard(props: CradleFlowDashboardProps) {
   }, [bookings, selectedGroup]);
 
   const [dialog, setDialog] = useState<ActiveDialog>(null);
-  const [assignment, setAssignment] = useState<"room" | "therapist" | null>(null);
+  const [assignment, setAssignment] = useState<"room" | "therapist" | "driver" | null>(null);
   const effectiveDialog = selectedBooking ? dialog : null;
   const effectiveAssignment = selectedBooking ? assignment : null;
 
@@ -168,6 +169,11 @@ export function CradleFlowDashboard(props: CradleFlowDashboardProps) {
   function openTherapistAssignment(booking: CradleFlowBooking) {
     setSelected(booking);
     setAssignment("therapist");
+  }
+
+  function openDriverAssignment(booking: CradleFlowBooking) {
+    setSelected(booking);
+    setAssignment("driver");
   }
 
   function runPrimary(booking: CradleFlowBooking) {
@@ -302,6 +308,7 @@ export function CradleFlowDashboard(props: CradleFlowDashboardProps) {
             onPrimary={runPrimary}
             onAssignRoom={openRoomAssignment}
             onAssignTherapist={openTherapistAssignment}
+            onAssignDriver={openDriverAssignment}
             activeBookingId={activeBookingId}
             bookingConflictsById={bookingConflictsById}
             filter={filter}
@@ -353,6 +360,7 @@ export function CradleFlowDashboard(props: CradleFlowDashboardProps) {
         setAssignment={setAssignment}
         onAssignRoom={openRoomAssignment}
         onAssignTherapist={openTherapistAssignment}
+        onAssignDriver={openDriverAssignment}
       />
       <CradleFlowGroupDialog
         group={activeGroup}
@@ -363,6 +371,10 @@ export function CradleFlowDashboard(props: CradleFlowDashboardProps) {
         onOpenLine={(line) => {
           setSelectedGroup(null);
           openBooking(line);
+        }}
+        onAssignDriver={(line) => {
+          setSelectedGroup(null);
+          openDriverAssignment(line);
         }}
       />
       {financialRequest ? (
@@ -404,10 +416,11 @@ type DialogProps = {
   payment: CrmTodaySnapshot["payment"];
   runPrimary: (booking: CradleFlowBooking) => void;
   activeBookingId: string | null;
-  assignment: "room" | "therapist" | null;
-  setAssignment: (assignment: "room" | "therapist" | null) => void;
+  assignment: "room" | "therapist" | "driver" | null;
+  setAssignment: (assignment: "room" | "therapist" | "driver" | null) => void;
   onAssignRoom: (booking: CradleFlowBooking) => void;
   onAssignTherapist: (booking: CradleFlowBooking) => void;
+  onAssignDriver: (booking: CradleFlowBooking) => void;
 };
 
 function CradleFlowDialogs(props: DialogProps) {
@@ -423,6 +436,7 @@ function CradleFlowDialogs(props: DialogProps) {
         primaryPending={props.activeBookingId === props.selected?.id}
         onAssignRoom={props.onAssignRoom}
         onAssignTherapist={props.onAssignTherapist}
+        onAssignDriver={props.onAssignDriver}
       />
       {props.assignment === "room" && props.selected ? (
         <RoomAssignmentModal
@@ -444,6 +458,17 @@ function CradleFlowDialogs(props: DialogProps) {
       {props.assignment === "therapist" && props.selected ? (
         <CradleFlowTherapistDialog
           key={props.selected.id}
+          booking={props.selected}
+          open
+          onOpenChange={(open) => {
+            if (!open) props.setAssignment(null);
+          }}
+          onAssigned={notifyBookingsChanged}
+        />
+      ) : null}
+      {props.assignment === "driver" && props.selected ? (
+        <CradleFlowDriverDialog
+          key={`driver-${props.selected.id}`}
           booking={props.selected}
           open
           onOpenChange={(open) => {

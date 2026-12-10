@@ -16,13 +16,22 @@ export function CradleFlowGroupDialog({
   open,
   onOpenChange,
   onOpenLine,
+  onAssignDriver,
 }: {
   group: CradleFlowGroup | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onOpenLine: (line: CradleFlowBooking) => void;
+  onAssignDriver?: (line: CradleFlowBooking) => void;
 }) {
   if (!group) return null;
+  const hsLines = group.lines.filter(
+    (line) => line.delivery_type === "home_service" || line.type === "home_service"
+  );
+  const allHsLocked = hsLines.length > 0 && hsLines.every((line) => Boolean(line.journey_locked));
+  const anyUnassignedHs = hsLines.some((line) => !line.driver_id);
+  const primaryHsLine = hsLines[0] ?? group.lines[0]!;
+
   return (
     <AdminDialog
       open={open}
@@ -38,7 +47,18 @@ export function CradleFlowGroupDialog({
       />
       <AdminOverlayBody className="grid gap-3">
         <div className="rounded-lg border border-[var(--cs-border-soft)] bg-[var(--cs-surface-warm)] p-3 text-sm">
-          <strong className="capitalize">{group.stage.replaceAll("_", " ")}</strong>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <strong className="capitalize">{group.stage.replaceAll("_", " ")}</strong>
+            {hsLines.length > 0 && onAssignDriver && group.stage !== "completed" && !allHsLocked ? (
+              <button
+                type="button"
+                onClick={() => onAssignDriver(primaryHsLine)}
+                className="inline-flex h-8 items-center rounded-lg border border-[#DCD4CA] bg-white px-2.5 text-xs font-bold text-[#1F4E33] hover:border-[#1F4E33]"
+              >
+                {anyUnassignedHs ? "Assign Group Driver" : "Change Group Driver"}
+              </button>
+            ) : null}
+          </div>
           <div className="mt-1 text-xs">
             {group.payment.total === null
               ? "Total unavailable"
@@ -58,6 +78,8 @@ export function CradleFlowGroupDialog({
         </div>
         <div className="grid gap-2">
           {group.lines.map((line) => {
+            const lineIsHomeService =
+              line.delivery_type === "home_service" || line.type === "home_service";
             return (
               <button
                 key={line.id}
@@ -79,8 +101,10 @@ export function CradleFlowGroupDialog({
                 </div>
                 <div className="mt-1 text-xs text-[var(--cs-text-muted)]">
                   Therapist: {line.staff_name ?? "Not assigned"}
-                  <TherapistProvenanceBadge booking={line} /> · Room:{" "}
-                  {line.resource_name ?? "Not assigned"}
+                  <TherapistProvenanceBadge booking={line} /> ·{" "}
+                  {lineIsHomeService
+                    ? `Driver: ${line.driver_name ?? "Not assigned"}`
+                    : `Room: ${line.resource_name ?? "Not assigned"}`}
                 </div>
                 <div className="mt-1 text-xs font-semibold text-emerald-800">
                   Open service actions

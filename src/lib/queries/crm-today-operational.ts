@@ -19,6 +19,8 @@ import { parseLiveEta } from "@/lib/bookings/ops-warnings";
 import { getBranchBusinessDate } from "@/lib/engine/slot-time";
 import { upcomingBookingEndDate } from "@/lib/bookings/upcoming-bookings";
 import { getOpenStaffScheduleException } from "@/lib/bookings/staff-schedule-exception";
+import { readDispatchJourneys, type DispatchJourney } from "@/lib/driver/dispatch";
+import { getHomeServiceJourneyLockState } from "@/lib/home-service/driver-eligibility";
 import type { CradleFlowBooking } from "@/lib/crm/cradle-flow";
 
 type Relation<T> = T | T[] | null;
@@ -206,7 +208,13 @@ export async function getCrmTodayOperationalData(params: {
   ];
 
   const admin = createAdminClient();
-  const [summariesResult, missingResourcesResult, trackingMap, fetchedDriverNameMap] = await Promise.all([
+  const [
+    summariesResult,
+    missingResourcesResult,
+    trackingMap,
+    fetchedDriverNameMap,
+    dispatchJourneys,
+  ] = await Promise.all([
     orderIds.length > 0
       ? admin
           .from("v_booking_order_financial_summaries")
@@ -222,7 +230,11 @@ export async function getCrmTodayOperationalData(params: {
     missingDriverIds.length > 0
       ? getDriverNamesByIds(missingDriverIds)
       : Promise.resolve({} as Record<string, string>),
+    hsBookingIds.length > 0 && process.env.CRADLEHUB_DRIVER_JOURNEYS_ENABLED === "true"
+      ? readDispatchJourneys(admin, branchId).catch(() => [] as DispatchJourney[])
+      : Promise.resolve([] as DispatchJourney[]),
   ]);
+  const journeyByBookingId = new Map(dispatchJourneys.map((item) => [item.journey.bookingId, item]));
   const driverNameMap: Record<string, string> = {
     ...Object.fromEntries(joinedDriverNames),
     ...fetchedDriverNameMap,
@@ -316,6 +328,23 @@ export async function getCrmTodayOperationalData(params: {
         first(b.driver)?.full_name ??
         (driverIdMap[b.id] ? (driverNameMap[driverIdMap[b.id]!] ?? null) : null),
       no_driver_warning: isHomeService && !(driverIdMap[b.id] ?? b.driver_id),
+      ...(() => {
+        if (!isHomeService) return {};
+        const journeyItem = journeyByBookingId.get(b.id)?.journey ?? null;
+        const lockState = getHomeServiceJourneyLockState({
+          bookingStatus: b.status,
+          bookingProgressStatus: b.booking_progress_status,
+          homeServiceTrackingStatus: null,
+          journey: journeyItem,
+        });
+        return {
+          journey_stage: journeyItem?.stage ?? null,
+          journey_locked: lockState.locked,
+          journey_lock_reason: lockState.reason,
+          vehicle_journey_id: journeyItem?.vehicleJourneyId ?? null,
+          collection_decision: journeyItem?.collectionDecision ?? null,
+        };
+      })(),
       last_location_at: locationMap[b.id]?.recorded_at ?? null,
       tracking_token: trackingMap[b.id]?.token ?? null,
       tracking_url: trackingMap[b.id]?.url ?? null,

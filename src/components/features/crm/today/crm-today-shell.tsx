@@ -45,12 +45,17 @@ export function patchCrmTodayDataFromDelta(
     b.staffId !== null &&
     b.staffId !== existing.staff_id &&
     !b.staffName;
+  const driverChangedMissingName =
+    b.driverId !== undefined &&
+    b.driverId !== null &&
+    b.driverId !== existing.driver_id &&
+    !b.driverName;
   const roomChangedMissingName =
     b.resourceId !== undefined &&
     b.resourceId !== null &&
     b.resourceId !== existing.resource_id &&
     !b.resourceName;
-  if (staffChangedMissingName || roomChangedMissingName) {
+  if (staffChangedMissingName || driverChangedMissingName || roomChangedMissingName) {
     return current;
   }
 
@@ -79,6 +84,19 @@ export function patchCrmTodayDataFromDelta(
                 : {
                     staff_id: b.staffId,
                     ...(b.staffName !== undefined ? { staff_name: b.staffName } : {}),
+                  }
+              : {}),
+            ...(b.driverId !== undefined
+              ? b.driverId === null
+                ? {
+                    driver_id: null,
+                    driver_name: null,
+                    journey_stage: null,
+                    journey_locked: false,
+                  }
+                : {
+                    driver_id: b.driverId,
+                    ...(b.driverName !== undefined ? { driver_name: b.driverName } : {}),
                   }
               : {}),
             ...(b.resourceId !== undefined
@@ -164,7 +182,17 @@ export function CrmTodayShell({
 
   useWorkspaceEntityDelta(branchId, (delta) => {
     if (delta.kind === "booking.status_patched" || delta.kind === "booking.upserted") {
-      patchData((current) => patchCrmTodayDataFromDelta(current, delta));
+      let needsRevalidate = false;
+      patchData((current) => {
+        const next = patchCrmTodayDataFromDelta(current, delta);
+        if (next === current && delta.booking.driverId !== undefined) {
+          needsRevalidate = true;
+        }
+        return next;
+      });
+      if (needsRevalidate) {
+        void revalidate();
+      }
     }
   });
 

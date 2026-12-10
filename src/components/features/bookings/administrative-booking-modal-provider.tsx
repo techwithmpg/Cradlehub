@@ -305,6 +305,12 @@ export function AdministrativeBookingModalProvider({
               onDirtyChange={setDirty}
               onCancel={requestClose}
               onSuccess={(result) => {
+                if (result.driverAssignmentStatus === "attention_required") {
+                  toast.warning("Booking created. Driver assignment requires attention.", {
+                    description: result.driverAssignmentError ?? undefined,
+                  });
+                  return;
+                }
                 closeBookingModal();
                 toast.success(
                   request?.rescheduleBookingId ? "Booking rescheduled successfully." : "Booking created",

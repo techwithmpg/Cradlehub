@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { BOOKINGS_CHANGED_EVENT } from "@/lib/bookings/bookings-client-events";
 import { getCrmDriverRouteAction } from "@/lib/actions/dispatch-live-map-actions";
 import { createClient } from "@/lib/supabase/client";
+import { useWorkspaceEntityDelta } from "@/lib/workspace/entity-delta-bus";
 import {
   ArrivalDeduplicationStore,
   deriveAuthoritativeTransitionEvents,
@@ -360,6 +361,18 @@ export function useLiveCrmMapSync(input: {
       return result;
     },
     [data, resolvedBranchId, triggerToastSafely]
+  );
+
+  useWorkspaceEntityDelta(
+    resolvedBranchId && resolvedBranchId !== "default-branch" ? resolvedBranchId : null,
+    (delta) => {
+      if (delta.kind !== "booking.status_patched" && delta.kind !== "booking.upserted") return;
+      if (delta.booking.driverId !== undefined || delta.booking.deliveryType === "home_service") {
+        if (typeof document === "undefined" || document.visibilityState === "visible") {
+          void Promise.resolve(refreshRef.current?.()).catch(() => {});
+        }
+      }
+    }
   );
 
   // Realtime booking invalidations + live background GPS poll + Supabase snapshot realtime
