@@ -367,7 +367,10 @@ export function useLiveCrmMapSync(input: {
     resolvedBranchId && resolvedBranchId !== "default-branch" ? resolvedBranchId : null,
     (delta) => {
       if (delta.kind !== "booking.status_patched" && delta.kind !== "booking.upserted") return;
-      if (delta.booking.driverId !== undefined || delta.booking.deliveryType === "home_service") {
+      const isHomeServiceDelta =
+        delta.booking.deliveryType === "home_service" ||
+        (delta.booking.deliveryType == null && Boolean(delta.booking.driverId));
+      if (isHomeServiceDelta) {
         if (typeof document === "undefined" || document.visibilityState === "visible") {
           void Promise.resolve(refreshRef.current?.()).catch(() => {});
         }

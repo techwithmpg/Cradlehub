@@ -185,13 +185,16 @@ export function CrmTodayShell({
       let needsRevalidate = false;
       patchData((current) => {
         const next = patchCrmTodayDataFromDelta(current, delta);
-        if (next === current && delta.booking.driverId !== undefined) {
-          needsRevalidate = true;
+        if (next === current && delta.booking.driverId && !delta.booking.driverName) {
+          const existing = current.queueData.find((row) => row.id === delta.booking.id);
+          if (existing && delta.booking.driverId !== existing.driver_id) {
+            needsRevalidate = true;
+          }
         }
         return next;
       });
       if (needsRevalidate) {
-        void revalidate();
+        void revalidate().catch(() => {});
       }
     }
   });

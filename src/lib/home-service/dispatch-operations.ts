@@ -534,16 +534,37 @@ export async function assignHomeServiceDriver(
         attendeeId: row.attendee_id ?? null,
         customerId: row.customer_id ?? null,
         driverId: row.driver_id!,
-        vehicleJourneyId: extractVehicleJourneyIdFromMetadata(row.metadata),
+        vehicleJourneyId:
+          journeyByBookingId.get(row.id)?.journey.vehicleJourneyId ??
+          extractVehicleJourneyIdFromMetadata(row.metadata),
         startTime: row.start_time,
         endTime: row.end_time!,
         travelBufferMins: row.travel_buffer_mins ?? null,
         status: row.status,
         bookingProgressStatus: row.booking_progress_status ?? null,
-        collectionDecision: extractDriverCollectionMeta(row.metadata).decision ?? null,
+        collectionDecision:
+          journeyByBookingId.get(row.id)?.journey.collectionDecision ??
+          extractDriverCollectionMeta(row.metadata).decision ??
+          null,
       }));
 
     const requestedPassengerCount = countDistinctBookingPassengers(targetBookings);
+    const requestedPassengerKeys = Array.from(
+      new Set(
+        targetBookings.map((tb) =>
+          tb.attendee_id
+            ? `attendee:${tb.attendee_id}`
+            : tb.customer_id
+              ? `customer:${tb.customer_id}`
+              : `booking:${tb.id}`
+        )
+      )
+    );
+    const collectionRequired = targetBookings.some(
+      (tb) =>
+        (journeyByBookingId.get(tb.id)?.journey.collectionDecision ??
+          extractDriverCollectionMeta(tb.metadata).decision) !== "not_required"
+    );
     const vehicleCapacity = parseDriverVehicleCapacity(driver.metadata);
 
     if (windowEnd && windowEnd !== windowStart) {
@@ -555,10 +576,12 @@ export async function assignHomeServiceDriver(
         startTime: windowStart,
         endTime: windowEnd,
         travelBufferMins: Math.max(...targetBookings.map((tb) => tb.travel_buffer_mins ?? 0), 0) || null,
+        collectionRequired,
         targetBookingIds,
         targetOrderId: booking.order_id ?? null,
         targetVehicleJourneyId: existingVehicleJourneyId,
         requestedPassengerCount,
+        requestedPassengerKeys,
         vehicleCapacity,
         schedules: (schedulesRes?.data ?? []) as DriverScheduleRow[],
         overrides: (overridesRes?.data ?? []) as DriverOverrideRow[],
