@@ -7,8 +7,10 @@ import { BOOKINGS_CHANGED_EVENT } from "@/lib/bookings/bookings-client-events";
 import { OPTIMIZATION_CHANGED_EVENT } from "@/lib/optimization/client-events";
 import { createClient } from "@/lib/supabase/client";
 import type { LiveBoardData } from "@/lib/cradle-live/types";
+import type { OperationalEvent } from "@/lib/notifications/operational-event-contract";
 import { People, Rooms, Treatments, Alerts, Finance, Lifecycle } from "./board-panels";
 import { Dispatch } from "./board-dispatch";
+import { CradleLiveToastOverlay } from "./cradle-live-toast-overlay";
 import s from "./cradle-live-board.module.css";
 
 const timeFormat = new Intl.DateTimeFormat("en-PH", {
@@ -40,6 +42,13 @@ export function CradleLiveBoard({
     [windowError, setWindowError] = useState<string | null>(null);
   const [online, setOnline] = useState(true),
     [timeoutAt, setTimeoutAt] = useState(0);
+  const [routeEvents, setRouteEvents] = useState<OperationalEvent[]>([]);
+  const handleRouteSignal = useCallback((event: OperationalEvent) => {
+    setRouteEvents((prev) => {
+      const next = prev.filter((item) => item.dedupeKey !== event.dedupeKey);
+      return [event, ...next].slice(0, 6);
+    });
+  }, []);
   const pending = useRef<number | null>(null),
     queued = useRef(false);
   const fixture = initial.scenario === "fixture";
@@ -275,7 +284,7 @@ export function CradleLiveBoard({
             <People data={initial} />
           </div>
           <div className={s.center}>
-            <Dispatch data={initial} now={now} />
+            <Dispatch data={initial} now={now} onRouteSignal={handleRouteSignal} />
             <Rooms data={initial} />
           </div>
           <div className={s.right}>
@@ -288,6 +297,13 @@ export function CradleLiveBoard({
           <Finance data={initial} />
         </div>
       </div>
+      <CradleLiveToastOverlay
+        events={[...(initial.operationalEvents ?? []), ...routeEvents]}
+        nowMs={now}
+        online={online}
+        feedDegraded={!fixture && stale}
+        branchId={initial.branchId ?? initial.branch}
+      />
     </div>
   );
 }

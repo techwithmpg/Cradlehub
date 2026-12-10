@@ -263,7 +263,7 @@ describe("A-01 behavioral attendance regression", () => {
     expect(result.attendance?.action).toBe("clock_in");
     expect(harness.reconcileCalls).toBe(0);
     expect(harness.provisionalRows).toEqual([before]);
-    expect(harness.mutationCalls).toEqual([]);
+    expect(harness.mutationCalls.filter((m) => m.table !== "attendance_exceptions")).toEqual([]);
 
     const commit = harness.commitInputs[0] as {
       event: { action: string };

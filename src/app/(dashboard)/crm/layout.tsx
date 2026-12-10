@@ -19,6 +19,7 @@ import { InlineTip } from "@/components/agent/inline-tip";
 import { AdministrativeBookingModalProvider } from "@/components/features/bookings/administrative-booking-modal-provider";
 import { CrmBookingsRealtimeBridge } from "@/components/features/bookings/crm-bookings-realtime-bridge";
 import { CrmPendingBookingAlert } from "@/components/features/notifications/crm-pending-booking-alert";
+import { CrmOperationalAlertBar } from "@/components/features/notifications/crm-operational-alert-bar";
 import { GlobalServiceStartProvider } from "@/components/features/bookings/global-service-start-provider";
 import { GlobalServiceCompletionProvider } from "@/components/features/bookings/global-service-completion-provider";
 import { getAgentCoachAvailability } from "@/lib/agents/config";
@@ -89,6 +90,7 @@ export default async function CrmLayout({ children }: { children: React.ReactNod
         />
       ) : null}
       {branchId ? <CrmBookingsRealtimeBridge branchId={branchId} /> : null}
+      {branchId ? <CrmOperationalAlertBar branchId={branchId} role={frontDesk.role} /> : null}
       {branchId && frontDesk.role === "crm" && process.env.CRADLEHUB_PENDING_BOOKING_ALERTS_ENABLED === "true" ? (
         <CrmPendingBookingAlert branchId={branchId} userId={frontDesk.userId} />
       ) : null}

@@ -173,6 +173,7 @@ export async function calculateDrivingDistanceKm(
 
 export interface ComputedRouteResult {
   durationMinutes: number;
+  staticDurationMinutes: number | null;
   distanceMeters: number;
   encodedPolyline: string;
 }
@@ -203,7 +204,8 @@ export async function computeDrivingRouteWithPolyline(input: {
         headers: {
           "Content-Type": "application/json",
           "X-Goog-Api-Key": apiKey,
-          "X-Goog-FieldMask": "routes.polyline.encodedPolyline,routes.duration,routes.distanceMeters",
+          "X-Goog-FieldMask":
+            "routes.polyline.encodedPolyline,routes.duration,routes.staticDuration,routes.distanceMeters",
         },
         body: JSON.stringify({
           origin: toWaypoint(input.originLat, input.originLng),
@@ -229,6 +231,7 @@ export async function computeDrivingRouteWithPolyline(input: {
       routes?: {
         polyline?: { encodedPolyline?: string };
         duration?: string;
+        staticDuration?: string;
         distanceMeters?: number;
       }[];
     };
@@ -236,14 +239,23 @@ export async function computeDrivingRouteWithPolyline(input: {
     const route = data.routes?.[0];
     const encodedPolyline = route?.polyline?.encodedPolyline;
     const durationStr = route?.duration;
+    const staticDurationStr = route?.staticDuration;
     const distanceMeters = route?.distanceMeters;
     if (!encodedPolyline || !durationStr) return null;
 
     const seconds = Number.parseInt(durationStr.replace(/s$/i, ""), 10);
     if (!Number.isFinite(seconds) || seconds < 0) return null;
 
+    const staticSeconds = staticDurationStr
+      ? Number.parseInt(staticDurationStr.replace(/s$/i, ""), 10)
+      : NaN;
+
     return {
       durationMinutes: Math.max(1, Math.ceil(seconds / 60)),
+      staticDurationMinutes:
+        Number.isFinite(staticSeconds) && staticSeconds >= 0
+          ? Math.max(1, Math.ceil(staticSeconds / 60))
+          : null,
       distanceMeters:
         typeof distanceMeters === "number" && Number.isFinite(distanceMeters) && distanceMeters >= 0
           ? distanceMeters

@@ -2,6 +2,7 @@ import "server-only";
 
 import {
   getCrmBookingsCommandCenterRows,
+  getCrmPastDayUnresolvedBookings,
   getCrmUpcomingBookings,
   getCrmOrderServiceLines,
   getDailyPaymentSummary,
@@ -35,6 +36,7 @@ export type CrmBookingsOperationalInput = {
   role: string;
   date?: string;
   upcoming?: boolean;
+  dateScope?: "past";
   bookingId?: string;
   client?: SupabaseClient<Database>;
 };
@@ -45,6 +47,7 @@ export async function getCrmBookingsOperationalData({
   role,
   date: requestedDate,
   upcoming = false,
+  dateScope,
   bookingId,
   client,
 }: CrmBookingsOperationalInput): Promise<CrmBookingsOperationalData> {
@@ -72,7 +75,9 @@ export async function getCrmBookingsOperationalData({
   const [rawBookings, cashSummary, waitlistQuery] = await Promise.all([
     upcoming
       ? getCrmUpcomingBookings(branchId, today)
-      : getCrmBookingsCommandCenterRows(branchId, date),
+      : dateScope === "past"
+        ? getCrmPastDayUnresolvedBookings(branchId, today)
+        : getCrmBookingsCommandCenterRows(branchId, date),
     getDailyPaymentSummary(branchId, date),
     supabase
       .from("waitlist_requests")

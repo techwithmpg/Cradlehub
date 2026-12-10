@@ -489,6 +489,21 @@ export type PublicScanResult = {
     sessionStartedAt: string;
     workedMinutes?: number;
     creditedStartAt?: string;
+    scheduledStartAt?: string | null;
+    scheduledEndAt?: string | null;
+    earlyArrival?: boolean;
+    staleRecovered?: boolean;
+    staleShiftDate?: string | null;
+  };
+  midShiftCheck?: {
+    checkinId: string;
+    checkedInAt: string;
+    scheduledStartAt: string | null;
+    scheduledEndAt: string | null;
+    creditedStartAt: string | null;
+    earliestNormalClockOutAt: string | null;
+    branchTimezone: string;
+    earlyDepartureAllowed: boolean;
   };
   countdown?: {
     bookingId: string;

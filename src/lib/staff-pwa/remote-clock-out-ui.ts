@@ -16,6 +16,7 @@ const QUALIFYING_CODES = new Set<string>([
   "closing_duties_remain",
   "open_cash_session",
   "unregistered_device",
+  "stale_attendance_recovery_required",
 ]);
 
 export function shouldExposeRemoteClockOut(input: {

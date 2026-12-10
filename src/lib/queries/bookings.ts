@@ -600,6 +600,40 @@ export async function getCrmBookingsCommandCenterRows(branchId: string, date: st
   return getTodaysSchedule(branchId, date);
 }
 
+/**
+ * Unresolved December-onward past-day bookings requiring CRM disposition,
+ * excluding completed/cancelled/no-show rows and Sep/Nov historical exclusions.
+ */
+export async function getCrmPastDayUnresolvedBookings(
+  branchId: string,
+  businessDate: string,
+  minBookingDate = "2026-12-01",
+  client?: SupabaseJsClient<Database>
+) {
+  if (businessDate <= minBookingDate) return [];
+  const supabase = client ?? (await createClient());
+  return loadBookingRows(supabase, TODAY_SCHEDULE_SELECT_VARIANTS, async (select) => {
+    const result = await supabase
+      .from("bookings")
+      .select(select)
+      .eq("branch_id", branchId)
+      .gte("booking_date", minBookingDate)
+      .lt("booking_date", businessDate)
+      .in("status", [
+        "pending",
+        "pending_payment",
+        "pending_crm_confirmation",
+        "confirmed",
+        "in_progress",
+        "awaiting_payment",
+      ])
+      .order("booking_date", { ascending: true })
+      .order("start_time", { ascending: true })
+      .limit(200);
+    return result as QueryResult<TodayScheduleRow>;
+  });
+}
+
 /** Complete order details for an already branch-scoped CRM list. */
 export async function getCrmOrderServiceLines(
   branchId: string,

@@ -35,6 +35,7 @@ type CrmBookingsViewProps = {
   refreshAction?: (params?: {
     date?: string;
     upcoming?: boolean;
+    dateScope?: "past";
     bookingId?: string;
   }) => Promise<CrmBookingsOperationalData>;
 };
@@ -180,6 +181,7 @@ export function CrmBookingsView({
   const tab = parseTab(rawTab);
   const resolvedQuickFilter = resolveBookingQuickFilter(rawTab);
   const isUpcoming = resolvedQuickFilter.quickFilter === "upcoming";
+  const dateScope = searchParams.get("dateScope") === "past" ? ("past" as const) : undefined;
   const statusFilter = searchParams.get("status") ?? resolvedQuickFilter.legacyStatusFilter;
   const typeFilter = searchParams.get("type") ?? undefined;
   const deliveryFilter = searchParams.get("delivery") ?? undefined;
@@ -234,7 +236,7 @@ export function CrmBookingsView({
   }
 
   // Server dataset request identity
-  const requestKey = `${date}:${isUpcoming ? "upcoming" : "daily"}${
+  const requestKey = `${date}:${isUpcoming ? "upcoming" : dateScope === "past" ? "past" : "daily"}${
     inclusionTarget ? `:${inclusionTarget}` : ""
   }`;
 
@@ -242,9 +244,10 @@ export function CrmBookingsView({
     return refreshAction({
       date,
       upcoming: isUpcoming,
+      dateScope,
       bookingId: inclusionTarget,
     });
-  }, [refreshAction, date, isUpcoming, inclusionTarget]);
+  }, [refreshAction, date, isUpcoming, dateScope, inclusionTarget]);
 
   const { data, error, generation, revalidate, patchData } =
     useGenerationAwareWorkspaceSWR<CrmBookingsOperationalData>(

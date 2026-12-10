@@ -89,6 +89,7 @@ type BlockingBookingRow = {
 type ActiveCheckinQueueRow = {
   staff_id: string;
   checked_in_at: string | null;
+  scheduled_start_at?: string | null;
 };
 
 const AVAILABILITY_RPC_ROW_LIMIT = 10000;
@@ -976,7 +977,7 @@ async function getActiveCheckinQueue(params: {
   const supabase = createAdminClient();
   const { data, error } = await supabase
     .from("staff_shift_checkins")
-    .select("staff_id, checked_in_at")
+    .select("staff_id, checked_in_at, scheduled_start_at")
     .eq("branch_id", params.branchId)
     .eq("shift_date", params.date)
     .eq("status", "checked_in")
@@ -992,6 +993,9 @@ async function getActiveCheckinQueue(params: {
   for (const row of (data ?? []) as ActiveCheckinQueueRow[]) {
     const checkedInMs = Date.parse(row.checked_in_at ?? "");
     if (!Number.isFinite(checkedInMs) || checkedInMs > nowMs || checkedInMs < nowMs - 18 * 60 * 60_000) continue;
+    // Early arrival alone must not make staff available for bookings before scheduled duty begins.
+    const scheduledStartMs = row.scheduled_start_at ? Date.parse(row.scheduled_start_at) : NaN;
+    if (Number.isFinite(scheduledStartMs) && nowMs < scheduledStartMs) continue;
     if (!queue.has(row.staff_id)) queue.set(row.staff_id, queue.size + 1);
   }
 

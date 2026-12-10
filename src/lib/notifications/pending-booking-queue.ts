@@ -60,3 +60,136 @@ export async function readPendingCrmBookings(input: {
       : null,
   };
 }
+
+export type PastDayUnresolvedBookingSummary = {
+  id: string;
+  bookingDate: string;
+  orderId: string | null;
+  status: string;
+  paymentStatus: string | null;
+  progressStatus: string | null;
+  classification:
+    | "pending_unpaid"
+    | "confirmed_no_arrival"
+    | "started_uncompleted"
+    | "completed_unpaid"
+    | "paid_not_delivered"
+    | "other_unresolved";
+};
+
+export function classifyPastDayBookingState(row: {
+  status: string | null;
+  payment_status?: string | null;
+  booking_progress_status?: string | null;
+  session_started_at?: string | null;
+  session_completed_at?: string | null;
+}): PastDayUnresolvedBookingSummary["classification"] {
+  const status = row.status ?? "";
+  const paid = row.payment_status === "paid" || row.payment_status === "settled";
+  const progress = row.booking_progress_status ?? "";
+
+  if (["pending", "pending_payment", "pending_crm_confirmation"].includes(status)) {
+    return paid ? "paid_not_delivered" : "pending_unpaid";
+  }
+  if (progress === "completed" || row.session_completed_at) {
+    return paid ? "other_unresolved" : "completed_unpaid";
+  }
+  if (progress === "in_progress" || progress === "started" || row.session_started_at) {
+    return "started_uncompleted";
+  }
+  if (status === "confirmed" || status === "awaiting_payment") {
+    return paid ? "paid_not_delivered" : "confirmed_no_arrival";
+  }
+  return "other_unresolved";
+}
+
+export async function readPastDayUnresolvedBookings(input: {
+  branchId: string;
+  currentBusinessDate: string;
+  minBookingDate?: string;
+  admin?: AdminClient;
+}): Promise<{
+  count: number;
+  orderCount: number;
+  oldestDate: string | null;
+  newestDate: string | null;
+  firstBookingId: string | null;
+  items: PastDayUnresolvedBookingSummary[];
+}> {
+  const minDate = input.minBookingDate ?? "2026-12-01";
+  if (input.currentBusinessDate <= minDate) {
+    return {
+      count: 0,
+      orderCount: 0,
+      oldestDate: null,
+      newestDate: null,
+      firstBookingId: null,
+      items: [],
+    };
+  }
+
+  const admin = input.admin ?? createAdminClient();
+  const { data, error } = await admin
+    .from("bookings")
+    .select(
+      "id, booking_date, order_id, status, payment_status, booking_progress_status, session_started_at, session_completed_at"
+    )
+    .eq("branch_id", input.branchId)
+    .gte("booking_date", minDate)
+    .lt("booking_date", input.currentBusinessDate)
+    .in("status", [
+      "pending",
+      "pending_payment",
+      "pending_crm_confirmation",
+      "confirmed",
+      "in_progress",
+      "awaiting_payment",
+    ])
+    .order("booking_date", { ascending: true })
+    .order("start_time", { ascending: true })
+    .limit(200);
+
+  if (error) {
+    throw new Error("Past-day unresolved bookings could not be loaded.");
+  }
+
+  type PastRow = {
+    id: string;
+    booking_date: string;
+    order_id: string | null;
+    status: string | null;
+    payment_status: string | null;
+    booking_progress_status: string | null;
+    session_started_at: string | null;
+    session_completed_at: string | null;
+  };
+
+  const rows = ((data ?? []) as PastRow[]).filter((row) => {
+    const progress = row.booking_progress_status ?? "";
+    return progress !== "no_show" && !(progress === "completed" && row.payment_status === "paid");
+  });
+
+  const orders = new Set<string>();
+  const items: PastDayUnresolvedBookingSummary[] = rows.map((row) => {
+    orders.add(row.order_id ?? row.id);
+    return {
+      id: row.id,
+      bookingDate: row.booking_date,
+      orderId: row.order_id,
+      status: row.status ?? "pending",
+      paymentStatus: row.payment_status,
+      progressStatus: row.booking_progress_status,
+      classification: classifyPastDayBookingState(row),
+    };
+  });
+
+  const dates = items.map((item) => item.bookingDate).sort();
+  return {
+    count: items.length,
+    orderCount: orders.size,
+    oldestDate: dates[0] ?? null,
+    newestDate: dates[dates.length - 1] ?? null,
+    firstBookingId: items[0]?.id ?? null,
+    items,
+  };
+}

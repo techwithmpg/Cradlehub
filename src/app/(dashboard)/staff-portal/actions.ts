@@ -163,7 +163,9 @@ export async function resolvePortalClockOutEligibilityAction(): Promise<StaffPor
 
   const openCheckinResult = await admin
     .from("staff_shift_checkins")
-    .select("id, branch_id, attendance_expected_end_at")
+    .select(
+      "id, branch_id, shift_date, attendance_business_date, attendance_expected_end_at, latest_normal_clock_out_at, hard_cutoff_at"
+    )
     .eq("staff_id", staff.id)
     .eq("status", "checked_in")
     .is("checked_out_at", null)
@@ -238,6 +240,27 @@ export async function resolvePortalClockOutEligibilityAction(): Promise<StaffPor
 
   try {
     const policy = await recalculateAttendanceClockOutPolicy(admin, openCheckinResult.data.id);
+
+    const openDate =
+      openCheckinResult.data.attendance_business_date ?? openCheckinResult.data.shift_date;
+    const currentBusinessDate = await getProviderBusinessDate();
+    const cutoffIso =
+      policy.hardCutoffAt ?? policy.latestNormalClockOutAt ?? policy.expectedClockOutAt;
+    const cutoffMs = cutoffIso ? Date.parse(cutoffIso) : NaN;
+    const isStalePriorDayShift =
+      Boolean(openDate && openDate < currentBusinessDate) &&
+      !policy.hasActiveAssignment &&
+      Number.isFinite(cutoffMs) &&
+      Date.now() > cutoffMs + 120 * 60_000;
+
+    if (isStalePriorDayShift) {
+      return portalAvailabilityCopy({
+        code: "stale_attendance_recovery_required",
+        eligible: false,
+        expectedClockOutAt: policy.expectedClockOutAt,
+        nextAssignmentAt: policy.nextAssignmentAt,
+      });
+    }
 
     const code = !registeredDevice ? "unregistered_device" : policy.portalEligibilityReason;
 

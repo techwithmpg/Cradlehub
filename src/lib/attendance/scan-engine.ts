@@ -73,6 +73,8 @@ export type ScanRequestContext = {
   userAgent?: string | null;
   ipAddress?: string | null;
   location?: AttendanceLocation | null;
+  intentionalEarlyDeparture?: boolean;
+  earlyDepartureReason?: string | null;
 };
 
 function blockedGeofenceResult(reason: GeofenceFailure): PublicScanResult {
@@ -2125,6 +2127,8 @@ function toOpenIntentCheckin(checkin: CheckinRow): OpenAttendanceIntentCheckin {
     checkedOutAt: checkin.checked_out_at,
     scheduledStartAt: checkin.scheduled_start_at ?? null,
     scheduledEndAt: checkin.scheduled_end_at ?? null,
+    earliestNormalClockOutAt: checkin.earliest_normal_clock_out_at ?? null,
+    latestNormalClockOutAt: checkin.latest_normal_clock_out_at ?? null,
     shiftDate: checkin.shift_date,
     shiftType: checkin.shift_type,
     shiftInstanceKey: checkin.shift_instance_key ?? null,
@@ -2446,8 +2450,10 @@ function blockedClockInIntent(
   }
   const windowLabel =
     earlyArrivalMinutes === EARLY_ARRIVAL_LIMIT_MINUTES
-      ? "two hours"
-      : `${earlyArrivalMinutes} minutes`;
+      ? "eight hours"
+      : earlyArrivalMinutes === 120
+        ? "two hours"
+        : `${earlyArrivalMinutes} minutes`;
   return {
     ...scanIntent,
     type: "outside_schedule_window",
@@ -2749,6 +2755,7 @@ async function processAttendanceScan(
     timezone: branchNow.timezone,
     settings,
     schedule: schedule.resolvedSchedule,
+    intentionalEarlyDeparture: ctx.intentionalEarlyDeparture,
     activeCheckin: activeCheckin ? toOpenIntentCheckin(activeCheckin) : null,
   });
   const scanIntent =
@@ -2850,6 +2857,10 @@ async function processAttendanceScan(
         attendanceExpectedEndAt: activeCheckin.attendance_expected_end_at,
         latestNormalClockOutAt: activeCheckin.latest_normal_clock_out_at,
         scheduledEndAt: activeCheckin.scheduled_end_at,
+        verifiedCompletionAt:
+          typeof activeCheckin.attendance_policy_snapshot?.sourceCompletionAt === "string"
+            ? activeCheckin.attendance_policy_snapshot.sourceCompletionAt
+            : null,
         nowIso,
       });
 
@@ -2921,7 +2932,7 @@ async function processAttendanceScan(
         scanIntent.requiresRecovery ||
         (scanIntent.type !== "clock_in" && !(attendanceV2 && scanIntent.type === "early_clock_in")) ||
         currentMetrics.lateMinutes > 0;
-      const earlyArrival = attendanceV2 && (scanIntent.type === "early_clock_in" || scanIntent.type === "clock_in");
+      const earlyArrival = attendanceV2 && scanIntent.type === "early_clock_in";
       const greeting = buildAttendanceGreeting({
         staffId: device.staff_id,
         nickname: staffNickname,
@@ -2946,6 +2957,11 @@ async function processAttendanceScan(
             shiftLabel: attendanceSchedule.shiftType,
             occurredAt: nowIso,
             sessionStartedAt: nowIso,
+            scheduledStartAt: attendanceSchedule.scheduledStartAt,
+            scheduledEndAt: attendanceSchedule.scheduledEndAt,
+            earlyArrival,
+            staleRecovered: true,
+            staleShiftDate: activeCheckin.shift_date,
             ...(earlyArrival && attendanceSchedule.scheduledStartAt
               ? {
                   creditedStartAt: new Date(
@@ -3040,6 +3056,121 @@ async function processAttendanceScan(
       return recoveryRow.operation_result;
     }
 
+    const earliestClockOutIso =
+      activeCheckin.earliest_normal_clock_out_at ??
+      (activeCheckin.scheduled_end_at
+        ? new Date(
+            Date.parse(activeCheckin.scheduled_end_at) -
+              settings.early_leave_threshold_minutes * 60_000
+          ).toISOString()
+        : null);
+    const earliestClockOutMs = earliestClockOutIso ? Date.parse(earliestClockOutIso) : NaN;
+    const isBeforeNormalClockOutWindow =
+      Number.isFinite(earliestClockOutMs) && Date.parse(nowIso) < earliestClockOutMs;
+
+    if (isBeforeNormalClockOutWindow && !ctx.intentionalEarlyDeparture) {
+      const checkedInLabel = new Intl.DateTimeFormat("en-US", {
+        timeZone: settings.timezone,
+        hour: "numeric",
+        minute: "2-digit",
+      }).format(new Date(activeCheckin.checked_in_at));
+      const scheduledEndLabel = activeCheckin.scheduled_end_at
+        ? new Intl.DateTimeFormat("en-US", {
+            timeZone: settings.timezone,
+            hour: "numeric",
+            minute: "2-digit",
+          }).format(new Date(activeCheckin.scheduled_end_at))
+        : null;
+      const infoMessage = scheduledEndLabel
+        ? `You clocked in at ${checkedInLabel}. Your scheduled shift ends at ${scheduledEndLabel}. No changes were made to your attendance.`
+        : `You clocked in at ${checkedInLabel}. No changes were made to your attendance.`;
+      const result = success("You are already clocked in", infoMessage, {
+        outcome: "noop",
+        reasonCode: "already_checked_in",
+        securityNote: "No changes were made to your attendance.",
+        midShiftCheck: {
+          checkinId: activeCheckin.id,
+          checkedInAt: activeCheckin.checked_in_at,
+          scheduledStartAt: activeCheckin.scheduled_start_at ?? null,
+          scheduledEndAt: activeCheckin.scheduled_end_at ?? null,
+          creditedStartAt: readAttendanceCredit(activeCheckin.attendance_policy_snapshot)?.creditedStartAt ?? null,
+          earliestNormalClockOutAt: earliestClockOutIso,
+          branchTimezone: settings.timezone,
+          earlyDepartureAllowed: !dynamicPolicy.hasActiveAssignment && dynamicPolicy.snapshot?.hasOpenCashSession !== true,
+        },
+      });
+      const committed = await commit(admin, {
+        event: {
+          branchId: activeCheckin.branch_id,
+          qrPointId: point.id,
+          staffId: device.staff_id,
+          deviceId: device.id,
+          checkinId: activeCheckin.id,
+          scanType: "attendance",
+          action: "duplicate_scan",
+          outcome: "noop",
+          reasonCode: "already_checked_in",
+          message: "Mid-shift verification scan: staff is already clocked in.",
+          requestId: ctx.requestId,
+          userAgent: ctx.userAgent,
+          ipAddress: ctx.ipAddress,
+          metadata: {
+            midShiftVerification: true,
+            earliestNormalClockOutAt: earliestClockOutIso,
+            scannedAt: nowIso,
+            ...testMetadata,
+          },
+          isTest,
+        },
+        result,
+        deviceScanType: "attendance",
+      });
+      return committed.result;
+    }
+
+    if (ctx.intentionalEarlyDeparture) {
+      const trimmedReason = ctx.earlyDepartureReason?.trim() ?? "";
+      if (!trimmedReason) {
+        return withOperationId(
+          blocked(
+            "Reason required for early departure",
+            "Enter a brief reason before confirming an early clock-out.",
+            {
+              reasonCode: "early_departure_reason_required",
+              securityNote: "No attendance change was recorded.",
+            }
+          ),
+          normalizeAttendanceOperationId(ctx.requestId)
+        );
+      }
+      if (dynamicPolicy.hasActiveAssignment) {
+        return withOperationId(
+          blocked(
+            "Complete your current assignment first",
+            "You still have an active treatment or dispatch assignment in progress.",
+            {
+              reasonCode: "active_assignment",
+              securityNote: "No attendance change was recorded.",
+            }
+          ),
+          normalizeAttendanceOperationId(ctx.requestId)
+        );
+      }
+      if (dynamicPolicy.snapshot?.hasOpenCashSession === true) {
+        return withOperationId(
+          blocked(
+            "Hand over open cash session first",
+            "Close or hand over your open cash drawer before leaving early.",
+            {
+              reasonCode: "open_cash_session",
+              securityNote: "No attendance change was recorded.",
+            }
+          ),
+          normalizeAttendanceOperationId(ctx.requestId)
+        );
+      }
+    }
+
     const metrics = computeAttendanceMetrics({
       checkedInAt: activeCheckin.checked_in_at,
       credit: readAttendanceCredit(activeCheckin.attendance_policy_snapshot) ?? undefined,
@@ -3084,7 +3215,7 @@ async function processAttendanceScan(
       requestId: ctx.requestId,
       businessDate: branchNow.businessDate,
     });
-    const result = success(greeting.title, greeting.message, {
+      const result = success(greeting.title, greeting.message, {
       reasonCode: clockOutReasonCode,
       severity: needsClockOutReview ? "warning" : "success",
       reviewLabel: attendanceReviewLabel(clockOutReviewReason, needsClockOutReview),
@@ -3098,6 +3229,8 @@ async function processAttendanceScan(
         occurredAt: nowIso,
         sessionStartedAt: activeCheckin.checked_in_at,
         workedMinutes: metrics.workedMinutes,
+        scheduledStartAt: activeCheckin.scheduled_start_at ?? null,
+        scheduledEndAt: activeCheckin.scheduled_end_at ?? null,
       },
     });
 
@@ -3167,6 +3300,12 @@ async function processAttendanceScan(
           openShiftIsCurrentBusinessDay,
           scannedBranchId: point.branch_id,
           attendanceRecordBranchId: activeCheckin.branch_id,
+          ...(ctx.intentionalEarlyDeparture
+            ? {
+                intentionalEarlyDeparture: true,
+                earlyDepartureReason: ctx.earlyDepartureReason?.trim() ?? null,
+              }
+            : {}),
         },
         isTest,
       },
@@ -3491,7 +3630,7 @@ async function processAttendanceScan(
     requestId: ctx.requestId,
     businessDate: branchNow.businessDate,
   });
-  const earlyArrival = attendanceV2 && (scanIntent.type === "early_clock_in" || scanIntent.type === "clock_in");
+  const earlyArrival = attendanceV2 && scanIntent.type === "early_clock_in";
   const shiftStartLabel = attendanceSchedule.scheduledStartAt
     ? new Intl.DateTimeFormat("en-US", {
         timeZone: settings.timezone,
@@ -3502,7 +3641,7 @@ async function processAttendanceScan(
   const result = success(
     earlyArrival ? "Early arrival recorded" : greeting.title,
     earlyArrival
-      ? `Your shift starts at ${shiftStartLabel}. Working time starts then.`
+      ? `Your shift starts at ${shiftStartLabel}. Working time will begin automatically.`
       : greeting.message,
     {
       reasonCode: scanIntent.reasonCode,
@@ -3517,11 +3656,15 @@ async function processAttendanceScan(
         shiftLabel: attendanceSchedule.shiftType,
         occurredAt: nowIso,
         sessionStartedAt: nowIso,
-        creditedStartAt: attendanceV2
-          ? new Date(
-              Math.max(Date.parse(nowIso), Date.parse(attendanceSchedule.scheduledStartAt!))
-            ).toISOString()
-          : undefined,
+        scheduledStartAt: attendanceSchedule.scheduledStartAt,
+        scheduledEndAt: attendanceSchedule.scheduledEndAt,
+        earlyArrival,
+        creditedStartAt:
+          attendanceV2 && attendanceSchedule.scheduledStartAt
+            ? new Date(
+                Math.max(Date.parse(nowIso), Date.parse(attendanceSchedule.scheduledStartAt))
+              ).toISOString()
+            : undefined,
       },
     }
   );

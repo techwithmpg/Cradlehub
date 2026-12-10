@@ -2,7 +2,7 @@ import type { AttendanceScheduleSelection } from "@/lib/attendance/attendance-in
 import type { ResolvedStaffSchedule } from "@/lib/schedule/resolve-staff-schedule";
 import { EARLY_ARRIVAL_LIMIT_MINUTES } from "@/lib/attendance/v2-policy";
 
-/** Owner policy: earliest ordinary clock-in is exactly 60 minutes before shift start. */
+/** Owner policy: earliest ordinary V1 clock-in is 60 minutes; unified V2 early arrival is 480 minutes (8 hours). */
 export const EARLIEST_CLOCK_IN_MINUTES = 60;
 
 export function mayOpenScheduledAttendance(input: {

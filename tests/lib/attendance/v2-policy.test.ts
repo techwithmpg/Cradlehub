@@ -80,12 +80,14 @@ describe("V2 single-scan arrival and credited working time", () => {
         scanIso: "2026-11-16T03:54Z",
         schedule: intent.schedule,
         resolvedSchedule: schedule,
+        attendanceV2: false,
       })
     ).toBe(false);
   });
   it.each([
     ["2026-11-16T03:00Z", true],
-    ["2026-11-16T02:59:59Z", false],
+    ["2026-11-15T21:00Z", true],
+    ["2026-11-15T20:59:59Z", false],
     [start, true],
     ["2026-11-16T05:15Z", true],
     [end, false],
