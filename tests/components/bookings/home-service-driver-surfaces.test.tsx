@@ -278,7 +278,9 @@ describe("Home-service driver UI in QuickBookingForm & Cradle Intake", () => {
       expect(screen.getByText(/malcom patem · Available for selected time/i)).toBeTruthy();
     });
 
-    const conflictOption = screen.getByText(/Alternate Driver · Transport conflict/i) as HTMLOptionElement;
+    const conflictOption = screen.getByText(
+      /Alternate Driver · Transport conflict/i
+    ) as HTMLOptionElement;
     expect(conflictOption.disabled).toBe(true);
 
     fireEvent.change(select, { target: { value: DRIVER_MV } });

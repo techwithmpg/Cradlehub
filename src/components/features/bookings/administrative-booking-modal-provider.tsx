@@ -243,11 +243,7 @@ export function AdministrativeBookingModalProvider({
                 <div className="grid justify-items-center gap-3">
                   <p role="alert">{optionsError}</p>
                   <div className="flex items-center gap-2">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={closeBookingModal}
-                    >
+                    <Button type="button" variant="outline" onClick={closeBookingModal}>
                       Close
                     </Button>
                     <Button
@@ -267,12 +263,7 @@ export function AdministrativeBookingModalProvider({
                     <Loader2 className="size-4 animate-spin" />
                     {!bookingContext ? "Loading booking options…" : "Loading customer…"}
                   </div>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={closeBookingModal}
-                  >
+                  <Button type="button" variant="outline" size="sm" onClick={closeBookingModal}>
                     Close
                   </Button>
                 </>
@@ -313,7 +304,9 @@ export function AdministrativeBookingModalProvider({
                 }
                 closeBookingModal();
                 toast.success(
-                  request?.rescheduleBookingId ? "Booking rescheduled successfully." : "Booking created",
+                  request?.rescheduleBookingId
+                    ? "Booking rescheduled successfully."
+                    : "Booking created",
                   {
                     description:
                       (result as { warning?: string }).warning ??

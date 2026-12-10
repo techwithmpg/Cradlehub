@@ -88,10 +88,19 @@ export function AssignmentRecommendationCard({
         opacity: candidate.status === "unavailable" ? 0.65 : 1,
       }}
     >
-      <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12 }}>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "flex-start",
+          justifyContent: "space-between",
+          gap: 12,
+        }}
+      >
         <div style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-            <span style={{ fontSize: 13, fontWeight: 700, color: "var(--cs-text)" }}>{candidate.displayName}</span>
+            <span style={{ fontSize: 13, fontWeight: 700, color: "var(--cs-text)" }}>
+              {candidate.displayName}
+            </span>
             <span
               style={{
                 fontSize: 10,
@@ -124,7 +133,15 @@ export function AssignmentRecommendationCard({
             )}
           </div>
 
-          <div style={{ fontSize: 11, color: "var(--cs-text-muted)", display: "flex", gap: 10, flexWrap: "wrap" }}>
+          <div
+            style={{
+              fontSize: 11,
+              color: "var(--cs-text-muted)",
+              display: "flex",
+              gap: 10,
+              flexWrap: "wrap",
+            }}
+          >
             <span>{candidate.roleLabel}</span>
             {candidate.tier && <span>Tier {candidate.tier}</span>}
             {candidate.workloadCount !== undefined && (
@@ -150,8 +167,17 @@ export function AssignmentRecommendationCard({
 
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
           <div style={{ textAlign: "right" }}>
-            <div style={{ fontSize: 16, fontWeight: 800, color: "var(--cs-text)" }}>{candidate.score}</div>
-            <div style={{ fontSize: 9, color: "var(--cs-text-muted)", textTransform: "uppercase", letterSpacing: "0.04em" }}>
+            <div style={{ fontSize: 16, fontWeight: 800, color: "var(--cs-text)" }}>
+              {candidate.score}
+            </div>
+            <div
+              style={{
+                fontSize: 9,
+                color: "var(--cs-text-muted)",
+                textTransform: "uppercase",
+                letterSpacing: "0.04em",
+              }}
+            >
               score
             </div>
           </div>
@@ -172,7 +198,11 @@ export function AssignmentRecommendationCard({
                 opacity: canAssign || isAssigned ? 1 : 0.55,
               }}
             >
-              {isAssigned ? "Assigned" : candidate.status === "unavailable" ? "Unavailable" : assignLabel}
+              {isAssigned
+                ? "Assigned"
+                : candidate.status === "unavailable"
+                  ? "Unavailable"
+                  : assignLabel}
             </button>
           )}
         </div>

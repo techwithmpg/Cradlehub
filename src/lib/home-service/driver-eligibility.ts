@@ -49,7 +49,10 @@ export function countDistinctBookingPassengers(
       : row.customer_id
         ? `customer:${row.customer_id}`
         : `booking:${row.id}`;
-    const linePax = typeof row.pax === "number" && Number.isFinite(row.pax) && row.pax > 0 ? Math.round(row.pax) : 1;
+    const linePax =
+      typeof row.pax === "number" && Number.isFinite(row.pax) && row.pax > 0
+        ? Math.round(row.pax)
+        : 1;
     const prev = paxByIdentity.get(key) ?? 0;
     if (linePax > prev) {
       paxByIdentity.set(key, linePax);
@@ -488,8 +491,8 @@ export function evaluateDriverEligibilityForWindow(params: {
         const sameOrder = Boolean(params.targetOrderId && trip.orderId === params.targetOrderId);
         const sameVehicleJourney = Boolean(
           params.targetVehicleJourneyId &&
-            trip.vehicleJourneyId &&
-            trip.vehicleJourneyId === params.targetVehicleJourneyId
+          trip.vehicleJourneyId &&
+          trip.vehicleJourneyId === params.targetVehicleJourneyId
         );
 
         if (sameOrder || sameVehicleJourney) {

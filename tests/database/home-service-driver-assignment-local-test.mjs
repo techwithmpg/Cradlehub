@@ -83,10 +83,7 @@ async function expectError(promise, substring) {
     await promise;
   } catch (err) {
     const msg = String(err?.message ?? err);
-    assert.ok(
-      msg.includes(substring),
-      `Expected error containing "${substring}", got "${msg}"`
-    );
+    assert.ok(msg.includes(substring), `Expected error containing "${substring}", got "${msg}"`);
     return;
   }
   assert.fail(`Expected failure containing "${substring}" but succeeded.`);
@@ -110,11 +107,10 @@ async function main() {
   );
 
   const logFd = fs.openSync(path.join(TMP_CLUSTER, "pg.log"), "w");
-  const pgProc = spawn(
-    path.join(PG_BIN_DIR, "postgres.exe"),
-    ["-D", dataDir, "-p", String(port)],
-    { stdio: ["ignore", logFd, logFd], windowsHide: true }
-  );
+  const pgProc = spawn(path.join(PG_BIN_DIR, "postgres.exe"), ["-D", dataDir, "-p", String(port)], {
+    stdio: ["ignore", logFd, logFd],
+    windowsHide: true,
+  });
 
   const dbConfig = {
     host: "127.0.0.1",
@@ -203,7 +199,9 @@ async function main() {
       const legacyAdmin = new Client({ ...dbConfig, database: "db_legacy" });
       await legacyAdmin.connect();
       try {
-        await legacyAdmin.query("grant usage on schema public to anon, authenticated, service_role");
+        await legacyAdmin.query(
+          "grant usage on schema public to anon, authenticated, service_role"
+        );
         await legacyAdmin.query(readSql("tests/database/driver-unified-fixture.sql"));
         await legacyAdmin.query(`
           alter table public.bookings
@@ -230,7 +228,9 @@ async function main() {
           );
         `);
         // P0 Check: migration MUST compile, install, and run cleanly WITHOUT driver_unified_private schema!
-        const migSqlCheck = readSql("supabase/migrations/20261210140000_home_service_driver_assignment_integrity.sql");
+        const migSqlCheck = readSql(
+          "supabase/migrations/20261210140000_home_service_driver_assignment_integrity.sql"
+        );
         await legacyAdmin.query(migSqlCheck);
         const legBranch = "10000000-0000-4000-8000-000000000099";
         const legCrmAuth = "20000000-0000-4000-8000-000000000099";
@@ -245,12 +245,21 @@ async function main() {
           insert into public.bookings(id, branch_id, delivery_type, status, start_time, end_time) values
             ('${legBookId}', '${legBranch}', 'home_service', 'confirmed', '10:00:00', '11:00:00');
         `);
-        const legRes = await withSession({ ...dbConfig, database: "db_legacy" }, { sub: legCrmAuth, role: "authenticated" }, (c) =>
-          c.query("select public.assign_home_service_driver_atomic($1, $2, $3) as res", [legBranch, [legBookId], legDrvId])
+        const legRes = await withSession(
+          { ...dbConfig, database: "db_legacy" },
+          { sub: legCrmAuth, role: "authenticated" },
+          (c) =>
+            c.query("select public.assign_home_service_driver_atomic($1, $2, $3) as res", [
+              legBranch,
+              [legBookId],
+              legDrvId,
+            ])
         );
         assert.equal(legRes.rows[0].res.ok, true);
         assert.equal(legRes.rows[0].res.unifiedJourneySynced, false);
-        console.log("[PASS] Clean-schema DDL check (compiles & executes without driver_unified_private)");
+        console.log(
+          "[PASS] Clean-schema DDL check (compiles & executes without driver_unified_private)"
+        );
       } finally {
         await legacyAdmin.end().catch(() => {});
       }
@@ -327,11 +336,21 @@ async function main() {
         update driver_unified_private.control set enabled = true where id;
       `);
 
-      const TODAY = (await admin.query("select (now() at time zone 'Asia/Manila')::date::text as d")).rows[0].d;
-      const FUTURE_S5 = (await admin.query("select ((now() at time zone 'Asia/Manila')::date + 2)::text as d")).rows[0].d;
-      const FUTURE_S6 = (await admin.query("select ((now() at time zone 'Asia/Manila')::date + 3)::text as d")).rows[0].d;
-      const FUTURE_S7 = (await admin.query("select ((now() at time zone 'Asia/Manila')::date + 4)::text as d")).rows[0].d;
-      const FUTURE_S8 = (await admin.query("select ((now() at time zone 'Asia/Manila')::date + 5)::text as d")).rows[0].d;
+      const TODAY = (
+        await admin.query("select (now() at time zone 'Asia/Manila')::date::text as d")
+      ).rows[0].d;
+      const FUTURE_S5 = (
+        await admin.query("select ((now() at time zone 'Asia/Manila')::date + 2)::text as d")
+      ).rows[0].d;
+      const FUTURE_S6 = (
+        await admin.query("select ((now() at time zone 'Asia/Manila')::date + 3)::text as d")
+      ).rows[0].d;
+      const FUTURE_S7 = (
+        await admin.query("select ((now() at time zone 'Asia/Manila')::date + 4)::text as d")
+      ).rows[0].d;
+      const FUTURE_S8 = (
+        await admin.query("select ((now() at time zone 'Asia/Manila')::date + 5)::text as d")
+      ).rows[0].d;
 
       // Helper to seed a booking directly as superuser
       async function seedBooking(id, opts = {}) {
@@ -371,7 +390,9 @@ async function main() {
             await anon.query("begin");
             await anon.query("set local role anon");
             await anon.query("select public.assign_home_service_driver_atomic($1, $2, $3)", [
-              BRANCH_ID, [B_SEC], DRV_MV_ID,
+              BRANCH_ID,
+              [B_SEC],
+              DRV_MV_ID,
             ]);
           } finally {
             await anon.query("rollback").catch(() => {});
@@ -384,7 +405,9 @@ async function main() {
       await expectError(
         withSession(dbConfig, { sub: DRV_A_AUTH, role: "authenticated" }, (c) =>
           c.query("select public.assign_home_service_driver_atomic($1, $2, $3)", [
-            BRANCH_ID, [B_SEC], DRV_MV_ID,
+            BRANCH_ID,
+            [B_SEC],
+            DRV_MV_ID,
           ])
         ),
         "crm_authorization_required"
@@ -393,7 +416,9 @@ async function main() {
       await expectError(
         withSession(dbConfig, { sub: OTHER_CRM_AUTH, role: "authenticated" }, (c) =>
           c.query("select public.assign_home_service_driver_atomic($1, $2, $3)", [
-            BRANCH_ID, [B_SEC], DRV_MV_ID,
+            BRANCH_ID,
+            [B_SEC],
+            DRV_MV_ID,
           ])
         ),
         "branch_scope_mismatch"
@@ -478,7 +503,10 @@ async function main() {
       await c2O4.end();
       await s2ManualPromise;
       const elapsed = Date.now() - tStart;
-      assert.ok(elapsed >= 120, `Scenario 2: Manual RPC must block on shared driver_o4_commit lock (elapsed=${elapsed}ms)`);
+      assert.ok(
+        elapsed >= 120,
+        `Scenario 2: Manual RPC must block on shared driver_o4_commit lock (elapsed=${elapsed}ms)`
+      );
       assert.ok(s2ManualErr && /driver_transport_window_conflict/.test(s2ManualErr.message));
       console.log("[PASS] Scenario 2: Manual vs Optimizer shared lock & conflict serialization");
 
@@ -494,8 +522,10 @@ async function main() {
       );
 
       // Verify MV sees S3_BOOKING in driver_unified_snapshot
-      const mvSnapBefore = await withSession(dbConfig, { sub: DRV_A_AUTH, role: "authenticated" }, (c) =>
-        c.query("select public.driver_unified_snapshot($1) as rows", [S3_BOOKING])
+      const mvSnapBefore = await withSession(
+        dbConfig,
+        { sub: DRV_A_AUTH, role: "authenticated" },
+        (c) => c.query("select public.driver_unified_snapshot($1) as rows", [S3_BOOKING])
       );
       assert.equal(mvSnapBefore.rows[0].rows.length, 1, "MV should see trip after assignment");
 
@@ -540,17 +570,27 @@ async function main() {
         [S3_BOOKING]
       );
       assert.equal(afterUnassign.rows[0].driver_id, null);
-      assert.equal(afterUnassign.rows[0].meta_col_drv, null, "Unassign must clear driver_collection.collectionDriverId in metadata");
+      assert.equal(
+        afterUnassign.rows[0].meta_col_drv,
+        null,
+        "Unassign must clear driver_collection.collectionDriverId in metadata"
+      );
       assert.equal(afterUnassign.rows[0].j_drv, null);
       assert.equal(afterUnassign.rows[0].delivery_driver_id, null);
       assert.equal(afterUnassign.rows[0].collection_driver_id, null);
       assert.equal(afterUnassign.rows[0].stage, "review");
       assert.equal(afterUnassign.rows[0].reason, "driver_unassigned");
 
-      const mvSnapAfter = await withSession(dbConfig, { sub: DRV_A_AUTH, role: "authenticated" }, (c) =>
-        c.query("select public.driver_unified_snapshot($1) as rows", [S3_BOOKING])
+      const mvSnapAfter = await withSession(
+        dbConfig,
+        { sub: DRV_A_AUTH, role: "authenticated" },
+        (c) => c.query("select public.driver_unified_snapshot($1) as rows", [S3_BOOKING])
       );
-      assert.equal(mvSnapAfter.rows[0].rows.length, 0, "Unassigned driver must immediately lose trip snapshot access");
+      assert.equal(
+        mvSnapAfter.rows[0].rows.length,
+        0,
+        "Unassigned driver must immediately lose trip snapshot access"
+      );
       console.log("[PASS] Scenario 3: Assignment vs Unassignment & snapshot access revocation");
 
       // ── Scenario 4: Assignment vs Journey Progression (pickup_enroute lock) ──
@@ -558,7 +598,9 @@ async function main() {
       await seedBooking(S4_BOOKING, { start: "17:00:00", end: "18:00:00" });
       await withSession(dbConfig, { sub: CRM1_AUTH, role: "authenticated" }, (c) =>
         c.query("select public.assign_home_service_driver_atomic($1, $2, $3)", [
-          BRANCH_ID, [S4_BOOKING], DRV_MV_ID,
+          BRANCH_ID,
+          [S4_BOOKING],
+          DRV_MV_ID,
         ])
       );
 
@@ -570,7 +612,12 @@ async function main() {
             requestId: crypto.randomUUID(),
             expectedRevision: 1,
             action: "start",
-            point: { lat: 10.6765, lng: 122.9509, accuracyMeters: 12, observedAt: new Date().toISOString() },
+            point: {
+              lat: 10.6765,
+              lng: 122.9509,
+              accuracyMeters: 12,
+              observedAt: new Date().toISOString(),
+            },
           },
         ])
       );
@@ -578,7 +625,9 @@ async function main() {
       await expectError(
         withSession(dbConfig, { sub: CRM2_AUTH, role: "authenticated" }, (c) =>
           c.query("select public.assign_home_service_driver_atomic($1, $2, $3)", [
-            BRANCH_ID, [S4_BOOKING], DRV_B_ID,
+            BRANCH_ID,
+            [S4_BOOKING],
+            DRV_B_ID,
           ])
         ),
         "locked_delivery_leg_cannot_reassign"
@@ -590,8 +639,20 @@ async function main() {
       const B_GRP_1 = crypto.randomUUID();
       const B_GRP_2 = crypto.randomUUID();
       // Same customer CUST_1 across 2 treatment lines = 1 distinct passenger (fits capacity=2)
-      await seedBooking(B_GRP_1, { date: FUTURE_S5, orderId: O_GRP, customerId: CUST_1, start: "18:30:00", end: "19:30:00" });
-      await seedBooking(B_GRP_2, { date: FUTURE_S5, orderId: O_GRP, customerId: CUST_1, start: "18:30:00", end: "19:30:00" });
+      await seedBooking(B_GRP_1, {
+        date: FUTURE_S5,
+        orderId: O_GRP,
+        customerId: CUST_1,
+        start: "18:30:00",
+        end: "19:30:00",
+      });
+      await seedBooking(B_GRP_2, {
+        date: FUTURE_S5,
+        orderId: O_GRP,
+        customerId: CUST_1,
+        start: "18:30:00",
+        end: "19:30:00",
+      });
 
       // Seed existing pre-pickup collection approval on B_GRP_1 BEFORE reassignment
       const O_GRP_3 = crypto.randomUUID();
@@ -599,14 +660,34 @@ async function main() {
       const B_CAP_2 = crypto.randomUUID();
       const B_CAP_3 = crypto.randomUUID();
       // 3 distinct customers -> exceeds MV capacity=2
-      await seedBooking(B_CAP_1, { date: FUTURE_S5, orderId: O_GRP_3, customerId: CUST_1, start: "20:45:00", end: "21:45:00" });
-      await seedBooking(B_CAP_2, { date: FUTURE_S5, orderId: O_GRP_3, customerId: CUST_2, start: "20:45:00", end: "21:45:00" });
-      await seedBooking(B_CAP_3, { date: FUTURE_S5, orderId: O_GRP_3, customerId: CUST_3, start: "20:45:00", end: "21:45:00" });
+      await seedBooking(B_CAP_1, {
+        date: FUTURE_S5,
+        orderId: O_GRP_3,
+        customerId: CUST_1,
+        start: "20:45:00",
+        end: "21:45:00",
+      });
+      await seedBooking(B_CAP_2, {
+        date: FUTURE_S5,
+        orderId: O_GRP_3,
+        customerId: CUST_2,
+        start: "20:45:00",
+        end: "21:45:00",
+      });
+      await seedBooking(B_CAP_3, {
+        date: FUTURE_S5,
+        orderId: O_GRP_3,
+        customerId: CUST_3,
+        start: "20:45:00",
+        end: "21:45:00",
+      });
 
       await expectError(
         withSession(dbConfig, { sub: CRM1_AUTH, role: "authenticated" }, (c) =>
           c.query("select public.assign_home_service_driver_atomic($1, $2, $3)", [
-            BRANCH_ID, [B_CAP_1, B_CAP_2, B_CAP_3], DRV_MV_ID,
+            BRANCH_ID,
+            [B_CAP_1, B_CAP_2, B_CAP_3],
+            DRV_MV_ID,
           ])
         ),
         "driver_pool_capacity_exceeded"
@@ -634,19 +715,26 @@ async function main() {
       // Pre-approve independent departure (`not_required`) on B_GRP_1/B_GRP_2 and then change delivery driver to DRV_B
       await withSession(dbConfig, { sub: CRM1_AUTH, role: "authenticated" }, (c) =>
         c.query("select public.assign_home_service_driver_atomic($1, $2, $3)", [
-          BRANCH_ID, [B_GRP_1, B_GRP_2], DRV_MV_ID,
+          BRANCH_ID,
+          [B_GRP_1, B_GRP_2],
+          DRV_MV_ID,
         ])
       );
-      await admin.query(`
+      await admin.query(
+        `
         update driver_unified_private.journeys
         set collection_decision = 'not_required',
             collection_driver_id = '${DRV_MV_ID}',
             collection_approval_metadata = '{"decision":"not_required","source":"crm","approvedBy":"${CRM1_ID}"}'::jsonb
         where booking_id = any($1)
-      `, [[B_GRP_1, B_GRP_2]]);
+      `,
+        [[B_GRP_1, B_GRP_2]]
+      );
       await withSession(dbConfig, { sub: CRM1_AUTH, role: "authenticated" }, (c) =>
         c.query("select public.assign_home_service_driver_atomic($1, $2, $3, null, true)", [
-          BRANCH_ID, [B_GRP_1, B_GRP_2], DRV_B_ID,
+          BRANCH_ID,
+          [B_GRP_1, B_GRP_2],
+          DRV_B_ID,
         ])
       );
       const colPreserved = await admin.query(
@@ -654,11 +742,22 @@ async function main() {
         [[B_GRP_1, B_GRP_2]]
       );
       assert.equal(colPreserved.rows.length, 2);
-      assert.equal(colPreserved.rows[0].vehicle_journey_id, colPreserved.rows[1].vehicle_journey_id);
+      assert.equal(
+        colPreserved.rows[0].vehicle_journey_id,
+        colPreserved.rows[1].vehicle_journey_id
+      );
       for (const r of colPreserved.rows) {
         assert.equal(r.delivery_driver_id, DRV_B_ID);
-        assert.equal(r.collection_driver_id, DRV_MV_ID, "Explicit collection driver must be preserved");
-        assert.equal(r.collection_decision, "not_required", "Approved collection decision must be preserved");
+        assert.equal(
+          r.collection_driver_id,
+          DRV_MV_ID,
+          "Explicit collection driver must be preserved"
+        );
+        assert.equal(
+          r.collection_decision,
+          "not_required",
+          "Approved collection decision must be preserved"
+        );
         assert.equal(r.approved_by, CRM1_ID, "Collection approval metadata must be preserved");
       }
       const B_OUT_OF_SHIFT = crypto.randomUUID();
@@ -666,7 +765,9 @@ async function main() {
       await expectError(
         withSession(dbConfig, { sub: CRM1_AUTH, role: "authenticated" }, (c) =>
           c.query("select public.assign_home_service_driver_atomic($1, $2, $3)", [
-            BRANCH_ID, [B_OUT_OF_SHIFT], DRV_MV_ID,
+            BRANCH_ID,
+            [B_OUT_OF_SHIFT],
+            DRV_MV_ID,
           ])
         ),
         "driver_not_scheduled_on_date"
@@ -678,22 +779,50 @@ async function main() {
       const B_D1 = crypto.randomUUID();
       const B_D2 = crypto.randomUUID();
       const B_D3 = crypto.randomUUID();
-      await seedBooking(B_D1, { date: FUTURE_S5, orderId: O_DEDUP, customerId: CUST_1, start: "10:00:00", end: "11:00:00" });
-      await seedBooking(B_D2, { date: FUTURE_S5, orderId: O_DEDUP, customerId: CUST_2, start: "10:00:00", end: "11:00:00" });
-      await seedBooking(B_D3, { date: FUTURE_S5, orderId: O_DEDUP, customerId: CUST_1, start: "10:00:00", end: "11:00:00" });
+      await seedBooking(B_D1, {
+        date: FUTURE_S5,
+        orderId: O_DEDUP,
+        customerId: CUST_1,
+        start: "10:00:00",
+        end: "11:00:00",
+      });
+      await seedBooking(B_D2, {
+        date: FUTURE_S5,
+        orderId: O_DEDUP,
+        customerId: CUST_2,
+        start: "10:00:00",
+        end: "11:00:00",
+      });
+      await seedBooking(B_D3, {
+        date: FUTURE_S5,
+        orderId: O_DEDUP,
+        customerId: CUST_1,
+        start: "10:00:00",
+        end: "11:00:00",
+      });
       await withSession(dbConfig, { sub: CRM1_AUTH, role: "authenticated" }, (c) =>
         c.query("select public.assign_home_service_driver_atomic($1, $2, $3)", [
-          BRANCH_ID, [B_D1, B_D2], DRV_MV_ID,
+          BRANCH_ID,
+          [B_D1, B_D2],
+          DRV_MV_ID,
         ])
       );
       const dedupRes = await withSession(dbConfig, { sub: CRM1_AUTH, role: "authenticated" }, (c) =>
         c.query("select public.assign_home_service_driver_atomic($1, $2, $3) as res", [
-          BRANCH_ID, [B_D3], DRV_MV_ID,
+          BRANCH_ID,
+          [B_D3],
+          DRV_MV_ID,
         ])
       );
-      assert.equal(dedupRes.rows[0].res.ok, true, "Same customer additional line in pooled order must not double-count seat");
+      assert.equal(
+        dedupRes.rows[0].res.ok,
+        true,
+        "Same customer additional line in pooled order must not double-count seat"
+      );
 
-      console.log("[PASS] Scenario 5 + CR-05: Group vs Individual, distinct customer capacity & collection preservation");
+      console.log(
+        "[PASS] Scenario 5 + CR-05: Group vs Individual, distinct customer capacity & collection preservation"
+      );
 
       // ── Scenario 6: Booking replay vs subsequent reassignment ──
       const S6_BOOKING = crypto.randomUUID();
@@ -721,14 +850,23 @@ async function main() {
         ),
         "concurrent_assignment_modification"
       );
-      const s6Check = await admin.query("select driver_id from public.bookings where id = $1", [S6_BOOKING]);
+      const s6Check = await admin.query("select driver_id from public.bookings where id = $1", [
+        S6_BOOKING,
+      ]);
       assert.equal(s6Check.rows[0].driver_id, DRV_B_ID);
-      console.log("[PASS] Scenario 6: Stale booking replay never overwrites subsequent reassignment");
+      console.log(
+        "[PASS] Scenario 6: Stale booking replay never overwrites subsequent reassignment"
+      );
 
       // ── Scenario 7: Transaction failure during group commitment leaves zero partial writes ──
       const B_PART_OK = crypto.randomUUID();
       const B_PART_LOCKED = crypto.randomUUID();
-      await seedBooking(B_PART_OK, { date: FUTURE_S7, start: "12:00:00", end: "12:40:00", tracking: "not_started" });
+      await seedBooking(B_PART_OK, {
+        date: FUTURE_S7,
+        start: "12:00:00",
+        end: "12:40:00",
+        tracking: "not_started",
+      });
       await seedBooking(B_PART_LOCKED, {
         date: FUTURE_S7,
         start: "12:00:00",
@@ -739,7 +877,9 @@ async function main() {
       await expectError(
         withSession(dbConfig, { sub: CRM1_AUTH, role: "authenticated" }, (c) =>
           c.query("select public.assign_home_service_driver_atomic($1, $2, $3)", [
-            BRANCH_ID, [B_PART_OK, B_PART_LOCKED], DRV_MV_ID,
+            BRANCH_ID,
+            [B_PART_OK, B_PART_LOCKED],
+            DRV_MV_ID,
           ])
         ),
         "locked_journey_cannot_reassign"
@@ -748,18 +888,31 @@ async function main() {
         "select b.driver_id, (select count(*)::int from driver_unified_private.journeys j where j.booking_id = b.id) as j_cnt from public.bookings b where b.id = $1",
         [B_PART_OK]
       );
-      assert.equal(s7Check.rows[0].driver_id, null, "Rolled-back group commit must leave B_PART_OK unassigned");
-      assert.equal(s7Check.rows[0].j_cnt, 0, "Rolled-back group commit must leave zero partial journey rows");
-      console.log("[PASS] Scenario 7: Failed group commit rolls back atomically with zero partial state");
+      assert.equal(
+        s7Check.rows[0].driver_id,
+        null,
+        "Rolled-back group commit must leave B_PART_OK unassigned"
+      );
+      assert.equal(
+        s7Check.rows[0].j_cnt,
+        0,
+        "Rolled-back group commit must leave zero partial journey rows"
+      );
+      console.log(
+        "[PASS] Scenario 7: Failed group commit rolls back atomically with zero partial state"
+      );
 
       // ── Scenario 8: Retry after successful commitment whose response was lost ──
       const S8_BOOKING = crypto.randomUUID();
       await seedBooking(S8_BOOKING, { date: FUTURE_S8, start: "21:00:00", end: "21:30:00" });
-      const firstCall = await withSession(dbConfig, { sub: CRM1_AUTH, role: "authenticated" }, (c) =>
-        c.query(
-          "select public.assign_home_service_driver_atomic($1, $2, $3, null, true, null, true, null, $4) as res",
-          [BRANCH_ID, [S8_BOOKING], DRV_B_ID, "lost-resp-req-8"]
-        )
+      const firstCall = await withSession(
+        dbConfig,
+        { sub: CRM1_AUTH, role: "authenticated" },
+        (c) =>
+          c.query(
+            "select public.assign_home_service_driver_atomic($1, $2, $3, null, true, null, true, null, $4) as res",
+            [BRANCH_ID, [S8_BOOKING], DRV_B_ID, "lost-resp-req-8"]
+          )
       );
       assert.equal(firstCall.rows[0].res.idempotentReplay, false);
 
@@ -769,11 +922,14 @@ async function main() {
       );
 
       // Lost response retry arrives with identical requestId & original expectedDriverId=null
-      const retryCall = await withSession(dbConfig, { sub: CRM1_AUTH, role: "authenticated" }, (c) =>
-        c.query(
-          "select public.assign_home_service_driver_atomic($1, $2, $3, null, true, null, true, null, $4) as res",
-          [BRANCH_ID, [S8_BOOKING], DRV_B_ID, "lost-resp-req-8"]
-        )
+      const retryCall = await withSession(
+        dbConfig,
+        { sub: CRM1_AUTH, role: "authenticated" },
+        (c) =>
+          c.query(
+            "select public.assign_home_service_driver_atomic($1, $2, $3, null, true, null, true, null, $4) as res",
+            [BRANCH_ID, [S8_BOOKING], DRV_B_ID, "lost-resp-req-8"]
+          )
       );
       assert.equal(retryCall.rows[0].res.ok, true);
       assert.equal(retryCall.rows[0].res.idempotentReplay, true);
@@ -782,8 +938,14 @@ async function main() {
         "select (select revision from driver_unified_private.journeys where booking_id = $1) as rev, (select count(*)::int from driver_unified_private.events where booking_id = $1) as ev_cnt, (select count(*)::int from driver_unified_private.push where booking_id = $1) as push_cnt",
         [S8_BOOKING]
       );
-      assert.deepEqual(afterCounts.rows[0], beforeCounts.rows[0], "Idempotent retry must not bump revision or duplicate events/push");
-      console.log("[PASS] Scenario 8: Lost-response retry succeeds idempotently with zero duplicate side effects");
+      assert.deepEqual(
+        afterCounts.rows[0],
+        beforeCounts.rows[0],
+        "Idempotent retry must not bump revision or duplicate events/push"
+      );
+      console.log(
+        "[PASS] Scenario 8: Lost-response retry succeeds idempotently with zero duplicate side effects"
+      );
 
       console.log("ALL 8 PG CONCURRENCY + SECURITY + MIGRATION TESTS PASSED!");
     } finally {
@@ -791,9 +953,13 @@ async function main() {
     }
   } finally {
     try {
-      execFileSync(path.join(PG_BIN_DIR, "pg_ctl.exe"), ["stop", "-D", dataDir, "-m", "immediate"], {
-        stdio: "ignore",
-      });
+      execFileSync(
+        path.join(PG_BIN_DIR, "pg_ctl.exe"),
+        ["stop", "-D", dataDir, "-m", "immediate"],
+        {
+          stdio: "ignore",
+        }
+      );
     } catch {
       pgProc.kill();
     }

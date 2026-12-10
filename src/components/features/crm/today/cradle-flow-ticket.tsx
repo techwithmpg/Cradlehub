@@ -49,7 +49,10 @@ function formatTime(value: string | null | undefined): string {
   }`;
 }
 
-function formatEndTime(start: string | null | undefined, durationMins: number | null | undefined): string | null {
+function formatEndTime(
+  start: string | null | undefined,
+  durationMins: number | null | undefined
+): string | null {
   if (!start || !durationMins) return null;
   const [hRaw, mRaw] = start.split(":").map(Number);
   if (!Number.isFinite(hRaw)) return null;
@@ -94,7 +97,9 @@ export function CradleFlowTicket({
     const isGroupHomeService = group.lines.some((line) => isHomeServiceVisit(line));
     const hsGroupLines = group.lines.filter((line) => isHomeServiceVisit(line));
     const groupDriverNames = [
-      ...new Set(hsGroupLines.map((line) => line.driver_name).filter((n): n is string => Boolean(n))),
+      ...new Set(
+        hsGroupLines.map((line) => line.driver_name).filter((n): n is string => Boolean(n))
+      ),
     ];
     const hasUnassignedGroupDriver = hsGroupLines.some((line) => !line.driver_id);
     const allGroupDriversLocked =
@@ -162,9 +167,7 @@ export function CradleFlowTicket({
               </span>
               <span
                 className={`rounded px-1.5 py-0.5 text-[10px] font-extrabold uppercase ${
-                  isPaid
-                    ? "bg-emerald-100 text-emerald-900"
-                    : "bg-amber-100 text-amber-900"
+                  isPaid ? "bg-emerald-100 text-emerald-900" : "bg-amber-100 text-amber-900"
                 }`}
               >
                 {isPaid
@@ -184,9 +187,7 @@ export function CradleFlowTicket({
               <span className="text-[10px] font-bold uppercase tracking-wider text-[#9C8878] block">
                 Service Recipients
               </span>
-              <span className="font-bold text-[#1E1916]">
-                {guests.join(", ")}
-              </span>
+              <span className="font-bold text-[#1E1916]">{guests.join(", ")}</span>
             </div>
             <div>
               <span className="text-[10px] font-bold uppercase tracking-wider text-[#9C8878] block">
@@ -264,8 +265,8 @@ export function CradleFlowTicket({
   const missingTherapist = !booking.staff_name && stage === "waiting";
   const due = getCradleFlowBalance(booking);
   const paid = getCradleFlowAmountPaid(booking);
-  const orderPayable = booking.order_id ? booking.order_total_amount ?? null : null;
-  const displayTotal = booking.order_id ? orderPayable : booking.price_paid ?? null;
+  const orderPayable = booking.order_id ? (booking.order_total_amount ?? null) : null;
+  const displayTotal = booking.order_id ? orderPayable : (booking.price_paid ?? null);
   const endTimeLabel = formatEndTime(booking.start_time, booking.service_duration);
   const isPaid = due <= 0 && paid > 0;
 
@@ -344,7 +345,10 @@ export function CradleFlowTicket({
           ) : null}
 
           <span className="font-mono text-xs text-[#8C7E70]">
-            · {booking.order_id ? `Order #${booking.order_id.slice(0, 8)}` : `Ref #${booking.id.slice(0, 8)}`}
+            ·{" "}
+            {booking.order_id
+              ? `Order #${booking.order_id.slice(0, 8)}`
+              : `Ref #${booking.id.slice(0, 8)}`}
           </span>
         </div>
 

@@ -201,8 +201,8 @@ export async function getCrmTodayOperationalData(params: {
     .map((b) => b.id);
   const missingDriverIds = [
     ...new Set(
-      Object.values(driverIdMap).filter(
-        (id): id is string => Boolean(id && !joinedDriverNames.has(id))
+      Object.values(driverIdMap).filter((id): id is string =>
+        Boolean(id && !joinedDriverNames.has(id))
       )
     ),
   ];
@@ -234,7 +234,9 @@ export async function getCrmTodayOperationalData(params: {
       ? readDispatchJourneys(admin, branchId).catch(() => [] as DispatchJourney[])
       : Promise.resolve([] as DispatchJourney[]),
   ]);
-  const journeyByBookingId = new Map(dispatchJourneys.map((item) => [item.journey.bookingId, item]));
+  const journeyByBookingId = new Map(
+    dispatchJourneys.map((item) => [item.journey.bookingId, item])
+  );
   const driverNameMap: Record<string, string> = {
     ...Object.fromEntries(joinedDriverNames),
     ...fetchedDriverNameMap,
@@ -295,8 +297,15 @@ export async function getCrmTodayOperationalData(params: {
       customer_name: first(b.customers)?.full_name ?? null,
       customer_phone: first(b.customers)?.phone ?? null,
       service_name: first(b.services)?.name ?? null,
-      service_duration: (params.includeOpenTreatments ? b.session_duration_minutes_snapshot : null) ?? first(b.services)?.duration_minutes ?? null,
-      staff_name: first(b.staff) ? (first(b.staff)!.nickname?.trim() || first(b.staff)!.full_name?.trim() || getStaffAdminName(first(b.staff)!)) : null,
+      service_duration:
+        (params.includeOpenTreatments ? b.session_duration_minutes_snapshot : null) ??
+        first(b.services)?.duration_minutes ??
+        null,
+      staff_name: first(b.staff)
+        ? first(b.staff)!.nickname?.trim() ||
+          first(b.staff)!.full_name?.trim() ||
+          getStaffAdminName(first(b.staff)!)
+        : null,
       staff_id: first(b.staff)?.id ?? null,
       requested_staff_id: b.requested_staff_id ?? null,
       therapist_selection_source: b.therapist_selection_source ?? "legacy_unknown",
@@ -368,5 +377,3 @@ export async function getCrmTodayOperationalData(params: {
     readinessAvailable: readiness !== null,
   };
 }
-
-

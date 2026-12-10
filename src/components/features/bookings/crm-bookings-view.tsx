@@ -9,10 +9,7 @@
 
 import { useCallback, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import {
-  BookingsWorkspace,
-  type BookingWorkspaceTab,
-} from "./bookings-workspace";
+import { BookingsWorkspace, type BookingWorkspaceTab } from "./bookings-workspace";
 import { resolveBookingQuickFilter } from "@/lib/bookings/bookings-workspace-filters";
 import { resolveBookingReferenceSource } from "@/lib/bookings/booking-source";
 import { useSheetNativeReferences } from "@/components/features/crm/master-sheet/use-sheet-native-references";
@@ -221,10 +218,7 @@ export function CrmBookingsView({
   // alter the server request identity.
   const [inclusionTarget, setInclusionTarget] = useState<string | undefined>(() => {
     if (initialData.selectedOutsideWindow && isUpcoming) return requestedBookingId;
-    if (
-      requestedBookingId &&
-      !initialData.bookings.some((b) => b.id === requestedBookingId)
-    ) {
+    if (requestedBookingId && !initialData.bookings.some((b) => b.id === requestedBookingId)) {
       return requestedBookingId;
     }
     return undefined;
@@ -248,8 +242,7 @@ export function CrmBookingsView({
     setPrevScope({ date, isUpcoming });
     const currentBookings = initialData.bookings;
     const needed =
-      requestedBookingId &&
-      !currentBookings.some((b) => b.id === requestedBookingId)
+      requestedBookingId && !currentBookings.some((b) => b.id === requestedBookingId)
         ? requestedBookingId
         : undefined;
     if (inclusionTarget !== needed) {
@@ -305,10 +298,7 @@ export function CrmBookingsView({
   // If user navigates via searchParams to an unloaded booking during lifecycle,
   // set inclusionTarget to trigger authoritative inclusion.
   const activeBookings = data?.bookings ?? initialData.bookings;
-  if (
-    requestedBookingId &&
-    !activeBookings.some((b) => b.id === requestedBookingId)
-  ) {
+  if (requestedBookingId && !activeBookings.some((b) => b.id === requestedBookingId)) {
     if (inclusionTarget !== requestedBookingId) {
       setInclusionTarget(requestedBookingId);
     }
@@ -390,4 +380,3 @@ export function CrmBookingsView({
     </>
   );
 }
-

@@ -6,7 +6,11 @@ import {
   AdminOverlayFooter,
   AdminOverlayHeader,
 } from "@/components/shared/overlays";
-import { formatCradleFlowMoney, getCradleFlowServiceRecipientName, type CradleFlowBooking } from "@/lib/crm/cradle-flow";
+import {
+  formatCradleFlowMoney,
+  getCradleFlowServiceRecipientName,
+  type CradleFlowBooking,
+} from "@/lib/crm/cradle-flow";
 import { resolveBookingPartyIdentity } from "@/lib/bookings/booking-party-identity";
 import { TherapistProvenanceBadge } from "@/components/features/bookings/therapist-provenance-badge";
 import type { CradleFlowGroup } from "./cradle-flow-display";
@@ -89,7 +93,14 @@ export function CradleFlowGroupDialog({
               >
                 <div className="flex items-center justify-between gap-2 text-sm">
                   <strong>Service for: {getCradleFlowServiceRecipientName(line)}</strong>
-                  <span className="ml-2 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-900">{resolveBookingPartyIdentity({ bookedBy: line.customer_name, serviceRecipient: getCradleFlowServiceRecipientName(line) }).roleLabel}</span>
+                  <span className="ml-2 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-900">
+                    {
+                      resolveBookingPartyIdentity({
+                        bookedBy: line.customer_name,
+                        serviceRecipient: getCradleFlowServiceRecipientName(line),
+                      }).roleLabel
+                    }
+                  </span>
                   <span className="capitalize text-xs">
                     {line.booking_progress_status?.replaceAll("_", " ") ??
                       line.status.replaceAll("_", " ")}

@@ -29,16 +29,7 @@ function EmptyContextCard({
   value: string;
   href: string;
 }) {
-  return (
-    <CrmStatCard
-      title={label}
-      value={value}
-      icon={icon}
-      href={href}
-      tone="neutral"
-      compact
-    />
-  );
+  return <CrmStatCard title={label} value={value} icon={icon} href={href} tone="neutral" compact />;
 }
 
 export function CradleFlowWorkflow({

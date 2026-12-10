@@ -107,7 +107,9 @@ function getBroadcastChannel(): BroadcastChannel | null {
  */
 export function emitWorkspaceEntityDelta(delta: WorkspaceEntityDelta): void {
   if (typeof window === "undefined") return;
-  window.dispatchEvent(new CustomEvent<WorkspaceEntityDelta>(WORKSPACE_ENTITY_DELTA_EVENT, { detail: delta }));
+  window.dispatchEvent(
+    new CustomEvent<WorkspaceEntityDelta>(WORKSPACE_ENTITY_DELTA_EVENT, { detail: delta })
+  );
   try {
     getBroadcastChannel()?.postMessage(delta);
   } catch {

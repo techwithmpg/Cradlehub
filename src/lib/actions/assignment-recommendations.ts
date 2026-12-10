@@ -27,11 +27,16 @@ const recommendSchema = z.object({
 
 type RecCtx =
   | { error: string }
-  | { supabase: Awaited<ReturnType<typeof createClient>>; me: { id: string; branch_id: string; system_role: string } };
+  | {
+      supabase: Awaited<ReturnType<typeof createClient>>;
+      me: { id: string; branch_id: string; system_role: string };
+    };
 
 async function requireRecommendationAccess(): Promise<RecCtx> {
   const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
   if (!user) return { error: "Not logged in" };
 
   if (isDevAuthBypassEnabled()) {
@@ -54,8 +59,7 @@ async function requireRecommendationAccess(): Promise<RecCtx> {
     .maybeSingle();
 
   if (!me) return { error: "No active staff record" };
-  if (!canAccessCrmWorkspace(me.system_role))
-    return { error: "Insufficient permissions" };
+  if (!canAccessCrmWorkspace(me.system_role)) return { error: "Insufficient permissions" };
 
   return { supabase, me: { id: me.id, branch_id: me.branch_id, system_role: me.system_role } };
 }
@@ -227,7 +231,10 @@ const prospectiveDriverSchema = z.object({
   branchId: z.string().uuid().optional(),
   bookingDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Valid booking date is required"),
   startTime: z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/, "Valid start time is required"),
-  endTime: z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/).optional(),
+  endTime: z
+    .string()
+    .regex(/^\d{2}:\d{2}(:\d{2})?$/)
+    .optional(),
   durationMinutes: z.number().int().min(15).max(720).optional(),
   travelBufferMins: z.number().int().min(0).max(240).nullable().optional(),
   attendeeCount: z.number().int().min(1).max(12).optional(),

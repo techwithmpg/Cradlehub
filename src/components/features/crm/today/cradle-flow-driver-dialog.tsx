@@ -62,9 +62,7 @@ export function CradleFlowDriverDialog({
       onAssigned();
       onOpenChange(false);
     } catch (failure) {
-      setError(
-        failure instanceof Error ? failure.message : "Could not update driver assignment."
-      );
+      setError(failure instanceof Error ? failure.message : "Could not update driver assignment.");
     } finally {
       savingRef.current = false;
       setSaving(false);
@@ -125,7 +123,9 @@ export function CradleFlowDriverDialog({
               disabled={saving}
               className="size-3.5 rounded accent-[#1F4E33]"
             />
-            <span>Apply driver assignment to compatible home-service lines in this group order</span>
+            <span>
+              Apply driver assignment to compatible home-service lines in this group order
+            </span>
           </label>
         ) : null}
 

@@ -49,10 +49,8 @@ export function WorkspaceEntityDeltaBridge({ branchId }: { branchId: string }) {
                 typeof row.booking_progress_status === "string"
                   ? row.booking_progress_status
                   : null,
-              paymentStatus:
-                typeof row.payment_status === "string" ? row.payment_status : null,
-              paymentMethod:
-                typeof row.payment_method === "string" ? row.payment_method : null,
+              paymentStatus: typeof row.payment_status === "string" ? row.payment_status : null,
+              paymentMethod: typeof row.payment_method === "string" ? row.payment_method : null,
               amountPaid:
                 typeof row.amount_paid === "number"
                   ? row.amount_paid
@@ -64,8 +62,7 @@ export function WorkspaceEntityDeltaBridge({ branchId }: { branchId: string }) {
               resourceId: typeof row.resource_id === "string" ? row.resource_id : null,
               startTime: typeof row.start_time === "string" ? row.start_time : undefined,
               endTime: typeof row.end_time === "string" ? row.end_time : undefined,
-              deliveryType:
-                typeof row.delivery_type === "string" ? row.delivery_type : null,
+              deliveryType: typeof row.delivery_type === "string" ? row.delivery_type : null,
             },
           });
         }
@@ -111,9 +108,7 @@ export function WorkspaceEntityDeltaBridge({ branchId }: { branchId: string }) {
               amount: 0,
               paymentMethod: "cash",
               occurredAt:
-                typeof row.created_at === "string"
-                  ? row.created_at
-                  : new Date().toISOString(),
+                typeof row.created_at === "string" ? row.created_at : new Date().toISOString(),
             },
           });
         }
@@ -152,10 +147,7 @@ export function WorkspaceEntityDeltaBridge({ branchId }: { branchId: string }) {
             emitWorkspaceDomainEvent({
               name: "room.changed",
               branchId,
-              payload:
-                typeof row.entity_id === "string"
-                  ? { resourceId: row.entity_id }
-                  : {},
+              payload: typeof row.entity_id === "string" ? { resourceId: row.entity_id } : {},
             });
           }
 

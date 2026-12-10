@@ -3,7 +3,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { APIProvider, Map as GoogleMap, Marker, useMap, useMapsLibrary } from "@vis.gl/react-google-maps";
+import {
+  APIProvider,
+  Map as GoogleMap,
+  Marker,
+  useMap,
+  useMapsLibrary,
+} from "@vis.gl/react-google-maps";
 import { AlertTriangle, LocateFixed, MapPin, Navigation, RefreshCw } from "lucide-react";
 import { updateBookingProgressAction } from "@/app/(dashboard)/staff-portal/actions";
 import { recordAssignedDriverLiveLocationAction } from "@/app/(dashboard)/staff/driver/map/live-location-action";
@@ -29,7 +35,8 @@ function routeDistanceMeters(a: Location, b: Location): number {
   const rad = Math.PI / 180;
   const dLat = (b.lat - a.lat) * rad;
   const dLng = (b.lng - a.lng) * rad;
-  const x = Math.sin(dLat / 2) ** 2 +
+  const x =
+    Math.sin(dLat / 2) ** 2 +
     Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLng / 2) ** 2;
   return 6371000 * 2 * Math.atan2(Math.sqrt(x), Math.sqrt(1 - x));
 }
@@ -40,13 +47,21 @@ function CombinedRoadOverlay({ encodedPolyline }: { encodedPolyline: string }) {
   useEffect(() => {
     if (!map || !geometry || !encodedPolyline) return;
     let points: google.maps.LatLng[];
-    try { points = geometry.encoding.decodePath(encodedPolyline); } catch { return; }
+    try {
+      points = geometry.encoding.decodePath(encodedPolyline);
+    } catch {
+      return;
+    }
     if (!points.length) return;
     const line = new google.maps.Polyline({
-      map, path: points, strokeColor: "#146c47", strokeWeight: 6, strokeOpacity: 0.95,
+      map,
+      path: points,
+      strokeColor: "#146c47",
+      strokeWeight: 6,
+      strokeOpacity: 0.95,
     });
     const bounds = new google.maps.LatLngBounds();
-    points.forEach(point => bounds.extend(point));
+    points.forEach((point) => bounds.extend(point));
     map.fitBounds(bounds, 50);
     return () => line.setMap(null);
   }, [encodedPolyline, geometry, map]);
@@ -107,9 +122,15 @@ export function DriverCombinedDispatchMap({
   }, []);
 
   useEffect(() => {
-    const onVisible = () => { if (document.visibilityState === "visible") void refresh(); };
-    const onPush = () => { void refresh(); };
-    const timer = window.setInterval(() => { if (document.visibilityState === "visible") void refresh(); }, POLL_MS);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void refresh();
+    };
+    const onPush = () => {
+      void refresh();
+    };
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") void refresh();
+    }, POLL_MS);
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("online", onVisible);
     window.addEventListener("focus", onVisible);
@@ -174,7 +195,9 @@ export function DriverCombinedDispatchMap({
     setRouteError(null);
     try {
       const result = await calculateDriverCombinedRouteAction({
-        date: snapshotRef.current.date, originLat: point.lat, originLng: point.lng,
+        date: snapshotRef.current.date,
+        originLat: point.lat,
+        originLng: point.lng,
       });
       if (version !== requestVersion.current) return;
       if (snapshotRef.current.fingerprint !== nextFingerprint) return;
@@ -191,7 +214,9 @@ export function DriverCombinedDispatchMap({
       if (version === requestVersion.current) {
         lastCalculated.current = { at: Date.now(), pos: point, fingerprint: nextFingerprint };
         setRoute(null);
-        setRouteError("Road route is unavailable. Check your connection or ask CRM for assistance.");
+        setRouteError(
+          "Road route is unavailable. Check your connection or ask CRM for assistance."
+        );
       }
     } finally {
       if (version === requestVersion.current) setRouting(false);
@@ -212,34 +237,45 @@ export function DriverCombinedDispatchMap({
 
   // A valid, currently assigned en-route trip is required before sending GPS
   // to CRM. No location samples are submitted before Start travel or after Arrived.
-  const activeTrip = snapshot.trips.find((job) =>
-    job.bookingProgressStatus === "travel_started" &&
-    ["confirmed", "in_progress"].includes(job.bookingStatus) &&
-    job.dispatchStatus === "in_route"
-  ) ?? null;
+  const activeTrip =
+    snapshot.trips.find(
+      (job) =>
+        job.bookingProgressStatus === "travel_started" &&
+        ["confirmed", "in_progress"].includes(job.bookingStatus) &&
+        job.dispatchStatus === "in_route"
+    ) ?? null;
 
   useEffect(() => {
-    if (!activeTrip || !origin || accuracy === null ||
-        accuracy <= 0 || accuracy > 150 ||
-        document.visibilityState !== "visible") return;
+    if (
+      !activeTrip ||
+      !origin ||
+      accuracy === null ||
+      accuracy <= 0 ||
+      accuracy > 150 ||
+      document.visibilityState !== "visible"
+    )
+      return;
     const previous = lastGpsWrite.current;
-    if (previous?.bookingId === activeTrip.id &&
-        Date.now() - previous.at < 30000) return;
+    if (previous?.bookingId === activeTrip.id && Date.now() - previous.at < 30000) return;
 
     // This guard is updated before the network request to prevent bursts from
     // watchPosition callbacks. The server also requires current assignment and
     // at least 20 seconds between snapshots.
     lastGpsWrite.current = {
-      at: Date.now(), bookingId: activeTrip.id, position: origin,
+      at: Date.now(),
+      bookingId: activeTrip.id,
+      position: origin,
     };
     void recordAssignedDriverLiveLocationAction({
       bookingId: activeTrip.id,
       lat: origin.lat,
       lng: origin.lng,
       accuracyMeters: accuracy,
-    }).then((result) => {
-      setLastShare(result.ok ? "sent" : "error");
-    }).catch(() => setLastShare("error"));
+    })
+      .then((result) => {
+        setLastShare(result.ok ? "sent" : "error");
+      })
+      .catch(() => setLastShare("error"));
   }, [activeTrip, origin, accuracy]);
 
   function advanceTrip(bookingId: string, nextStatus: "travel_started" | "arrived") {
@@ -262,13 +298,18 @@ export function DriverCombinedDispatchMap({
   }
 
   const ordered = useMemo(() => {
-    const lookup = new Map(snapshot.navigable.map(job => [job.id, job]));
-    return route?.stopIds.map(id => lookup.get(id)).filter((job): job is NonNullable<typeof job> => Boolean(job)) ??
-      snapshot.navigable.slice(0, 8);
+    const lookup = new Map(snapshot.navigable.map((job) => [job.id, job]));
+    return (
+      route?.stopIds
+        .map((id) => lookup.get(id))
+        .filter((job): job is NonNullable<typeof job> => Boolean(job)) ??
+      snapshot.navigable.slice(0, 8)
+    );
   }, [route, snapshot.navigable]);
   const next = ordered[0];
   const nextAction = next ? getNextDriverAction(next) : null;
-  const mapCenter = origin ?? (next ? { lat: next.lat!, lng: next.lng! } : { lat: 10.676, lng: 122.956 });
+  const mapCenter =
+    origin ?? (next ? { lat: next.lat!, lng: next.lng! } : { lat: 10.676, lng: 122.956 });
   const pendingStops = snapshot.navigable.length - ordered.length;
 
   return (
@@ -277,7 +318,9 @@ export function DriverCombinedDispatchMap({
         <div className="flex items-center justify-between gap-3">
           <div>
             <p className="sp-kicker text-[#C8A96B]">Driver live dispatch</p>
-            <h1 className="font-display mt-1 text-[24px] font-normal leading-tight text-[#FFFDF8]">Combined route</h1>
+            <h1 className="font-display mt-1 text-[24px] font-normal leading-tight text-[#FFFDF8]">
+              Combined route
+            </h1>
           </div>
           <span className="rounded-full border border-white/15 bg-white/10 px-3 py-1 text-[11px] font-semibold text-[#EEE3CA]">
             {snapshot.navigable.length} route stop{snapshot.navigable.length === 1 ? "" : "s"}
@@ -288,20 +331,34 @@ export function DriverCombinedDispatchMap({
         </p>
         {route ? (
           <p className="mt-1.5 font-mono text-xs text-[#EEE3CA]">
-            {route.durationSeconds !== null ? `Est. driving ${Math.ceil(route.durationSeconds / 60)} min` : "Driving ETA unavailable"}
-            {route.distanceMeters !== null ? ` · ${(route.distanceMeters / 1000).toFixed(1)} km` : ""}
+            {route.durationSeconds !== null
+              ? `Est. driving ${Math.ceil(route.durationSeconds / 60)} min`
+              : "Driving ETA unavailable"}
+            {route.distanceMeters !== null
+              ? ` · ${(route.distanceMeters / 1000).toFixed(1)} km`
+              : ""}
           </p>
         ) : null}
       </header>
       {MAPS_KEY && (next || origin) ? (
         <div className="relative h-[48dvh] min-h-[300px] overflow-hidden rounded-[22px] border border-[#DEDFD5] bg-[#EDF0E7]">
           <APIProvider apiKey={MAPS_KEY}>
-            <GoogleMap defaultCenter={mapCenter} defaultZoom={13} gestureHandling="greedy"
-              mapTypeControl={false} streetViewControl={false} fullscreenControl={false}
-              style={{ width: "100%", height: "100%" }}>
+            <GoogleMap
+              defaultCenter={mapCenter}
+              defaultZoom={13}
+              gestureHandling="greedy"
+              mapTypeControl={false}
+              streetViewControl={false}
+              fullscreenControl={false}
+              style={{ width: "100%", height: "100%" }}
+            >
               {ordered.map((job, index) => (
-                <Marker key={job.id} position={{lat:job.lat!,lng:job.lng!}}
-                  label={String(index + 1)} title={`Stop ${index + 1}: ${job.customerName}`} />
+                <Marker
+                  key={job.id}
+                  position={{ lat: job.lat!, lng: job.lng! }}
+                  label={String(index + 1)}
+                  title={`Stop ${index + 1}: ${job.customerName}`}
+                />
               ))}
               {origin ? <Marker position={origin} title="Your current GPS position" /> : null}
               {route ? <CombinedRoadOverlay encodedPolyline={route.encodedPolyline} /> : null}
@@ -310,13 +367,31 @@ export function DriverCombinedDispatchMap({
         </div>
       ) : (
         <div className="rounded-xl border border-[#d2e0d3] bg-[#eef2ed] p-5 text-sm">
-          {MAPS_KEY ? "No confirmed routes assigned for this date." : "In-app map is not configured. Contact CRM."}
+          {MAPS_KEY
+            ? "No confirmed routes assigned for this date."
+            : "In-app map is not configured. Contact CRM."}
         </div>
       )}
-      {fetchError ? <p role="alert" className="text-sm text-red-800">{fetchError}</p> : null}
-      {gpsError ? <p role="status" className="text-sm text-amber-800">{gpsError}</p> : null}
-      {routeError ? <p role="status" className="text-sm text-amber-800">{routeError}</p> : null}
-      {progressError ? <p role="alert" className="text-sm font-semibold text-red-800">{progressError}</p> : null}
+      {fetchError ? (
+        <p role="alert" className="text-sm text-red-800">
+          {fetchError}
+        </p>
+      ) : null}
+      {gpsError ? (
+        <p role="status" className="text-sm text-amber-800">
+          {gpsError}
+        </p>
+      ) : null}
+      {routeError ? (
+        <p role="status" className="text-sm text-amber-800">
+          {routeError}
+        </p>
+      ) : null}
+      {progressError ? (
+        <p role="alert" className="text-sm font-semibold text-red-800">
+          {progressError}
+        </p>
+      ) : null}
       {activeTrip ? (
         <p role="status" className="text-xs text-[#176343]">
           {lastShare === "sent"
@@ -328,35 +403,54 @@ export function DriverCombinedDispatchMap({
                 : "En route · Connecting live location to CRM…"}
         </p>
       ) : null}
-      {!origin ? <p className="text-xs text-amber-800"><LocateFixed size={15} className="mr-1 inline" />Allow GPS to calculate your closest driving stop.</p> : null}
+      {!origin ? (
+        <p className="text-xs text-amber-800">
+          <LocateFixed size={15} className="mr-1 inline" />
+          Allow GPS to calculate your closest driving stop.
+        </p>
+      ) : null}
       {route?.basis === "schedule_fallback" ? (
-        <p className="text-xs text-amber-800">Road distances unavailable. Stops are shown by booked time, not nearest-driving order.</p>
+        <p className="text-xs text-amber-800">
+          Road distances unavailable. Stops are shown by booked time, not nearest-driving order.
+        </p>
       ) : null}
       {route?.timingWarnings.map((warning) => (
         <p key={warning} role="alert" className="text-xs font-semibold text-amber-800">
-          <AlertTriangle size={14} className="mr-1 inline" /> {warning} Contact CRM to resolve schedule conflicts.
+          <AlertTriangle size={14} className="mr-1 inline" /> {warning} Contact CRM to resolve
+          schedule conflicts.
         </p>
       ))}
-      {pendingStops > 0 ? <p role="status" className="text-xs text-amber-800">
-        {pendingStops} more assigned stops are not yet in this bounded route. They remain visible in Trips.
-      </p> : null}
+      {pendingStops > 0 ? (
+        <p role="status" className="text-xs text-amber-800">
+          {pendingStops} more assigned stops are not yet in this bounded route. They remain visible
+          in Trips.
+        </p>
+      ) : null}
       {snapshot.unverified.length ? (
         <p role="alert" className="text-xs text-amber-800">
-          {snapshot.unverified.length} confirmed stop(s) have unverified GPS coordinates. CRM must correct them.
+          {snapshot.unverified.length} confirmed stop(s) have unverified GPS coordinates. CRM must
+          correct them.
         </p>
       ) : null}
       <div className="grid grid-cols-2 gap-2.5">
-        <button type="button"
-          onClick={() => { void refresh(); if (gpsRef.current) void recalc(gpsRef.current, snapshotRef.current.fingerprint); }}
+        <button
+          type="button"
+          onClick={() => {
+            void refresh();
+            if (gpsRef.current) void recalc(gpsRef.current, snapshotRef.current.fingerprint);
+          }}
           disabled={routing || refreshing}
-          className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full border border-[#DEDFD5] bg-[#FFFDF8] px-3 text-sm font-semibold text-[#163A2B] disabled:opacity-50">
+          className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full border border-[#DEDFD5] bg-[#FFFDF8] px-3 text-sm font-semibold text-[#163A2B] disabled:opacity-50"
+        >
           <RefreshCw size={17} /> {routing ? "Routing…" : "Refresh"}
         </button>
         {next && nextAction ? (
-          <button type="button"
+          <button
+            type="button"
             disabled={pendingProgress || routing}
             onClick={() => advanceTrip(next.id, nextAction.nextStatus)}
-            className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-[#163A2B] px-3 text-sm font-semibold text-[#FFFDF8] disabled:opacity-50">
+            className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-[#163A2B] px-3 text-sm font-semibold text-[#FFFDF8] disabled:opacity-50"
+          >
             <Navigation size={17} /> {pendingProgress ? "Updating…" : nextAction.label}
           </button>
         ) : (
@@ -367,27 +461,45 @@ export function DriverCombinedDispatchMap({
       </div>
       <DriverScreenAwakeToggle />
       <section className="rounded-[22px] border border-[#DEDFD5] bg-[#FFFDF8] p-4">
-        <h2 className="font-display px-1 text-[19px] font-normal text-[#163A2B]">Driver stop sequence</h2>
+        <h2 className="font-display px-1 text-[19px] font-normal text-[#163A2B]">
+          Driver stop sequence
+        </h2>
         <p className="mt-1 px-1 text-xs text-[#6B766E]">
-          {route?.basis === "driving_time" ? "Nearest reachable stop first, except imminent booked times." : "Confirmed bookings, awaiting road order."}
+          {route?.basis === "driving_time"
+            ? "Nearest reachable stop first, except imminent booked times."
+            : "Confirmed bookings, awaiting road order."}
         </p>
         {ordered.map((job, i) => (
-          <Link key={job.id} href={`/staff/driver/map?bookingId=${encodeURIComponent(job.id)}`}
-            className="mt-2.5 flex min-h-16 items-center gap-3 rounded-2xl border border-[#DEDFD5] bg-[#F7F3EB]/60 p-3">
-            <span className="grid size-9 shrink-0 place-items-center rounded-full bg-[#163A2B] font-mono text-sm font-semibold text-[#EEE3CA]">{i + 1}</span>
+          <Link
+            key={job.id}
+            href={`/staff/driver/map?bookingId=${encodeURIComponent(job.id)}`}
+            className="mt-2.5 flex min-h-16 items-center gap-3 rounded-2xl border border-[#DEDFD5] bg-[#F7F3EB]/60 p-3"
+          >
+            <span className="grid size-9 shrink-0 place-items-center rounded-full bg-[#163A2B] font-mono text-sm font-semibold text-[#EEE3CA]">
+              {i + 1}
+            </span>
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm font-semibold text-[#163A2B]">{job.customerName}</span>
-              <span className="block truncate text-xs text-[#6B766E]">{job.startTime.slice(0,5)} · {job.formattedAddress ?? job.area}</span>
+              <span className="block truncate text-sm font-semibold text-[#163A2B]">
+                {job.customerName}
+              </span>
+              <span className="block truncate text-xs text-[#6B766E]">
+                {job.startTime.slice(0, 5)} · {job.formattedAddress ?? job.area}
+              </span>
             </span>
             <MapPin size={16} className="shrink-0 text-[#8F733D]" />
           </Link>
         ))}
-        {!ordered.length ? <p className="mt-3 text-sm text-[#68776d]">No confirmed trips currently require travel.</p> : null}
+        {!ordered.length ? (
+          <p className="mt-3 text-sm text-[#68776d]">
+            No confirmed trips currently require travel.
+          </p>
+        ) : null}
       </section>
       <p className="px-1 text-xs leading-5 text-[#66776d]">
-        GPS is live while this app screen is active. Road rerouting is limited to meaningful movement or changed assignments.
-        Tap Start travel to begin an assigned trip, and Mark arrived after reaching the customer.
-        Route lines stay inside CradleHub. The map is a driving-route preview, not spoken turn-by-turn guidance.
+        GPS is live while this app screen is active. Road rerouting is limited to meaningful
+        movement or changed assignments. Tap Start travel to begin an assigned trip, and Mark
+        arrived after reaching the customer. Route lines stay inside CradleHub. The map is a
+        driving-route preview, not spoken turn-by-turn guidance.
       </p>
     </main>
   );

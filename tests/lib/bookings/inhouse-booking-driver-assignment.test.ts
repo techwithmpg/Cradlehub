@@ -165,9 +165,7 @@ describe("In-house home-service booking + driver integration", () => {
   });
 
   it("validates driverId only for home_service in strict Zod schema", () => {
-    const hsOk = createInhouseBookingMultiSchema.safeParse(
-      basePayload({ driverId: DRIVER_MV })
-    );
+    const hsOk = createInhouseBookingMultiSchema.safeParse(basePayload({ driverId: DRIVER_MV }));
     expect(hsOk.success).toBe(true);
 
     const walkinWithDriver = createInhouseBookingMultiSchema.safeParse(
