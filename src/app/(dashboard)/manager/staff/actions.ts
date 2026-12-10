@@ -24,6 +24,7 @@ import {
   type StaffScheduleUpsertRow,
 } from "@/lib/schedule/staff-schedule-write";
 import { isOvernightTimeRange } from "@/lib/utils/time-format";
+import { syncStaffReadinessNotificationsForStaff } from "@/lib/staff/profile-readiness-notifications";
 
 const DAY_OFF_START = "00:00";
 const DAY_OFF_END = "00:01";
@@ -185,6 +186,10 @@ export async function setStaffScheduleAction(rawInput: unknown) {
   }
 
   revalidatePath("/manager/staff");
+  revalidatePath("/owner/staff");
+  revalidatePath("/staff/more");
+  revalidatePath("/staff/driver/more");
+  revalidatePath("/staff/utility/more");
   revalidatePath("/manager/schedule");
   revalidatePath("/manager/staff-availability");
   revalidatePath("/crm/schedule");
@@ -193,6 +198,7 @@ export async function setStaffScheduleAction(rawInput: unknown) {
   revalidatePath("/book");
   invalidateCrmWorkspace(targetStaff.branch_id);
   invalidateManagerWorkspace(targetStaff.branch_id);
+  void syncStaffReadinessNotificationsForStaff(parsed.data.staffId);
   return { success: true };
 }
 
@@ -221,12 +227,16 @@ export async function createScheduleOverrideAction(rawInput: unknown) {
 
   if (error) return { success: false, error: error.message };
   revalidatePath("/manager/staff");
+  revalidatePath("/owner/staff");
+  revalidatePath("/staff/more");
+  revalidatePath("/staff/driver/more");
+  revalidatePath("/staff/utility/more");
   revalidatePath("/manager/schedule");
   revalidatePath("/manager/staff-availability");
   revalidatePath("/crm/schedule");
-  revalidatePath("/crm/schedule");
   invalidateCrmWorkspace(ctx.me.branch_id);
   invalidateManagerWorkspace(ctx.me.branch_id);
+  void syncStaffReadinessNotificationsForStaff(parsed.data.staffId);
   return { success: true };
 }
 
@@ -305,19 +315,27 @@ export async function deleteScheduleOverrideAction(overrideId: string) {
   const staffIds = (branchStaff ?? []).map((s) => s.id);
   if (staffIds.length === 0) return { success: false, error: "No staff found in this branch" };
 
-  const { error } = await ctx.supabase
+  const { data: deletedOverride, error } = await ctx.supabase
     .from("schedule_overrides")
     .delete()
     .eq("id", overrideId)
-    .in("staff_id", staffIds);
+    .in("staff_id", staffIds)
+    .select("staff_id")
+    .maybeSingle();
 
   if (error) return { success: false, error: error.message };
   revalidatePath("/manager/staff");
+  revalidatePath("/owner/staff");
+  revalidatePath("/staff/more");
+  revalidatePath("/staff/driver/more");
+  revalidatePath("/staff/utility/more");
   revalidatePath("/manager/schedule");
   revalidatePath("/manager/staff-availability");
   revalidatePath("/crm/schedule");
-  revalidatePath("/crm/schedule");
   invalidateCrmWorkspace(ctx.me.branch_id);
   invalidateManagerWorkspace(ctx.me.branch_id);
+  if (deletedOverride?.staff_id) {
+    void syncStaffReadinessNotificationsForStaff(deletedOverride.staff_id);
+  }
   return { success: true };
 }

@@ -27,6 +27,7 @@ import { logError, logBusinessEvent } from "@/lib/logger";
 import { revalidateOperationalBookingSurfaces } from "@/lib/bookings/revalidate-booking-surfaces";
 import { canonicalizeSystemRole } from "@/constants/staff";
 import { canManageBookings } from "@/lib/auth/crm-permissions";
+import { syncStaffReadinessNotificationsForStaff } from "@/lib/staff/profile-readiness-notifications";
 import type { Database } from "@/types/supabase";
 import type { Json } from "@/types/supabase";
 import { DEVICE_COOKIE_NAME, LEGACY_DEVICE_COOKIE_NAME, hashSecret } from "@/lib/attendance/tokens";
@@ -507,6 +508,10 @@ export async function updateStaffProfilePhotoAction(formData: FormData) {
   revalidatePath("/owner/staff");
   revalidatePath("/manager/staff");
   revalidatePath("/crm/staff");
+  revalidatePath("/staff/more");
+  revalidatePath("/staff/driver/more");
+  revalidatePath("/staff/utility/more");
+  void syncStaffReadinessNotificationsForStaff(me.id);
 
   return { success: true, avatarUrl: publicUrl };
 }
@@ -575,6 +580,10 @@ export async function updateMyProfileDetailsAction(
   revalidatePath("/owner/staff");
   revalidatePath("/manager/staff");
   revalidatePath("/crm/staff");
+  revalidatePath("/staff/more");
+  revalidatePath("/staff/driver/more");
+  revalidatePath("/staff/utility/more");
+  void syncStaffReadinessNotificationsForStaff(me.id);
 
   return { success: true };
 }

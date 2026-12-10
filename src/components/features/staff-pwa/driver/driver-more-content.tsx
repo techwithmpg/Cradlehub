@@ -14,25 +14,30 @@ import {
   StaffScreenHeader,
   StaffButton,
 } from "@/components/features/staff-pwa/native-foundation";
-import { UserAvatar } from "@/components/shared/user-avatar";
 import {
   StaffMorePreferencesRows,
   StaffMoreRemoteClockOutSection,
 } from "@/components/features/staff-pwa/staff-more-controls";
+import {
+  StaffMoreProfileReadinessCard,
+  StaffSystemReadinessCard,
+} from "@/components/features/staff-pwa/staff-profile-readiness-card";
 import { DriverNativeStatus } from "./driver-native-status";
 import type { StaffPortalStaff } from "@/components/features/staff-portal/types";
 import type { StaffAttendanceData } from "@/lib/staff-portal/attendance";
+import type { StaffMoreReadinessData } from "@/lib/staff-pwa/profile-readiness-server";
 
 export function DriverMoreContent({
   staff,
   attendance = null,
+  readiness = null,
   logoutAction,
 }: {
   staff: StaffPortalStaff;
   attendance?: StaffAttendanceData | null;
+  readiness?: StaffMoreReadinessData | null;
   logoutAction: () => Promise<void>;
 }) {
-  const name = staff.nickname?.trim() || staff.full_name?.trim() || "Driver";
 
   const workLinks = [
     { label: "My Attendance", href: "/staff/attendance", icon: CalendarCheck2 },
@@ -51,25 +56,12 @@ export function DriverMoreContent({
       <div className="sp-eyebrow mb-2">Driver</div>
       <StaffScreenHeader title="More" subtitle="Work records, account and application controls." />
 
-      <Link
-        href="/staff/driver/profile"
-        className="sp-hero-service flex items-center gap-3.5 transition active:scale-[0.99]"
-      >
-        <UserAvatar
-          name={name}
-          imageUrl={staff.avatar_url}
-          size="sm"
-          className="size-14 border-2 border-[#C8A96B]/70"
-          fallbackClassName="bg-[#0E2B20] text-sm text-[#EEE3CA]"
-        />
-        <div className="min-w-0 flex-1">
-          <h2 className="font-display truncate text-[21px] font-normal leading-tight text-[#FFFDF8]">
-            {name}
-          </h2>
-          <p className="mt-0.5 text-xs text-white/80">Driver · CradleHub</p>
-        </div>
-        <ChevronRight size={18} className="shrink-0 text-[#C8A96B]" aria-hidden="true" />
-      </Link>
+      <StaffMoreProfileReadinessCard
+        readiness={readiness}
+        fallbackStaff={staff}
+        roleLabel="Driver"
+        profileHref="/staff/driver/profile"
+      />
 
       {/* Work and records */}
       <section className="mt-5" aria-label="Work and records">
@@ -123,6 +115,10 @@ export function DriverMoreContent({
           </div>
         </div>
       </section>
+
+      <div className="mt-5">
+        <StaffSystemReadinessCard readiness={readiness} role={staff.system_role} isDriver />
+      </div>
 
       <div className="mt-5">
         <DriverNativeStatus />

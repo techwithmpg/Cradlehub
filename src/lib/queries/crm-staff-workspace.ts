@@ -26,6 +26,7 @@ import {
 import { canonicalizeSystemRole } from "@/constants/staff";
 import { canAccessCrmWorkspace } from "@/lib/auth/crm-permissions";
 import { getFrontDeskContext } from "@/lib/queries/crm-context";
+import { loadStaffReadinessMapForAuthorizedScope } from "@/lib/staff/staff-readiness-server";
 import type { StaffMember } from "@/components/features/staff/staff-management-utils";
 import type { ServiceLite } from "@/app/(dashboard)/owner/branches/[branchId]/branch-services-panel";
 import type {
@@ -256,11 +257,23 @@ export async function loadCrmStaffWorkspaceData(): Promise<CrmStaffWorkspaceLoad
       };
     });
 
-  const branchCorrectionRequests =
-    await getBranchAssignmentIssuesForActor({
+  const combinedStaffById = new Map<string, StaffMember>();
+  for (const member of [...cleanAllStaff, ...cleanPendingStaff]) {
+    if (!combinedStaffById.has(member.id)) combinedStaffById.set(member.id, member);
+  }
+
+  const [branchCorrectionRequests, readinessByStaffId] = await Promise.all([
+    getBranchAssignmentIssuesForActor({
       systemRole: ctx.me.system_role,
       branchId,
-    });
+    }),
+    loadStaffReadinessMapForAuthorizedScope({
+      staffMembers: Array.from(combinedStaffById.values()),
+      actorRole: ctx.me.system_role,
+      actorBranchId: branchId,
+      surface: "crm",
+    }),
+  ]);
 
   return {
     status: "ready",
@@ -282,6 +295,7 @@ export async function loadCrmStaffWorkspaceData(): Promise<CrmStaffWorkspaceLoad
       providerAssignmentsError,
       onboardingRequests,
       branchCorrectionRequests,
+      readinessByStaffId,
     },
   };
 }

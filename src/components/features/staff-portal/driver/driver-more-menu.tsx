@@ -2,6 +2,12 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import { User, Bell, Settings, BriefcaseBusiness, Map, Clock, HelpCircle, Shield, LogOut, ChevronRight, ClipboardCheck } from "lucide-react";
+import {
+  StaffMoreProfileReadinessCard,
+  StaffSystemReadinessCard,
+} from "@/components/features/staff-pwa/staff-profile-readiness-card";
+import type { StaffPortalStaff } from "@/components/features/staff-portal/types";
+import type { StaffMoreReadinessData } from "@/lib/staff-pwa/profile-readiness-server";
 
 async function driverLogoutAction() {
   "use server";
@@ -17,6 +23,8 @@ type MenuSection = { title: string; items: MenuRowItem[] };
 
 type DriverMoreMenuProps = {
   isCanonical?: boolean;
+  staff?: StaffPortalStaff | null;
+  readiness?: StaffMoreReadinessData | null;
 };
 
 export function getDriverMoreSections(isCanonical: boolean): MenuSection[] {
@@ -102,7 +110,11 @@ function SectionCard({ section }: { section: MenuSection }) {
   );
 }
 
-export function DriverMoreMenu({ isCanonical = false }: DriverMoreMenuProps) {
+export function DriverMoreMenu({
+  isCanonical = false,
+  staff = null,
+  readiness = null,
+}: DriverMoreMenuProps) {
   const sections = getDriverMoreSections(isCanonical);
 
   return (
@@ -110,8 +122,17 @@ export function DriverMoreMenu({ isCanonical = false }: DriverMoreMenuProps) {
       <div style={{ backgroundColor: "#fff", borderBottom: "1px solid var(--cs-border-soft)", padding: "0.875rem 1rem", position: "sticky", top: 0, zIndex: 30 }}>
         <h1 style={{ margin: 0, fontSize: 19, fontWeight: 700, color: "var(--cs-text)" }}>More</h1>
       </div>
-      <div style={{ padding: "0.875rem 1rem", display: "flex", flexDirection: "column", gap: "1.25rem", maxWidth: 480, marginLeft: "auto", marginRight: "auto" }}>
+      <div className="staff-pwa-scope" style={{ padding: "0.875rem 1rem", display: "flex", flexDirection: "column", gap: "1.25rem", maxWidth: 480, marginLeft: "auto", marginRight: "auto" }}>
+        {(readiness || staff) ? (
+          <StaffMoreProfileReadinessCard
+            readiness={readiness}
+            fallbackStaff={staff}
+            roleLabel="Driver"
+            profileHref={isCanonical ? "/staff/driver/profile" : "/staff-portal/profile"}
+          />
+        ) : null}
         {sections.map((section) => <SectionCard key={section.title} section={section} />)}
+        <StaffSystemReadinessCard readiness={readiness} role={staff?.system_role ?? "driver"} isDriver />
       </div>
     </div>
   );

@@ -20,12 +20,16 @@ import {
   type StaffMember,
   type StaffTab,
 } from "./staff-management-utils";
+import type { StaffMemberReadinessOverview } from "@/lib/staff/staff-readiness-summary";
 
 type StaffManagementWorkspaceProps = {
   allStaff: StaffMember[];
   pendingStaff: StaffMember[];
   initialTab: StaffTab;
   workspaceContext?: "owner" | "manager" | "crm";
+  readinessMap?: Record<string, StaffMemberReadinessOverview>;
+  initialReadinessFilter?: string;
+  initialSelectedStaffId?: string | null;
   /** Open the authorized inline staff editor when available. */
   onEditStaff?: (staff: StaffMember) => void;
   /** Open the authorized inline service capability editor when available. */
@@ -41,6 +45,7 @@ const initialFilters: StaffFilters = {
   branchId: "all",
   role: "all",
   status: "all",
+  readiness: "all",
 };
 
 export function StaffManagementWorkspace({
@@ -48,6 +53,9 @@ export function StaffManagementWorkspace({
   pendingStaff,
   initialTab,
   workspaceContext = "owner",
+  readinessMap,
+  initialReadinessFilter,
+  initialSelectedStaffId = null,
   onEditStaff,
   onManageServices,
   onEditWorkSetup,
@@ -58,8 +66,11 @@ export function StaffManagementWorkspace({
   const basePath = isCrm ? "#" : `/${workspaceContext}/staff`;
 
   const [activeTab, setActiveTab] = useState<StaffTab>(initialTab);
-  const [filters, setFilters] = useState<StaffFilters>(initialFilters);
-  const [selectedStaffId, setSelectedStaffId] = useState<string | null>(null);
+  const [filters, setFilters] = useState<StaffFilters>(() => ({
+    ...initialFilters,
+    readiness: initialReadinessFilter || "all",
+  }));
+  const [selectedStaffId, setSelectedStaffId] = useState<string | null>(initialSelectedStaffId);
   const [expandedBranches, setExpandedBranches] = useState<Set<string>>(() => new Set());
 
   const activeStaff = useMemo(
@@ -102,8 +113,11 @@ export function StaffManagementWorkspace({
   }, [activeTab, activeStaff, pendingStaffList, inactiveStaffList, filters.status, allStaff, pendingStaff]);
 
   const filteredStaff = useMemo(
-    () => staffForCurrentTab.filter((member) => staffMatchesFilters(member, filters)),
-    [filters, staffForCurrentTab]
+    () =>
+      staffForCurrentTab.filter((member) =>
+        staffMatchesFilters(member, filters, readinessMap?.[member.id])
+      ),
+    [filters, staffForCurrentTab, readinessMap]
   );
   const groupedStaff = useMemo(() => groupStaffByBranch(filteredStaff), [filteredStaff]);
   const visibleStaff = useMemo(() => groupedStaff.flatMap((group) => group.staff), [groupedStaff]);
@@ -150,6 +164,21 @@ export function StaffManagementWorkspace({
       { value: "archived", label: "Archived" },
     ],
     []
+  );
+
+  const readinessOptions = useMemo(
+    () =>
+      readinessMap
+        ? [
+            { value: "all", label: "All readiness" },
+            { value: "incomplete", label: "Incomplete profiles (<100%)" },
+            { value: "missing_schedule", label: "Missing / conflicted schedule" },
+            { value: "missing_services", label: "Missing service capabilities" },
+            { value: "unregistered_device", label: "Unregistered attendance phone" },
+            { value: "notification_issues", label: "Notification setup issues" },
+          ]
+        : undefined,
+    [readinessMap]
   );
 
   function toggleExpanded(branchId: string) {
@@ -213,6 +242,7 @@ export function StaffManagementWorkspace({
         branchOptions={branchOptions}
         roleOptions={roleOptions}
         statusOptions={statusOptions}
+        readinessOptions={readinessOptions}
         onFiltersChange={setFilters}
         onClear={() => setFilters(initialFilters)}
         hideBranchFilter={!isOwner}
@@ -244,6 +274,7 @@ export function StaffManagementWorkspace({
                 onSelectStaff={(member) => setSelectedStaffId(member.id)}
                 onToggleExpanded={toggleExpanded}
                 workspaceContext={workspaceContext}
+                readinessMap={readinessMap}
               />
             ))
           ) : (
@@ -259,6 +290,7 @@ export function StaffManagementWorkspace({
           onManageServices={onManageServices}
           onEditWorkSetup={onEditWorkSetup}
           onToggleActive={onToggleActive}
+          readiness={selectedStaff ? readinessMap?.[selectedStaff.id] : undefined}
         />
       </div>
     </div>
@@ -278,6 +310,7 @@ function hasActiveFilters(filters: StaffFilters): boolean {
     filters.search.trim().length > 0 ||
     filters.branchId !== "all" ||
     filters.role !== "all" ||
-    filters.status !== "all"
+    filters.status !== "all" ||
+    (filters.readiness ?? "all") !== "all"
   );
 }

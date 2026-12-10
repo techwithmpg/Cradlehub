@@ -4,6 +4,7 @@ import { staffNotificationWorkspace } from "@/lib/staff-pwa/notice-policy";
 import { canonicalizeSystemRole } from "@/constants/staff";
 import { getApiContext } from "@/lib/api/get-api-context";
 import { isWebPushConfigured } from "@/lib/notifications/push/config";
+import { syncStaffReadinessNotificationsForStaff } from "@/lib/staff/profile-readiness-notifications";
 import {
   isSameOriginPushRequest,
   readLimitedPushJson,
@@ -117,6 +118,9 @@ export async function POST(request: NextRequest) {
     if (error || !data) {
       return noStoreJson({ error: "Could not save this browser subscription" }, 409);
     }
+    if (context.staffId) {
+      void syncStaffReadinessNotificationsForStaff(context.staffId);
+    }
     return noStoreJson({ ok: true, subscriptionId: data.id, active: data.is_active });
   } catch (error) {
     const status =
@@ -141,6 +145,9 @@ export async function DELETE(request: NextRequest) {
       .update({ is_active: false })
       .eq("endpoint", parsed.data.endpoint);
     if (error) return noStoreJson({ error: "Could not disable notifications" }, 500);
+    if (context.staffId) {
+      void syncStaffReadinessNotificationsForStaff(context.staffId);
+    }
     return noStoreJson({ ok: true });
   } catch (error) {
     const status =

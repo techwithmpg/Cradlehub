@@ -10,7 +10,6 @@ import {
   UserRound,
   CalendarCheck2,
 } from "lucide-react";
-import { UserAvatar } from "@/components/shared/user-avatar";
 import {
   StaffButton,
   StaffCard,
@@ -23,6 +22,11 @@ import {
   StaffMorePreferencesRows,
   StaffMoreRemoteClockOutSection,
 } from "@/components/features/staff-pwa/staff-more-controls";
+import {
+  StaffMoreProfileReadinessCard,
+  StaffSystemReadinessCard,
+} from "@/components/features/staff-pwa/staff-profile-readiness-card";
+import { getStaffProfileReadinessServerSnapshot } from "@/lib/staff-pwa/profile-readiness-server";
 
 export const metadata = { title: "More | CradleHub Utility" };
 
@@ -55,30 +59,17 @@ export default async function StaffUtilityMorePage() {
     getPureAttendanceSnapshot(1).catch(() => null),
   ]);
   if (!staff) redirect("/staff/");
-  const name = staff.nickname?.trim() || staff.full_name?.trim() || "Utility staff";
+  const readiness = await getStaffProfileReadinessServerSnapshot(staff).catch(() => null);
 
   return (
     <StaffScreen>
       <StaffScreenHeader title="More" subtitle="Work records, account and preferences" />
-      <Link
-        href="/staff/profile"
-        className="sp-hero-service flex items-center gap-4 transition active:scale-[0.99]"
-      >
-        <UserAvatar
-          name={name}
-          imageUrl={staff.avatar_url}
-          size="sm"
-          className="size-14 border-2 border-[#C8A96B]/70"
-          fallbackClassName="bg-[#0E2B20] text-sm text-[#EEE3CA]"
-        />
-        <div className="min-w-0 flex-1">
-          <h2 className="font-display truncate text-[21px] font-normal leading-tight text-[#FFFDF8]">
-            {name}
-          </h2>
-          <p className="text-xs text-white/80">Utility / Housekeeping</p>
-        </div>
-        <ChevronRight size={18} className="shrink-0 text-[#C8A96B]" aria-hidden="true" />
-      </Link>
+      <StaffMoreProfileReadinessCard
+        readiness={readiness}
+        fallbackStaff={staff}
+        roleLabel="Utility / Housekeeping"
+        profileHref="/staff/profile"
+      />
 
       {/* Work and records */}
       <section className="mt-5" aria-label="Work and records">
@@ -132,6 +123,10 @@ export default async function StaffUtilityMorePage() {
           <StaffMorePreferencesRows noticesHref="/staff/utility/notices" role="staff" />
         </StaffCard>
       </section>
+
+      <div className="mt-5">
+        <StaffSystemReadinessCard readiness={readiness} role={staff.system_role ?? "utility"} />
+      </div>
 
       {/* Application */}
       <section className="mt-5" aria-label="Application">

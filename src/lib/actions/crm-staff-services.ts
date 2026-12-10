@@ -26,6 +26,7 @@ import {
   canManageStaffServices,
   canManageStaffServicesAcrossBranches,
 } from "@/lib/auth/crm-permissions";
+import { syncStaffReadinessNotificationsForStaff } from "@/lib/staff/profile-readiness-notifications";
 
 // ── Constants ──────────────────────────────────────────────────────────────────
 
@@ -296,6 +297,10 @@ export async function updateStaffServicesFromCrmAction(
   revalidatePath("/services");
   revalidatePath("/owner/staff");
   revalidatePath("/manager/staff");
+  revalidatePath("/staff/more");
+  revalidatePath("/staff/driver/more");
+  revalidatePath("/staff/utility/more");
+  void syncStaffReadinessNotificationsForStaff(staffId);
 
   return {
     ok: true,

@@ -8,6 +8,7 @@ import { CrmEditStaffProfileModal } from "./crm-edit-staff-profile-modal";
 import { toggleStaffActiveAction } from "@/app/(dashboard)/owner/staff/actions";
 import { updateStaffServicesFromCrmAction } from "@/lib/actions/crm-staff-services";
 import type { StaffMember } from "@/components/features/staff/staff-management-utils";
+import type { StaffMemberReadinessOverview } from "@/lib/staff/staff-readiness-summary";
 import type { ServiceLite } from "@/app/(dashboard)/owner/branches/[branchId]/branch-services-panel";
 import type { ServiceAssignmentRow } from "@/lib/queries/crm-services";
 import { toCrmStaffServiceRows } from "./service-row-adapter";
@@ -23,6 +24,9 @@ type Props = {
   providerAssignments: ServiceAssignmentRow[];
   providerAssignmentsError: string | null;
   reviewerSystemRole: string;
+  readinessMap?: Record<string, StaffMemberReadinessOverview>;
+  initialReadinessFilter?: string;
+  initialSelectedStaffId?: string | null;
   onStaffServicesSaved: (staffId: string, serviceIds: string[]) => void;
   onStaffChanged: (patch: Partial<StaffMember> & { id: string }) => void;
   onStaffMutationCommitted: () => void;
@@ -36,6 +40,9 @@ export function CrmStaffManagementTab({
   providerAssignments,
   providerAssignmentsError,
   reviewerSystemRole,
+  readinessMap,
+  initialReadinessFilter,
+  initialSelectedStaffId,
   onStaffServicesSaved,
   onStaffChanged,
   onStaffMutationCommitted,
@@ -138,6 +145,9 @@ export function CrmStaffManagementTab({
         pendingStaff={pendingStaff}
         initialTab="active"
         workspaceContext="crm"
+        readinessMap={readinessMap}
+        initialReadinessFilter={initialReadinessFilter}
+        initialSelectedStaffId={initialSelectedStaffId}
         onEditStaff={handleEditStaff}
         onManageServices={handleManageServices}
         onToggleActive={handleToggleActive}
@@ -149,6 +159,7 @@ export function CrmStaffManagementTab({
           if (!open) setEditingStaff(null);
         }}
         staffMember={editingStaff}
+        readiness={editingStaff ? readinessMap?.[editingStaff.id] : undefined}
         branches={branches}
         services={serviceRows}
         staffServiceIds={editingStaff ? getCurrentServiceIds(editingStaff.id) : []}

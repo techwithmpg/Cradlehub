@@ -26,7 +26,9 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { StaffRoleBadge, StaffStatusBadge } from "./staff-badges";
 import { StaffAccountAccessPanel } from "./staff-account-access-panel";
+import { StaffReadinessPanel } from "./staff-readiness-panel";
 import { getStaffNickname } from "@/lib/staff/display-name";
+import type { StaffMemberReadinessOverview } from "@/lib/staff/staff-readiness-summary";
 import {
   formatStaffDate,
   getStaffDisplayMeta,
@@ -49,6 +51,7 @@ type StaffPreviewPanelProps = {
   onEditWorkSetup?: (staff: StaffMember) => void;
   /** CRM-only: toggle active/inactive status */
   onToggleActive?: (staff: StaffMember) => void;
+  readiness?: StaffMemberReadinessOverview;
 };
 
 export function StaffPreviewPanel({
@@ -59,8 +62,11 @@ export function StaffPreviewPanel({
   onManageServices,
   onEditWorkSetup,
   onToggleActive,
+  readiness,
 }: StaffPreviewPanelProps) {
-  const [activePanel, setActivePanel] = useState<"overview" | "access" | "services" | "onboarding">("overview");
+  const [activePanel, setActivePanel] = useState<
+    "overview" | "readiness" | "access" | "services" | "onboarding"
+  >("overview");
   const isOwner = workspaceContext === "owner";
   const isCrm = workspaceContext === "crm";
   const basePath = isCrm ? "#" : `/${workspaceContext}/staff`;
@@ -151,6 +157,7 @@ export function StaffPreviewPanel({
         >
           {([
             ["overview", "Overview"],
+            ...(readiness ? ([["readiness", `Readiness (${readiness.evaluation.percentComplete}%)`]] as const) : []),
             ["access", "Access & Permissions"],
             ["services", "Services"],
             ["onboarding", "Onboarding"]
@@ -188,7 +195,31 @@ export function StaffPreviewPanel({
           {staff.email && <DetailRow Icon={Mail} label="Email" value={staff.email} />}
           <DetailRow Icon={UserCheck} label="Status" value={getStaffStatusLabel(status)} />
           <DetailRow Icon={CalendarDays} label="Joined" value={formatStaffDate(staff.created_at)} />
+          {readiness && (
+            <div className="flex items-center justify-between gap-2 border-t border-[var(--cs-border-soft)] pt-2 text-xs">
+              <span className="text-[var(--cs-text-muted)]">
+                Profile {readiness.evaluation.percentComplete}% · {readiness.evaluation.operationalReadiness.summaryLabel}
+              </span>
+              <button
+                type="button"
+                onClick={() => setActivePanel("readiness")}
+                className="font-semibold text-[var(--cs-sand-dark)] underline"
+              >
+                Inspect checks
+              </button>
+            </div>
+          )}
           </dl>
+        )}
+
+        {activePanel === "readiness" && readiness && (
+          <StaffReadinessPanel
+            staff={staff}
+            overview={readiness}
+            workspaceContext={workspaceContext}
+            onEditStaff={onEditStaff}
+            onManageServices={onManageServices}
+          />
         )}
 
         {activePanel === "access" && (

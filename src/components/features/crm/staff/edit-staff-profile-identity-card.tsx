@@ -9,13 +9,16 @@ import {
 } from "@/components/features/staff/staff-management-utils";
 import { cn } from "@/lib/utils";
 import type { StaffMember } from "@/components/features/staff/staff-management-utils";
+import type { StaffMemberReadinessOverview } from "@/lib/staff/staff-readiness-summary";
 
 export function EditStaffProfileIdentityCard({
   staffMember,
   serviceCount,
+  readiness,
 }: {
   staffMember: StaffMember;
   serviceCount: number;
+  readiness?: StaffMemberReadinessOverview;
 }) {
   const meta = getStaffDisplayMeta(staffMember);
   const displayName = getStaffInternalName(staffMember);
@@ -89,10 +92,12 @@ export function EditStaffProfileIdentityCard({
             <div className="rounded-xl border border-[var(--cs-border-soft)] bg-white px-3 py-2">
               <div className="flex items-center gap-1.5 text-[0.6875rem] font-semibold uppercase tracking-[0.04em] text-[var(--cs-text-muted)]">
                 <CheckCircle2 className="size-3" />
-                Status
+                {readiness ? "Profile" : "Status"}
               </div>
               <p className="mt-1 text-sm font-bold text-[var(--cs-text)]">
-                {statusLabel}
+                {readiness
+                  ? `${readiness.evaluation.percentComplete}% · ${readiness.evaluation.operationalReadiness.summaryLabel}`
+                  : statusLabel}
               </p>
             </div>
           </div>

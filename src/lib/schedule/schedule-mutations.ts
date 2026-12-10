@@ -18,6 +18,7 @@ import {
   type StaffScheduleWindowDayInput,
 } from "@/lib/schedule/staff-schedule-write";
 import { isOperationalStaff, type OperationalStaffFlags } from "@/lib/staff/operational-staff";
+import { syncStaffReadinessNotificationsForStaff } from "@/lib/staff/profile-readiness-notifications";
 import { isValidShiftRange } from "@/lib/utils/time-format";
 import {
   SCHEDULE_GENERIC_SAVE_ERROR,
@@ -428,6 +429,8 @@ export async function replaceStaffWeeklySchedule(
   }
 
   revalidateSchedulePaths(branchId);
+  revalidatePath("/staff/more");
+  void syncStaffReadinessNotificationsForStaff(staffId);
   return { ok: true, rowsWritten: normalizedSavedRows.length, savedRows: normalizedSavedRows };
 }
 
@@ -500,6 +503,8 @@ export async function replaceStaffWeeklyWindowSchedule(
   }
 
   revalidateSchedulePaths(branchId);
+  revalidatePath("/staff/more");
+  void syncStaffReadinessNotificationsForStaff(staffId);
   return { ok: true, rowsWritten: normalizedSavedRows.length, savedRows: normalizedSavedRows };
 }
 
@@ -584,6 +589,8 @@ export async function upsertScheduleOverride(
   }
 
   revalidateSchedulePaths(branchId, overrideDate);
+  revalidatePath("/staff/more");
+  void syncStaffReadinessNotificationsForStaff(staffId);
   return { ok: true, message: "Day override saved.", override: saved };
 }
 
@@ -634,6 +641,8 @@ export async function deleteScheduleOverride(
   }
 
   revalidateSchedulePaths(branchId, (data as { override_date?: string | null }).override_date);
+  revalidatePath("/staff/more");
+  void syncStaffReadinessNotificationsForStaff(staffId);
   return { ok: true, message: "Day override removed.", deletedId: data.id as string };
 }
 

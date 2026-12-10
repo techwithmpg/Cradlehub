@@ -10,22 +10,64 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
 import {
   StaffNotificationToastController,
   type IncomingStaffToastInput,
 } from "@/lib/staff-pwa/toast-notifications";
+import type { StaffProfileReminderPayload } from "@/lib/staff-pwa/profile-readiness-server";
 import { StaffToastBanner } from "@/components/features/staff-pwa/staff-toast-banner";
 
 type StaffNotificationWorkspace = "staff" | "driver" | "utility" | "crm";
+export type StaffRealtimeStatus = "connecting" | "connected" | "disconnected" | "unavailable";
+
+const REMINDER_BLOCKED_PREFIXES = [
+  "/staff/scan",
+  "/staff/progress",
+  "/staff/driver/map",
+  "/staff/driver/trips",
+  "/staff/utility/rooms",
+];
+const PROFILE_REMINDER_COOLDOWN_MS = 24 * 60 * 60 * 1000;
+
+function readReminderRecord(key: string): { at: number; signature: string } | null {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { at?: unknown; signature?: unknown };
+    if (typeof parsed.at === "number" && typeof parsed.signature === "string") {
+      return { at: parsed.at, signature: parsed.signature };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function writeReminderRecord(key: string, at: number, signature: string) {
+  try {
+    window.localStorage.setItem(key, JSON.stringify({ at, signature }));
+  } catch {
+    // Ignore storage quota / private mode failures gracefully.
+  }
+}
+
+function clearReminderRecord(key: string) {
+  try {
+    window.localStorage.removeItem(key);
+  } catch {
+    // Ignore storage failures.
+  }
+}
 
 type StaffNotificationsContextValue = {
   staffId: string;
   branchId?: string | null;
   workspace: StaffNotificationWorkspace;
   unreadCount: number;
+  realtimeStatus: StaffRealtimeStatus;
   setUnreadCount: (count: number) => void;
   refreshUnreadCount: () => Promise<void>;
   presentNotificationToast: (input: IncomingStaffToastInput) => void;
@@ -42,16 +84,20 @@ export function StaffNotificationsProvider({
   branchId,
   workspace,
   defaultNoticesHref = "/staff/notices",
+  profileReminder = null,
   children,
 }: {
   staffId: string;
   branchId?: string | null;
   workspace: StaffNotificationWorkspace;
   defaultNoticesHref?: string;
+  profileReminder?: StaffProfileReminderPayload | null;
   children: ReactNode;
 }) {
   const router = useRouter();
+  const pathname = usePathname() ?? "";
   const [unreadCount, setUnreadCount] = useState(0);
+  const [realtimeStatus, setRealtimeStatus] = useState<StaffRealtimeStatus>("connecting");
   const controllerRef = useRef<StaffNotificationToastController | null>(null);
   const routerRef = useRef(router);
   const workspaceRef = useRef(workspace);
@@ -153,6 +199,12 @@ export function StaffNotificationsProvider({
       supabase = null;
     }
 
+    if (!supabase) {
+      queueMicrotask(() => {
+        if (active) setRealtimeStatus("unavailable");
+      });
+    }
+
     const realtimeFilter =
       workspace === "crm"
         ? branchId
@@ -219,7 +271,14 @@ export function StaffNotificationsProvider({
               routerRef.current.refresh();
             }
           )
-          .subscribe()
+          .subscribe((status) => {
+            if (!active) return;
+            if (status === "SUBSCRIBED") {
+              setRealtimeStatus("connected");
+            } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
+              setRealtimeStatus("disconnected");
+            }
+          })
       : null;
 
     const handleServiceWorkerMessage = (event: MessageEvent) => {
@@ -292,17 +351,63 @@ export function StaffNotificationsProvider({
     };
   }, [staffId, branchId, workspace, refreshUnreadCount, presentNotificationToast]);
 
+  useEffect(() => {
+    if (!staffId || !profileReminder) return;
+    const storageKey = `cradlehub:profile-reminder:${staffId}`;
+    if (profileReminder.outstandingCount === 0) {
+      clearReminderRecord(storageKey);
+      return;
+    }
+    if (REMINDER_BLOCKED_PREFIXES.some((prefix) => pathname.startsWith(prefix))) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      const now = Date.now();
+      const prior = readReminderRecord(storageKey);
+      if (
+        prior &&
+        prior.signature === profileReminder.signature &&
+        now - prior.at < PROFILE_REMINDER_COOLDOWN_MS
+      ) {
+        return;
+      }
+      const dateKey = new Date(now).toISOString().slice(0, 10);
+      writeReminderRecord(storageKey, now, profileReminder.signature);
+      presentNotificationToast({
+        dedupeKey: `profile-readiness:${staffId}:${dateKey}:${profileReminder.signature}`,
+        type: "attendance_reminder",
+        priority: "normal",
+        requiresAction: false,
+        title: `Profile setup: ${profileReminder.outstandingCount} item${profileReminder.outstandingCount === 1 ? "" : "s"} remaining`,
+        body: profileReminder.summaryText,
+        actionHref: profileReminder.primaryHref,
+        workspace,
+        fallbackHref: defaultHrefRef.current,
+      });
+    }, 900);
+    return () => window.clearTimeout(timer);
+  }, [staffId, profileReminder, pathname, presentNotificationToast, workspace]);
+
   const value = useMemo<StaffNotificationsContextValue>(
     () => ({
       staffId,
       branchId,
       workspace,
       unreadCount,
+      realtimeStatus,
       setUnreadCount,
       refreshUnreadCount,
       presentNotificationToast,
     }),
-    [staffId, branchId, workspace, unreadCount, refreshUnreadCount, presentNotificationToast]
+    [
+      staffId,
+      branchId,
+      workspace,
+      unreadCount,
+      realtimeStatus,
+      refreshUnreadCount,
+      presentNotificationToast,
+    ]
   );
 
   return (

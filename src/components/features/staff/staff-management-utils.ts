@@ -1,5 +1,9 @@
 import { STAFF_TYPE_LABELS, canonicalizeSystemRole, getStaffManagementSystemRoleLabel } from "@/constants/staff";
 import { getStaffAdminName, getStaffKnownAsLabel } from "@/lib/staff/display-name";
+import {
+  matchesStaffReadinessFilter,
+  type StaffMemberReadinessOverview,
+} from "@/lib/staff/staff-readiness-summary";
 import type { Database } from "@/types/supabase";
 
 type StaffRow = Database["public"]["Tables"]["staff"]["Row"];
@@ -33,6 +37,7 @@ export type StaffFilters = {
   branchId: string;
   role: string;
   status: string;
+  readiness?: string;
 };
 
 export type StaffDisplayRole = {
@@ -297,7 +302,11 @@ export function groupStaffByBranch(staff: StaffMember[]): StaffBranchGroup[] {
   });
 }
 
-export function staffMatchesFilters(member: StaffMember, filters: StaffFilters): boolean {
+export function staffMatchesFilters(
+  member: StaffMember,
+  filters: StaffFilters,
+  readinessOverview?: StaffMemberReadinessOverview
+): boolean {
   const status = getStaffStatus(member);
   const branchId = member.branch_id ?? UNASSIGNED_BRANCH_ID;
   const query = filters.search.trim().toLowerCase();
@@ -323,6 +332,7 @@ export function staffMatchesFilters(member: StaffMember, filters: StaffFilters):
     (!query || searchableText.includes(query)) &&
     (filters.branchId === "all" || filters.branchId === branchId) &&
     (filters.role === "all" || filters.role === canonicalizeSystemRole(member.system_role)) &&
-    (filters.status === "all" || filters.status === status)
+    (filters.status === "all" || filters.status === status) &&
+    matchesStaffReadinessFilter(readinessOverview, filters.readiness)
   );
 }

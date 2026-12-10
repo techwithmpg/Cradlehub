@@ -10,6 +10,7 @@ import type { Database } from "@/types/supabase";
 import { revalidatePath } from "next/cache";
 import { invalidateCrmWorkspace, invalidateManagerWorkspace } from "@/lib/cache/cache-tags";
 import { invalidateProxyStaffCache } from "@/lib/auth/proxy-staff-cache";
+import { syncStaffReadinessNotificationsForStaff } from "@/lib/staff/profile-readiness-notifications";
 
 // ── Auth helper: owner or manager ──────────────────────────────────────────
 async function requireOwner() {
@@ -327,6 +328,9 @@ export async function updateStaffAction(rawInput: unknown) {
   invalidateProxyStaffCache(target.auth_user_id ?? undefined);
   revalidatePath("/owner/staff");
   revalidatePath("/manager/staff");
+  revalidatePath("/staff/more");
+  revalidatePath("/staff/driver/more");
+  revalidatePath("/staff/utility/more");
   revalidatePath(`/manager/staff/${staffId}`);
   if (savedStaff.branch_id) {
     if (serviceIds !== undefined) {
@@ -338,6 +342,7 @@ export async function updateStaffAction(rawInput: unknown) {
     invalidateCrmWorkspace(savedStaff.branch_id);
     invalidateManagerWorkspace(savedStaff.branch_id);
   }
+  void syncStaffReadinessNotificationsForStaff(staffId);
   return { success: true, staff: savedStaff };
 }
 
@@ -429,12 +434,15 @@ export async function toggleStaffActiveAction(rawInput: unknown) {
   invalidateProxyStaffCache(target.auth_user_id ?? undefined);
   revalidatePath("/owner/staff");
   revalidatePath("/manager/staff");
-  revalidatePath("/crm/staff");
   revalidatePath("/crm/schedule");
+  revalidatePath("/staff/more");
+  revalidatePath("/staff/driver/more");
+  revalidatePath("/staff/utility/more");
   if (target.branch_id) {
     invalidateCrmWorkspace(target.branch_id);
     invalidateManagerWorkspace(target.branch_id);
   }
+  void syncStaffReadinessNotificationsForStaff(staffId);
   return { success: true, staff: updateResult.data[0]! } as const;
 }
 

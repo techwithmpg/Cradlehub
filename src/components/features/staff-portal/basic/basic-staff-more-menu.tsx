@@ -14,14 +14,17 @@ import {
   Shield,
   User,
 } from "lucide-react";
-import { UserAvatar } from "@/components/shared/user-avatar";
-import { getStaffDisplayName } from "@/lib/staff/display-name";
 import { resolveStaffOperationalRole } from "@/components/features/staff-pwa/role-navigation";
 import type { StaffAttendanceData } from "@/lib/staff-portal/attendance";
+import type { StaffMoreReadinessData } from "@/lib/staff-pwa/profile-readiness-server";
 import {
   StaffMorePreferencesRows,
   StaffMoreRemoteClockOutSection,
 } from "@/components/features/staff-pwa/staff-more-controls";
+import {
+  StaffMoreProfileReadinessCard,
+  StaffSystemReadinessCard,
+} from "@/components/features/staff-pwa/staff-profile-readiness-card";
 
 async function staffLogoutAction() {
   "use server";
@@ -63,6 +66,7 @@ type MenuSection = {
 type BasicStaffMoreMenuProps = {
   isCanonical?: boolean;
   attendance?: StaffAttendanceData | null;
+  readiness?: StaffMoreReadinessData | null;
 };
 
 export function getBasicStaffMoreSections(isCanonical: boolean): MenuSection[] {
@@ -143,6 +147,7 @@ type DisplayItem = {
 export async function BasicStaffMoreMenu({
   isCanonical = false,
   attendance = null,
+  readiness = null,
 }: BasicStaffMoreMenuProps) {
   const { getGeneralStaffRuntimeData } = await import("@/lib/staff-pwa/general-staff-runtime");
 
@@ -157,8 +162,6 @@ export async function BasicStaffMoreMenu({
     : null;
 
   const isUtility = opRole === "utility";
-
-  const displayName = staff ? getStaffDisplayName(staff) : "Staff Member";
 
   const roleLabel = isUtility ? "Utility" : "Front Desk / Staff";
 
@@ -227,33 +230,12 @@ export async function BasicStaffMoreMenu({
           More
         </h1>
 
-        <Link
-          href={isCanonical ? "/staff/profile" : "/staff-portal/profile"}
-          className="sp-hero-service block transition active:scale-[0.99]"
-        >
-          <div className="relative flex items-center gap-4">
-            <UserAvatar
-              name={displayName}
-              imageUrl={staff?.avatar_url}
-              size="sm"
-              className="size-16 border-2 border-[#C8A96B]/70"
-              fallbackClassName="bg-[#0E2B20] text-base text-[#EEE3CA]"
-            />
-
-            <div className="min-w-0 flex-1">
-              <div className="font-display truncate text-[22px] font-normal leading-tight text-[#FFFDF8]">
-                {displayName}
-              </div>
-
-              <div className="mt-0.5 text-[13px] text-white/80">{roleLabel}</div>
-
-              <span className="mt-2 inline-flex rounded-full border border-[#C8A96B]/30 bg-[#C8A96B]/18 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-[#EEE3CA]">
-                Staff Workspace
-              </span>
-            </div>
-            <ChevronRight size={18} className="shrink-0 text-[#C8A96B]" aria-hidden="true" />
-          </div>
-        </Link>
+        <StaffMoreProfileReadinessCard
+          readiness={readiness}
+          fallbackStaff={staff}
+          roleLabel={roleLabel}
+          profileHref={isCanonical ? "/staff/profile" : "/staff-portal/profile"}
+        />
 
         {/* Work and records */}
         <section className="mt-5" aria-label="Work and records">
@@ -325,9 +307,13 @@ export async function BasicStaffMoreMenu({
               );
             })}
             <div className="ml-16 h-px bg-[#DEDFD5]/75" />
-            <StaffMorePreferencesRows noticesHref={noticesHref} role="staff" />
+            <StaffMorePreferencesRows noticesHref={noticesHref} role={staff?.system_role ?? "staff"} />
           </div>
         </section>
+
+        <div className="mt-5">
+          <StaffSystemReadinessCard readiness={readiness} role={staff?.system_role ?? "staff"} />
+        </div>
 
         {/* Application */}
         <section className="mt-5" aria-label="Application">

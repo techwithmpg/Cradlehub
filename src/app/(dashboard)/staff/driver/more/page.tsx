@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { DriverMoreContent } from "@/components/features/staff-pwa/driver/driver-more-content";
 import { getMyProfileAction } from "@/app/(dashboard)/staff-portal/actions";
 import { getPureAttendanceSnapshot } from "@/lib/staff-portal/attendance";
+import { getStaffProfileReadinessServerSnapshot } from "@/lib/staff-pwa/profile-readiness-server";
 import { resolveStaffPwaOperationalGroup } from "@/lib/auth/workspace-access";
 
 export const metadata = { title: "More | CradleHub Driver" };
@@ -38,5 +39,13 @@ export default async function StaffDriverMorePage() {
   ) {
     redirect("/staff/");
   }
-  return <DriverMoreContent staff={result.staff} attendance={attendance} logoutAction={driverLogoutAction} />;
+  const readiness = await getStaffProfileReadinessServerSnapshot(result.staff).catch(() => null);
+  return (
+    <DriverMoreContent
+      staff={result.staff}
+      attendance={attendance}
+      readiness={readiness}
+      logoutAction={driverLogoutAction}
+    />
+  );
 }

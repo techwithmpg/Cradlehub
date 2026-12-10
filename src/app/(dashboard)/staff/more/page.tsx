@@ -3,6 +3,7 @@ import { TherapistMoreMenu } from "@/components/features/staff-portal/therapist/
 import { DriverMoreMenu } from "@/components/features/staff-portal/driver/driver-more-menu";
 import { getMyProfileAction } from "../../staff-portal/actions";
 import { getPureAttendanceSnapshot } from "@/lib/staff-portal/attendance";
+import { getStaffProfileReadinessServerSnapshot } from "@/lib/staff-pwa/profile-readiness-server";
 import {
   resolveStaffOperationalRole,
   resolveNavigationProfile,
@@ -24,6 +25,10 @@ export default async function StaffMorePage() {
       ? (profileResult.staff as StaffPortalStaff)
       : null;
 
+  const readiness = staff
+    ? await getStaffProfileReadinessServerSnapshot(staff).catch(() => null)
+    : null;
+
   if (staff) {
     const operationalRole = resolveStaffOperationalRole({
       system_role: staff.system_role,
@@ -33,15 +38,22 @@ export default async function StaffMorePage() {
     const profile = resolveNavigationProfile(operationalRole);
 
     if (profile === "driver") {
-      return <DriverMoreMenu isCanonical />;
+      return <DriverMoreMenu isCanonical staff={staff} readiness={readiness} />;
     }
 
     if (profile === "provider") {
-      return <TherapistMoreMenu isCanonical staff={staff} attendance={attendance} />;
+      return (
+        <TherapistMoreMenu
+          isCanonical
+          staff={staff}
+          attendance={attendance}
+          readiness={readiness}
+        />
+      );
     }
 
     if (profile === "crm_general") {
-      return <BasicStaffMoreMenu isCanonical attendance={attendance} />;
+      return <BasicStaffMoreMenu isCanonical attendance={attendance} readiness={readiness} />;
     }
   }
 
@@ -50,12 +62,19 @@ export default async function StaffMorePage() {
   const isDriver = mode === "driver";
 
   if (isBasic) {
-    return <BasicStaffMoreMenu isCanonical attendance={attendance} />;
+    return <BasicStaffMoreMenu isCanonical attendance={attendance} readiness={readiness} />;
   }
 
   if (isDriver) {
-    return <DriverMoreMenu isCanonical />;
+    return <DriverMoreMenu isCanonical staff={staff} readiness={readiness} />;
   }
 
-  return <TherapistMoreMenu isCanonical staff={staff} attendance={attendance} />;
+  return (
+    <TherapistMoreMenu
+      isCanonical
+      staff={staff}
+      attendance={attendance}
+      readiness={readiness}
+    />
+  );
 }

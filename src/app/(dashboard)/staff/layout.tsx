@@ -32,6 +32,10 @@ import { StaffNotificationsProvider } from "@/components/features/staff-pwa/staf
 import { attendanceGeofenceMode } from "@/lib/attendance/geofence-server";
 import { AttendanceLocationRefresh } from "@/components/features/staff-pwa/attendance-location-refresh";
 import { staffNotificationWorkspace } from "@/lib/staff-pwa/notice-policy";
+import {
+  buildStaffProfileReminderPayload,
+  getStaffProfileReadinessServerSnapshot,
+} from "@/lib/staff-pwa/profile-readiness-server";
 import "@/components/features/staff-pwa/staff-redesign.css";
 
 export const metadata: Metadata = {
@@ -131,6 +135,13 @@ export default async function StaffLayout({ children }: { children: ReactNode })
     : null;
   const noticesFallbackHref =
     notificationWorkspace === "utility" ? "/staff/utility/notices" : "/staff/notices";
+  const readinessSnapshot =
+    staff && notificationWorkspace
+      ? await getStaffProfileReadinessServerSnapshot(staff).catch(() => null)
+      : null;
+  const profileReminder = readinessSnapshot
+    ? buildStaffProfileReminderPayload(readinessSnapshot)
+    : null;
 
   const shellTree = (
     <div className="staff-pwa-scope min-h-full bg-[#F7F3EB] text-[#163A2B]">
@@ -150,6 +161,7 @@ export default async function StaffLayout({ children }: { children: ReactNode })
         branchId={staff.branch_id}
         workspace={notificationWorkspace}
         defaultNoticesHref={noticesFallbackHref}
+        profileReminder={profileReminder}
       >
         {shellTree}
       </StaffNotificationsProvider>

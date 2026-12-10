@@ -19,11 +19,10 @@ import {
   User,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
-import { UserAvatar } from "@/components/shared/user-avatar";
-import { getStaffDisplayName } from "@/lib/staff/display-name";
 import { STAFF_TYPE_LABELS } from "@/constants/staff";
 import type { StaffPortalStaff } from "@/components/features/staff-portal/types";
 import type { StaffAttendanceData } from "@/lib/staff-portal/attendance";
+import type { StaffMoreReadinessData } from "@/lib/staff-pwa/profile-readiness-server";
 import {
   StaffCard,
   StaffScreen,
@@ -33,6 +32,10 @@ import {
   StaffMorePreferencesRows,
   StaffMoreRemoteClockOutSection,
 } from "@/components/features/staff-pwa/staff-more-controls";
+import {
+  StaffMoreProfileReadinessCard,
+  StaffSystemReadinessCard,
+} from "@/components/features/staff-pwa/staff-profile-readiness-card";
 
 async function therapistLogoutAction(formData: FormData) {
   "use server";
@@ -46,6 +49,7 @@ type TherapistMoreMenuProps = {
   isCanonical?: boolean;
   staff?: StaffPortalStaff | null;
   attendance?: StaffAttendanceData | null;
+  readiness?: StaffMoreReadinessData | null;
 };
 
 type MenuItem = {
@@ -181,9 +185,8 @@ export function TherapistMoreMenu({
   isCanonical = false,
   staff = null,
   attendance = null,
+  readiness = null,
 }: TherapistMoreMenuProps) {
-  const displayName = staff ? getStaffDisplayName(staff) : "Staff Member";
-
   const roleLabel = staff?.staff_type
     ? (STAFF_TYPE_LABELS[staff.staff_type as keyof typeof STAFF_TYPE_LABELS] ?? "Therapist")
     : "Therapist";
@@ -237,31 +240,12 @@ export function TherapistMoreMenu({
       <StaffScreen>
         <StaffScreenHeader title="More" subtitle="Work records, account and preferences" />
 
-        <Link
-          href={isCanonical ? "/staff/profile" : "/staff-portal/profile"}
-          className="sp-hero-service block transition active:scale-[0.99]"
-        >
-          <div className="relative flex items-center gap-4">
-            <UserAvatar
-              name={displayName}
-              imageUrl={staff?.avatar_url}
-              size="sm"
-              className="size-16 border-2 border-[#C8A96B]/70"
-              fallbackClassName="bg-[#0E2B20] text-base text-[#EEE3CA]"
-            />
-
-            <div className="min-w-0 flex-1">
-              <div className="font-display truncate text-[22px] font-normal leading-tight text-[#FFFDF8]">
-                {displayName}
-              </div>
-              <div className="mt-0.5 text-[13px] text-white/80">{roleLabel}</div>
-              <span className="mt-2 inline-flex rounded-full border border-[#C8A96B]/30 bg-[#C8A96B]/18 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-[#EEE3CA]">
-                Staff Workspace
-              </span>
-            </div>
-            <ChevronRight size={18} className="shrink-0 text-[#C8A96B]" aria-hidden="true" />
-          </div>
-        </Link>
+        <StaffMoreProfileReadinessCard
+          readiness={readiness}
+          fallbackStaff={staff}
+          roleLabel={roleLabel}
+          profileHref={isCanonical ? "/staff/profile" : "/staff-portal/profile"}
+        />
 
         {/* Section 1: Work and records */}
         <section className="mt-5" aria-label="Work and records">
@@ -329,9 +313,13 @@ export function TherapistMoreMenu({
               );
             })}
             <div className="ml-16 h-px bg-[#DEDFD5]/75" />
-            <StaffMorePreferencesRows noticesHref={noticesHref} role="staff" />
+            <StaffMorePreferencesRows noticesHref={noticesHref} role={staff?.system_role ?? "staff"} />
           </StaffCard>
         </section>
+
+        <div className="mt-5">
+          <StaffSystemReadinessCard readiness={readiness} role={staff?.system_role ?? "staff"} />
+        </div>
 
         {/* Section 3: Application */}
         <section className="mt-5" aria-label="Application">

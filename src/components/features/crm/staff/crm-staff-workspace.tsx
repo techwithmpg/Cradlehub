@@ -13,6 +13,8 @@ import type {
   BranchAssignmentResolutionResult,
 } from "@/lib/staff/branch-correction-types";
 import { replaceStaffServiceAssignmentRows } from "@/lib/staff/service-assignment-state";
+import { evaluateStaffOperationalProfileReadiness } from "@/lib/staff/profile-completeness";
+import type { StaffMemberReadinessOverview } from "@/lib/staff/staff-readiness-summary";
 import { CrmStaffApplicationsTab } from "./crm-staff-applications-tab";
 import { CrmStaffManagementTab } from "./crm-staff-management-tab";
 import { CrmStaffAssignmentsTab } from "./crm-staff-assignments-tab";
@@ -58,6 +60,8 @@ export function CrmStaffWorkspace({
   const activeTab = normalizeCrmStaffTab(
     searchParams.get("tab") ?? initialTab
   );
+  const initialReadinessFilter = searchParams.get("readiness") ?? "all";
+  const initialSelectedStaffId = searchParams.get("staffId");
   const live = useLiveCrmStaffData(initialData);
   const canonicalData = live.data ?? initialData;
 
@@ -147,7 +151,8 @@ export function CrmStaffWorkspace({
 
   const invalidateCanonicalStaff = useCallback(() => {
     live.generation.store?.invalidate("crm-staff");
-  }, [live.generation.store]);
+    void Promise.resolve(live.revalidate?.()).catch(() => undefined);
+  }, [live]);
 
   const handleStaffChanged = useCallback(
     (patch: Partial<StaffMember> & { id: string }) => {
@@ -244,6 +249,75 @@ export function CrmStaffWorkspace({
     },
     [invalidateCanonicalStaff, rebaseOverlay]
   );
+
+  const readinessMap = useMemo(() => {
+    const baseMap = canonicalData.readinessByStaffId ?? {};
+    const patchKeys = Object.keys(currentOverlay.staffPatches);
+    const assignmentKeys = Object.keys(currentOverlay.assignmentOverrides);
+    if (patchKeys.length === 0 && assignmentKeys.length === 0) {
+      return baseMap;
+    }
+
+    const updated: Record<string, StaffMemberReadinessOverview> = { ...baseMap };
+    const touchedIds = new Set([...patchKeys, ...assignmentKeys]);
+    for (const member of [...workspaceAllStaff, ...workspacePendingStaff]) {
+      if (!touchedIds.has(member.id)) continue;
+      const existing = baseMap[member.id];
+      if (!existing) continue;
+      const overrideServiceIds = currentOverlay.assignmentOverrides[member.id];
+      const nextServiceCount = overrideServiceIds
+        ? overrideServiceIds.length
+        : existing.authorizedServiceCount;
+
+      const nextEvaluation = evaluateStaffOperationalProfileReadiness({
+        staffId: member.id,
+        surface: "crm",
+        fullName: member.full_name,
+        avatarUrl: member.avatar_url ?? null,
+        phone: member.phone ?? null,
+        systemRole: member.system_role,
+        staffType: member.staff_type,
+        branchId: member.branch_id,
+        isActive: member.is_active === true,
+        tier: member.tier,
+        isScheduleExempt: existing.scheduleSummary.isExempt,
+        serviceCount: nextServiceCount,
+        scheduleExists: existing.scheduleSummary.scheduleExists,
+        scheduleDetail: existing.scheduleSummary.detail,
+        scheduleConflictReason: existing.scheduleSummary.conflictReason,
+        hasRegisteredDevice: existing.deviceSummary ? existing.deviceSummary.hasRegisteredDevice : null,
+        deviceStatus: existing.deviceSummary ? existing.deviceSummary.deviceStatus : null,
+        activeDeviceCount: existing.deviceSummary ? existing.deviceSummary.activeDeviceCount : null,
+        trustedDeviceCount: existing.deviceSummary ? existing.deviceSummary.trustedDeviceCount : null,
+        revokedDeviceCount: existing.deviceSummary ? existing.deviceSummary.revokedDeviceCount : null,
+        deviceLastSeenAt: existing.deviceSummary ? existing.deviceSummary.lastSeenAt : null,
+        deviceLastScanAt: existing.deviceSummary ? existing.deviceSummary.lastScanAt : null,
+        deviceLastActivityAt: existing.deviceSummary ? existing.deviceSummary.lastActivityAt : null,
+        deviceTrustedAfter: existing.deviceSummary ? existing.deviceSummary.trustedAfter : null,
+        notificationPermission: "unavailable",
+        pushSubscribed: existing.pushSummary ? existing.pushSummary.pushSubscribed : null,
+        pushConfigured: existing.evaluation.operationalReadiness.pushSubscriptionStatus !== "not_configured",
+        pushSubscriptionCount: existing.pushSummary ? existing.pushSummary.activeCount : null,
+        pushLastSuccessAt: existing.pushSummary ? existing.pushSummary.lastSuccessAt : null,
+        pushLastFailureAt: existing.pushSummary ? existing.pushSummary.lastFailureAt : null,
+        pushUpdatedAt: existing.pushSummary ? existing.pushSummary.updatedAt : null,
+        realtimeStatus: "unavailable",
+      });
+
+      updated[member.id] = {
+        ...existing,
+        authorizedServiceCount: nextServiceCount,
+        evaluation: nextEvaluation,
+      };
+    }
+    return updated;
+  }, [
+    canonicalData.readinessByStaffId,
+    currentOverlay.assignmentOverrides,
+    currentOverlay.staffPatches,
+    workspaceAllStaff,
+    workspacePendingStaff,
+  ]);
 
   const pendingBranchCorrectionCount =
     workspaceBranchCorrectionRequests.filter(
@@ -394,6 +468,9 @@ export function CrmStaffWorkspace({
             canonicalData.providerAssignmentsError
           }
           reviewerSystemRole={canonicalData.reviewerSystemRole}
+          readinessMap={readinessMap}
+          initialReadinessFilter={initialReadinessFilter}
+          initialSelectedStaffId={initialSelectedStaffId}
           onStaffServicesSaved={handleStaffServicesSaved}
           onStaffChanged={handleStaffChanged}
           onStaffMutationCommitted={invalidateCanonicalStaff}

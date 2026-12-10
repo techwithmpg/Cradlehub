@@ -37,11 +37,13 @@ import { EditStaffProfileInfoTab } from "./tabs/edit-staff-profile-info-tab";
 import { EditStaffServiceCapabilitiesTab } from "./tabs/edit-staff-service-capabilities-tab";
 import { EditStaffWorkSetupTab } from "./tabs/edit-staff-work-setup-tab";
 import type { StaffMember } from "@/components/features/staff/staff-management-utils";
+import type { StaffMemberReadinessOverview } from "@/lib/staff/staff-readiness-summary";
 
 type Props = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   staffMember: StaffMember | null;
+  readiness?: StaffMemberReadinessOverview;
   branches: StaffProfileBranch[];
   services: StaffProfileService[];
   staffServiceIds: string[];
@@ -62,6 +64,7 @@ export function CrmEditStaffProfileModal({
   open,
   onOpenChange,
   staffMember,
+  readiness,
   branches,
   services,
   staffServiceIds,
@@ -78,6 +81,7 @@ export function CrmEditStaffProfileModal({
       open={open}
       onOpenChange={onOpenChange}
       staffMember={staffMember}
+      readiness={readiness}
       branches={branches}
       services={services}
       staffServiceIds={staffServiceIds}
@@ -93,6 +97,7 @@ function ModalContent({
   open,
   onOpenChange,
   staffMember,
+  readiness,
   branches,
   services,
   staffServiceIds,
@@ -304,6 +309,7 @@ function ModalContent({
       <EditStaffProfileIdentityCard
         staffMember={staffMember}
         serviceCount={assignedServices.length}
+        readiness={readiness}
       />
 
       <EditStaffProfileTabs

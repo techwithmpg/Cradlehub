@@ -41,6 +41,7 @@ import {
 import { getResolvedStaffSchedulesForDate } from "@/lib/queries/resolved-staff-schedules";
 import { isOperationalStaff } from "@/lib/staff/operational-staff";
 import { resolveOwnerFrontDeskBranch } from "@/lib/queries/front-desk-branch";
+import { syncStaffReadinessNotificationsForStaff } from "@/lib/staff/profile-readiness-notifications";
 
 export type AttendanceActionContext = {
   branchId: string;
@@ -598,7 +599,7 @@ export async function revokeAttendanceDevice(params: {
   deviceId: string;
 }): Promise<void> {
   const admin = asAttendanceDb(createAdminClient());
-  const { error } = await admin
+  const { data: revokedRow, error } = await admin
     .from("staff_devices")
     .update({
       status: "revoked",
@@ -606,9 +607,14 @@ export async function revokeAttendanceDevice(params: {
       revoked_by: params.ctx.actorStaffId,
     })
     .eq("id", params.deviceId)
-    .eq("branch_id", params.ctx.branchId);
+    .eq("branch_id", params.ctx.branchId)
+    .select("staff_id")
+    .maybeSingle();
 
   if (error) throw new Error(error.message);
+  if (revokedRow?.staff_id) {
+    void syncStaffReadinessNotificationsForStaff(revokedRow.staff_id);
+  }
 }
 
 export async function resolveAttendanceException(params: {

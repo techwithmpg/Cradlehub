@@ -7,6 +7,7 @@ import { inferDeviceClientHints } from "@/lib/attendance/device-display";
 import { ACTIVE_ATTENDANCE_DEVICE_LIMIT } from "@/lib/attendance/device-policy";
 import { createRecoveryToken, hashRecoveryToken, hashSecret } from "@/lib/attendance/tokens";
 import { isOperationalStaff } from "@/lib/staff/operational-staff";
+import { syncStaffReadinessNotificationsForStaff } from "@/lib/staff/profile-readiness-notifications";
 import {
   createNotification,
   createStaffNotification,
@@ -432,7 +433,10 @@ export async function completeOwnAttendancePhoneRequest(params: {
         entityId: request.id,
         actionHref: "/staff-portal/profile",
       }),
+      syncStaffReadinessNotificationsForStaff(request.staffId),
     ]);
+  } else {
+    void syncStaffReadinessNotificationsForStaff(auth.staff.id);
   }
   return { deviceId: row.device_id };
 }
@@ -635,6 +639,7 @@ export async function reconcileFirstScanDeviceRegistration(params: {
     completed_device_id: params.deviceId,
   } as RequestRow);
   await resolveCrmSignals(request);
+  void syncStaffReadinessNotificationsForStaff(params.staffId);
 }
 
 function rootAttendanceScanRequestId(operationId: string | null | undefined): string | null {

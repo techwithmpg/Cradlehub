@@ -18,6 +18,7 @@ import {
   type StaffMember,
   type StaffTab,
 } from "./staff-management-utils";
+import type { StaffMemberReadinessOverview } from "@/lib/staff/staff-readiness-summary";
 
 type StaffTableRowProps = {
   member: StaffMember;
@@ -25,6 +26,7 @@ type StaffTableRowProps = {
   isSelected: boolean;
   onSelectStaff: (staff: StaffMember) => void;
   workspaceContext?: "owner" | "manager" | "crm";
+  readiness?: StaffMemberReadinessOverview;
 };
 
 export function StaffTableRow({
@@ -33,6 +35,7 @@ export function StaffTableRow({
   isSelected,
   onSelectStaff,
   workspaceContext = "owner",
+  readiness,
 }: StaffTableRowProps) {
   const status = getStaffStatus(member);
   const meta = getStaffDisplayMeta(member);
@@ -90,7 +93,36 @@ export function StaffTableRow({
         </span>
       </td>
       <td className="px-3 py-2.5 align-middle">
-        <StaffStatusBadge status={status} />
+        <div className="flex flex-col items-start gap-1">
+          <StaffStatusBadge status={status} />
+          {readiness && (
+            <div className="flex flex-wrap items-center gap-1">
+              <span
+                className={[
+                  "inline-flex items-center rounded-full border px-2 py-0.5 text-[0.6875rem] font-semibold",
+                  readiness.evaluation.percentComplete >= 100
+                    ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                    : "border-amber-200 bg-amber-50 text-amber-800",
+                ].join(" ")}
+                title={`${readiness.evaluation.completedCount} of ${readiness.evaluation.applicableVerifiedCount} profile requirements verified`}
+              >
+                {readiness.evaluation.percentComplete}% profile
+              </span>
+              {readiness.evaluation.operationalReadiness.status !== "ready" && (
+                <span
+                  className="inline-flex items-center rounded-full border border-[var(--cs-border)] bg-[var(--cs-surface-warm)] px-1.5 py-0.5 text-[0.65rem] font-medium text-[var(--cs-text-muted)]"
+                  title={readiness.evaluation.operationalReadiness.detail}
+                >
+                  {readiness.evaluation.operationalReadiness.status === "action_required"
+                    ? "Setup needed"
+                    : readiness.evaluation.operationalReadiness.status === "degraded"
+                      ? "Alert issue"
+                      : "Partial checks"}
+                </span>
+              )}
+            </div>
+          )}
+        </div>
       </td>
       <td className="px-3 py-2.5 align-middle">
         <StaffRoleBadge staff={member} />

@@ -3,6 +3,7 @@
 import { ChevronRight } from "lucide-react";
 import { StaffTableRow } from "./staff-table-row";
 import { type StaffBranchGroup, type StaffMember, type StaffTab } from "./staff-management-utils";
+import type { StaffMemberReadinessOverview } from "@/lib/staff/staff-readiness-summary";
 
 const MAX_COLLAPSED_ROWS = 12;
 
@@ -14,6 +15,7 @@ type StaffBranchSectionProps = {
   onSelectStaff: (staff: StaffMember) => void;
   onToggleExpanded: (branchId: string) => void;
   workspaceContext?: "owner" | "manager" | "crm";
+  readinessMap?: Record<string, StaffMemberReadinessOverview>;
 };
 
 export function StaffBranchSection({
@@ -24,6 +26,7 @@ export function StaffBranchSection({
   onSelectStaff,
   onToggleExpanded,
   workspaceContext = "owner",
+  readinessMap,
 }: StaffBranchSectionProps) {
   const visibleStaff = isExpanded ? group.staff : group.staff.slice(0, MAX_COLLAPSED_ROWS);
   const isTruncated = group.staff.length > MAX_COLLAPSED_ROWS;
@@ -66,6 +69,7 @@ export function StaffBranchSection({
                 isSelected={selectedStaffId === member.id}
                 onSelectStaff={onSelectStaff}
                 workspaceContext={workspaceContext}
+                readiness={readinessMap?.[member.id]}
               />
             ))}
           </tbody>

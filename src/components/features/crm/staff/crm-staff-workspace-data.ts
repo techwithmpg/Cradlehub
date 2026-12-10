@@ -2,6 +2,7 @@ import type { StaffMember } from "@/components/features/staff/staff-management-u
 import type { ServiceLite } from "@/app/(dashboard)/owner/branches/[branchId]/branch-services-panel";
 import type { StaffForServicePanel, ServiceAssignmentRow } from "@/lib/queries/crm-services";
 import type { BranchAssignmentIssue } from "@/lib/staff/branch-correction-types";
+import type { StaffMemberReadinessOverview } from "@/lib/staff/staff-readiness-summary";
 import type { Database } from "@/types/supabase";
 
 export type CrmStaffTab =
@@ -31,6 +32,7 @@ export type CrmStaffWorkspaceData = {
   providerAssignmentsError: string | null;
   onboardingRequests: CrmStaffOnboardingRequest[];
   branchCorrectionRequests: BranchAssignmentIssue[];
+  readinessByStaffId?: Record<string, StaffMemberReadinessOverview>;
 };
 
 const STAFF_TABS: readonly CrmStaffTab[] = [

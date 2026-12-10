@@ -15,6 +15,7 @@ type StaffFilterBarProps = {
   branchOptions: FilterOption[];
   roleOptions: FilterOption[];
   statusOptions: FilterOption[];
+  readinessOptions?: FilterOption[];
   onFiltersChange: (filters: StaffFilters) => void;
   onClear: () => void;
   hideBranchFilter?: boolean;
@@ -28,6 +29,7 @@ export function StaffFilterBar({
   branchOptions,
   roleOptions,
   statusOptions,
+  readinessOptions,
   onFiltersChange,
   onClear,
   hideBranchFilter,
@@ -36,7 +38,8 @@ export function StaffFilterBar({
     filters.search.trim().length > 0 ||
     filters.branchId !== "all" ||
     filters.role !== "all" ||
-    filters.status !== "all";
+    filters.status !== "all" ||
+    (filters.readiness ?? "all") !== "all";
 
   function updateFilter(key: keyof StaffFilters, value: string) {
     onFiltersChange({ ...filters, [key]: value });
@@ -85,6 +88,14 @@ export function StaffFilterBar({
           options={statusOptions}
           onChange={(value) => updateFilter("status", value)}
         />
+        {readinessOptions && readinessOptions.length > 0 && (
+          <FilterSelect
+            label="Profile Readiness"
+            value={filters.readiness ?? "all"}
+            options={readinessOptions}
+            onChange={(value) => updateFilter("readiness", value)}
+          />
+        )}
 
 
         <Button
