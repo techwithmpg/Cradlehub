@@ -168,13 +168,15 @@ export function HomeServiceDispatchWorkspace({
 
   useWorkspaceEntityDelta(branchId ?? ownerBranchId ?? null, (delta) => {
     if (delta.kind !== "booking.status_patched" && delta.kind !== "booking.upserted") return;
+    const isHomeServiceDelta =
+      delta.booking.deliveryType === "home_service" ||
+      (delta.booking.deliveryType == null && Boolean(delta.booking.driverId));
+    if (!isHomeServiceDelta) return;
+
     if (!isCrmRetainedDispatch) {
       void mutateLegacyDispatch();
-    } else if (delta.booking.driverId !== undefined || delta.booking.deliveryType === "home_service") {
-      void crmDispatch.revalidate();
-    }
-    if (activeTab === "map") {
-      void mutateMap();
+    } else {
+      void crmDispatch.revalidate().catch(() => {});
     }
   });
 

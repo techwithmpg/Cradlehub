@@ -303,6 +303,7 @@ export function evaluateDriverEligibilityForWindow(params: {
   targetOrderId?: string | null;
   targetVehicleJourneyId?: string | null;
   requestedPassengerCount?: number;
+  requestedPassengerKeys?: string[];
   vehicleCapacity?: number;
   schedules: DriverScheduleRow[];
   overrides: DriverOverrideRow[];
@@ -515,13 +516,23 @@ export function evaluateDriverEligibilityForWindow(params: {
 
   const pooledMatches = pooledPassengerKeys.size;
   const capacity = params.vehicleCapacity ?? parseDriverVehicleCapacity(driver.metadata);
-  const passengerCount = params.requestedPassengerCount ?? 1;
-  if (passengerCount + pooledMatches > capacity) {
+  const combinedPassengerCount = (() => {
+    if (params.requestedPassengerKeys && params.requestedPassengerKeys.length > 0) {
+      const combinedKeys = new Set<string>([
+        ...params.requestedPassengerKeys,
+        ...pooledPassengerKeys,
+      ]);
+      return Math.max(params.requestedPassengerCount ?? 1, combinedKeys.size);
+    }
+    return (params.requestedPassengerCount ?? 1) + pooledMatches;
+  })();
+
+  if (combinedPassengerCount > capacity) {
     return {
       eligible: false,
       statusLabel: "Transport conflict",
       code: "POOL_CAPACITY_EXCEEDED",
-      reason: `Assigned group passenger load (${passengerCount + pooledMatches}) exceeds vehicle capacity (${capacity}).`,
+      reason: `Assigned group passenger load (${combinedPassengerCount}) exceeds vehicle capacity (${capacity}).`,
       warnings: [],
       feasibilityBasis,
     };

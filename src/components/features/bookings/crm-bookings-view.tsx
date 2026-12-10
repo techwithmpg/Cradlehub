@@ -281,13 +281,16 @@ export function CrmBookingsView({
       let needsRevalidate = false;
       patchData((current) => {
         const next = patchCrmBookingsDataFromDelta(current, delta.booking);
-        if (next === current && delta.booking.driverId !== undefined) {
-          needsRevalidate = true;
+        if (next === current && delta.booking.driverId && !delta.booking.driverName) {
+          const existing = current.bookings.find((row) => row.id === delta.booking.id);
+          if (existing && delta.booking.driverId !== existing.driver_id) {
+            needsRevalidate = true;
+          }
         }
         return next;
       });
       if (needsRevalidate) {
-        void revalidate();
+        void revalidate().catch(() => {});
       }
     } else if (delta.kind === "financial.payment_recorded") {
       // CrmBookingsOperationalData rows use parent order_payment_status/order_total_amount,

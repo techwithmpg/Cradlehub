@@ -199,6 +199,62 @@ async function main() {
         );
       `);
 
+      await admin.query(`create database db_legacy`);
+      const legacyAdmin = new Client({ ...dbConfig, database: "db_legacy" });
+      await legacyAdmin.connect();
+      try {
+        await legacyAdmin.query("grant usage on schema public to anon, authenticated, service_role");
+        await legacyAdmin.query(readSql("tests/database/driver-unified-fixture.sql"));
+        await legacyAdmin.query(`
+          alter table public.bookings
+            add column if not exists order_id uuid,
+            add column if not exists attendee_id uuid,
+            add column if not exists type text default 'massage',
+            add column if not exists end_time time default '11:30:00',
+            add column if not exists home_service_tracking_status text default 'not_started',
+            add column if not exists travel_buffer_mins integer;
+          alter table public.staff
+            add column if not exists nickname text,
+            add column if not exists metadata jsonb default '{}'::jsonb;
+          create table if not exists public.staff_schedules (
+            id uuid primary key default gen_random_uuid(), staff_id uuid not null, day_of_week integer not null,
+            shift_type text, start_time time, end_time time, is_active boolean default true, window_order integer, ends_next_day boolean default false
+          );
+          create table if not exists public.schedule_overrides (
+            id uuid primary key default gen_random_uuid(), staff_id uuid not null, override_date date not null,
+            shift_type text, is_day_off boolean default false, start_time time, end_time time, ends_next_day boolean default false
+          );
+          create table if not exists public.blocked_times (
+            id uuid primary key default gen_random_uuid(), staff_id uuid not null, block_date date not null,
+            start_time time not null, end_time time not null
+          );
+        `);
+        // P0 Check: migration MUST compile, install, and run cleanly WITHOUT driver_unified_private schema!
+        const migSqlCheck = readSql("supabase/migrations/20261210140000_home_service_driver_assignment_integrity.sql");
+        await legacyAdmin.query(migSqlCheck);
+        const legBranch = "10000000-0000-4000-8000-000000000099";
+        const legCrmAuth = "20000000-0000-4000-8000-000000000099";
+        const legCrmId = "30000000-0000-4000-8000-000000000099";
+        const legDrvId = "30000000-0000-4000-8000-000000000098";
+        const legBookId = "50000000-0000-4000-8000-000000000099";
+        await legacyAdmin.query(`
+          insert into public.branches(id, name) values ('${legBranch}', 'Legacy Branch');
+          insert into public.staff(id, auth_user_id, branch_id, full_name, system_role, staff_type, is_active) values
+            ('${legCrmId}', '${legCrmAuth}', '${legBranch}', 'Leg CRM', 'crm', 'staff', true),
+            ('${legDrvId}', gen_random_uuid(), '${legBranch}', 'Leg Driver', 'driver', 'driver', true);
+          insert into public.bookings(id, branch_id, delivery_type, status, start_time, end_time) values
+            ('${legBookId}', '${legBranch}', 'home_service', 'confirmed', '10:00:00', '11:00:00');
+        `);
+        const legRes = await withSession({ ...dbConfig, database: "db_legacy" }, { sub: legCrmAuth, role: "authenticated" }, (c) =>
+          c.query("select public.assign_home_service_driver_atomic($1, $2, $3) as res", [legBranch, [legBookId], legDrvId])
+        );
+        assert.equal(legRes.rows[0].res.ok, true);
+        assert.equal(legRes.rows[0].res.unifiedJourneySynced, false);
+        console.log("[PASS] Clean-schema DDL check (compiles & executes without driver_unified_private)");
+      } finally {
+        await legacyAdmin.end().catch(() => {});
+      }
+
       await admin.query(readSql("supabase/operations/driver-unified-journeys.sql"));
       await admin.query(readSql("supabase/operations/driver-o4-journeys.sql"));
 
@@ -480,12 +536,14 @@ async function main() {
         );
       }
       const afterUnassign = await admin.query(
-        "select b.driver_id, j.driver_id as j_drv, j.delivery_driver_id, j.stage, j.reason from public.bookings b join driver_unified_private.journeys j on j.booking_id = b.id where b.id = $1",
+        "select b.driver_id, b.metadata->'driver_collection'->'collectionDriverId' as meta_col_drv, j.driver_id as j_drv, j.delivery_driver_id, j.collection_driver_id, j.stage, j.reason from public.bookings b join driver_unified_private.journeys j on j.booking_id = b.id where b.id = $1",
         [S3_BOOKING]
       );
       assert.equal(afterUnassign.rows[0].driver_id, null);
+      assert.equal(afterUnassign.rows[0].meta_col_drv, null, "Unassign must clear driver_collection.collectionDriverId in metadata");
       assert.equal(afterUnassign.rows[0].j_drv, null);
       assert.equal(afterUnassign.rows[0].delivery_driver_id, null);
+      assert.equal(afterUnassign.rows[0].collection_driver_id, null);
       assert.equal(afterUnassign.rows[0].stage, "review");
       assert.equal(afterUnassign.rows[0].reason, "driver_unassigned");
 
@@ -603,6 +661,38 @@ async function main() {
         assert.equal(r.collection_decision, "not_required", "Approved collection decision must be preserved");
         assert.equal(r.approved_by, CRM1_ID, "Collection approval metadata must be preserved");
       }
+      const B_OUT_OF_SHIFT = crypto.randomUUID();
+      await seedBooking(B_OUT_OF_SHIFT, { date: FUTURE_S5, start: "06:00:00", end: "07:00:00" });
+      await expectError(
+        withSession(dbConfig, { sub: CRM1_AUTH, role: "authenticated" }, (c) =>
+          c.query("select public.assign_home_service_driver_atomic($1, $2, $3)", [
+            BRANCH_ID, [B_OUT_OF_SHIFT], DRV_MV_ID,
+          ])
+        ),
+        "driver_not_scheduled_on_date"
+      );
+
+      // Deduplicated pool check: CUST_1 assigned on B_GRP_1 (line 1) + CUST_2 on B_GRP_2_C2 (line 2),
+      // then adding B_GRP_3_SAME_C1 for ALREADY-assigned CUST_1 must stay at 2 distinct passengers (within MV capacity=2).
+      const O_DEDUP = crypto.randomUUID();
+      const B_D1 = crypto.randomUUID();
+      const B_D2 = crypto.randomUUID();
+      const B_D3 = crypto.randomUUID();
+      await seedBooking(B_D1, { date: FUTURE_S5, orderId: O_DEDUP, customerId: CUST_1, start: "10:00:00", end: "11:00:00" });
+      await seedBooking(B_D2, { date: FUTURE_S5, orderId: O_DEDUP, customerId: CUST_2, start: "10:00:00", end: "11:00:00" });
+      await seedBooking(B_D3, { date: FUTURE_S5, orderId: O_DEDUP, customerId: CUST_1, start: "10:00:00", end: "11:00:00" });
+      await withSession(dbConfig, { sub: CRM1_AUTH, role: "authenticated" }, (c) =>
+        c.query("select public.assign_home_service_driver_atomic($1, $2, $3)", [
+          BRANCH_ID, [B_D1, B_D2], DRV_MV_ID,
+        ])
+      );
+      const dedupRes = await withSession(dbConfig, { sub: CRM1_AUTH, role: "authenticated" }, (c) =>
+        c.query("select public.assign_home_service_driver_atomic($1, $2, $3) as res", [
+          BRANCH_ID, [B_D3], DRV_MV_ID,
+        ])
+      );
+      assert.equal(dedupRes.rows[0].res.ok, true, "Same customer additional line in pooled order must not double-count seat");
+
       console.log("[PASS] Scenario 5 + CR-05: Group vs Individual, distinct customer capacity & collection preservation");
 
       // ── Scenario 6: Booking replay vs subsequent reassignment ──
