@@ -263,3 +263,18 @@ Execute **only after**: (a) migration `20261210140000_home_service_driver_assign
     DROP FUNCTION IF EXISTS public.assign_home_service_driver_atomic(uuid, uuid[], uuid, text[], boolean, uuid, boolean, jsonb, text);
     ```
   - Retain `driver_unified_private.journeys.driver_id` as nullable (`is_nullable = 'YES'`), which is strictly safer for `driver_unified_private.booking_changed()` when `bookings.driver_id` is cleared.
+
+---
+
+## 13. Independent Senior Engineering & Security Review Result (`Section 2 & 12`)
+
+- **Pass 1 (`0e6b294f`, Reviewer `28ce81ce-0c02-4f1f-9ff6-604f3152851f`):** `APPROVED_WITH_CONDITIONS` — verified resolution of all prior P0/P1/P2 findings on Home-Service Driver Assignment and requested updating `tests/lib/crm/crm-today-operational.test.ts` and executing the local PostgreSQL 17.11 concurrency suite (both completed).
+- **Pass 2 (`2fec2a22` / code tree `057982b8`, Reviewer `1164087e-99a8-46a9-bb06-e8df6ba731ef`):** **`APPROVED_WITH_EXTERNAL_GATES`** (`0` P0 · `0` P1 · `2` non-blocking P2 follow-ups):
+  - Independently executed `tsc --noEmit --incremental false` (`exit 0`, `0` errors) and `14` targeted Vitest suites (`14/14` files, `72/72` tests `PASS`).
+  - Verified post-`0e6b294f` commits: exact `57` `in_spa` / `62` `home_service` canonical CRM Today keys with zero leakage (`1f9cc9f5`), shared 4-field `InhouseBookingOperator` Desktop v1 contract restoration (`f3619032`), and 60-minute relief handover overlap detection alongside multi-hour parallel CSR shift suppression (`47aa2e44`).
+  - Audited all `47` Staff PWA & CRM/Manager/Owner Profile Readiness files (`8bfea305`): confirmed separation of persistent profile completion from transient operational readiness, role-inapplicable exclusion, honest `"unavailable"`/`"unverified"` handling, self-approval prevention (`staff-portal/actions.ts`), non-owner branch isolation (`staff-readiness-server.ts`, `staff-readiness-actions.ts`), and mutation-only notification synchronization across all 16 call sites (`0` render-time calls).
+  - Confirmed `supabase/migrations/20261210140000_home_service_driver_assignment_integrity.sql` (`SHA-256: C6C6FC1FBDCBFF007811CC200DC692ACE5EBB7ED84409441F3F6D8874E2F3C51`) security/concurrency hardening and verified the **`CORRECTION REQUIRED`** release verdict pending the four external connected gates.
+  - **Non-blocking P2 follow-ups noted for future work:**
+    1. `[P2]` If Desktop v1 (`POST /api/desktop/v1/bookings`) later adopts inline `driverId` during booking creation, forward `authResult.client` and return `driverAssignmentStatus` in the v1 JSON response (current Desktop v1 assigns drivers via `POST /api/desktop/v1/home-service/mutations`).
+    2. `[P2]` Consider wrapping `syncStaffReadinessNotificationsForStaff` background invocations in Next.js `after()` to guarantee completion on serverless runtimes that freeze immediately post-response.
+
