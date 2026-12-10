@@ -43,10 +43,6 @@ const STAFF_TABS: readonly CrmStaffTab[] = [
   "status",
 ];
 
-export function normalizeCrmStaffTab(
-  value: string | null | undefined
-): CrmStaffTab {
-  return value && STAFF_TABS.includes(value as CrmStaffTab)
-    ? (value as CrmStaffTab)
-    : "management";
+export function normalizeCrmStaffTab(value: string | null | undefined): CrmStaffTab {
+  return value && STAFF_TABS.includes(value as CrmStaffTab) ? (value as CrmStaffTab) : "management";
 }

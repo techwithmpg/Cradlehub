@@ -38,7 +38,6 @@ export function DriverMoreContent({
   readiness?: StaffMoreReadinessData | null;
   logoutAction: () => Promise<void>;
 }) {
-
   const workLinks = [
     { label: "My Attendance", href: "/staff/attendance", icon: CalendarCheck2 },
     { label: "Shift Requests", href: "/staff/shift-requests", icon: ArrowLeftRight },
@@ -48,7 +47,11 @@ export function DriverMoreContent({
   const accountLinks = [
     { label: "My Profile", href: "/staff/driver/profile", icon: UserRound },
     { label: "Scan attendance QR", href: "/staff/scan", icon: QrCode },
-    { label: "Device & Scanner Status", href: "/staff/driver/profile#attendance-phone", icon: QrCode },
+    {
+      label: "Device & Scanner Status",
+      href: "/staff/driver/profile#attendance-phone",
+      icon: QrCode,
+    },
   ];
 
   return (
@@ -145,8 +148,8 @@ export function DriverMoreContent({
         <div className="sp-info-panel">
           <h3 className="text-[13px] font-bold text-[#1B2821]">Connection and support</h3>
           <p className="mt-1.5 text-xs leading-relaxed text-[#6C746D]">
-            Your branch CRM handles route assignment changes. Voice turn-by-turn navigation runs
-            in the Android app; branch attendance remains separate.
+            Your branch CRM handles route assignment changes. Voice turn-by-turn navigation runs in
+            the Android app; branch attendance remains separate.
           </p>
         </div>
 

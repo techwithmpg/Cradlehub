@@ -44,8 +44,8 @@ export function StaffTableRow({
     status === "invited"
       ? "Pending invitation"
       : [meta.staffTypeLabel, member.is_head ? "Head / Supervisor" : null, meta.tierLabel]
-        .filter(Boolean)
-        .join(" · ");
+          .filter(Boolean)
+          .join(" · ");
   const subtitle = status === "invited" ? "Pending invitation" : meta.subtitle;
   const basePath = `/${workspaceContext}/staff`;
 

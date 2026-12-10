@@ -97,7 +97,6 @@ export function StaffFilterBar({
           />
         )}
 
-
         <Button
           type="button"
           variant="outline"

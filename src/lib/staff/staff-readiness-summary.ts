@@ -420,8 +420,7 @@ export function buildStaffMemberReadinessOverview(params: {
         })
       : null;
 
-  const pushSummary =
-    params.pushRows !== null ? summarizePushTelemetry(params.pushRows) : null;
+  const pushSummary = params.pushRows !== null ? summarizePushTelemetry(params.pushRows) : null;
 
   const evaluation = evaluateStaffOperationalProfileReadiness({
     staffId: params.member.id,

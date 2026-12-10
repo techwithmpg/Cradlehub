@@ -46,16 +46,19 @@ export type CrmDriverRouteResult =
  * existing Google Routes API integration. All destinations and driver
  * associations are re-verified from branch-scoped server state.
  */
-export async function getCrmDriverRouteAction(
-  rawInput: unknown
-): Promise<CrmDriverRouteResult> {
+export async function getCrmDriverRouteAction(rawInput: unknown): Promise<CrmDriverRouteResult> {
   const parsed = routeRequestSchema.safeParse(rawInput);
   if (!parsed.success) {
     return { ok: false, code: "INVALID_INPUT", error: "Invalid route request." };
   }
 
   const context = await getAttendanceActionContext();
-  if (!context || !context.branchId || (parsed.data.expectedBranchId && parsed.data.expectedBranchId !== context.branchId) || !canAccessCrmWorkspace(context.role)) {
+  if (
+    !context ||
+    !context.branchId ||
+    (parsed.data.expectedBranchId && parsed.data.expectedBranchId !== context.branchId) ||
+    !canAccessCrmWorkspace(context.role)
+  ) {
     return {
       ok: false,
       code: "UNAUTHORIZED",

@@ -52,14 +52,9 @@ type CrmStaffWorkspaceProps = {
   initialData: CrmStaffWorkspaceData;
 };
 
-export function CrmStaffWorkspace({
-  initialTab,
-  initialData,
-}: CrmStaffWorkspaceProps) {
+export function CrmStaffWorkspace({ initialTab, initialData }: CrmStaffWorkspaceProps) {
   const searchParams = useSearchParams();
-  const activeTab = normalizeCrmStaffTab(
-    searchParams.get("tab") ?? initialTab
-  );
+  const activeTab = normalizeCrmStaffTab(searchParams.get("tab") ?? initialTab);
   const initialReadinessFilter = searchParams.get("readiness") ?? "all";
   const initialSelectedStaffId = searchParams.get("staffId");
   const live = useLiveCrmStaffData(initialData);
@@ -130,24 +125,13 @@ export function CrmStaffWorkspace({
         ...issue,
         ...(currentOverlay.branchIssuePatches[issue.id] ?? {}),
       })),
-    [
-      canonicalData.branchCorrectionRequests,
-      currentOverlay.branchIssuePatches,
-    ]
+    [canonicalData.branchCorrectionRequests, currentOverlay.branchIssuePatches]
   );
 
-  const workspaceOnboardingRequests = useMemo(
-    () => {
-      const resolved = new Set(currentOverlay.resolvedOnboardingIds);
-      return canonicalData.onboardingRequests.filter(
-        (request) => !resolved.has(request.id)
-      );
-    },
-    [
-      canonicalData.onboardingRequests,
-      currentOverlay.resolvedOnboardingIds,
-    ]
-  );
+  const workspaceOnboardingRequests = useMemo(() => {
+    const resolved = new Set(currentOverlay.resolvedOnboardingIds);
+    return canonicalData.onboardingRequests.filter((request) => !resolved.has(request.id));
+  }, [canonicalData.onboardingRequests, currentOverlay.resolvedOnboardingIds]);
 
   const invalidateCanonicalStaff = useCallback(() => {
     live.generation.store?.invalidate("crm-staff");
@@ -174,12 +158,7 @@ export function CrmStaffWorkspace({
   );
 
   const handleBranchIssueResolved = useCallback(
-    (
-      result: Extract<
-        BranchAssignmentResolutionResult,
-        { ok: true }
-      >
-    ) => {
+    (result: Extract<BranchAssignmentResolutionResult, { ok: true }>) => {
       setOverlay((current) => {
         const rebased = rebaseOverlay(current);
         return {
@@ -206,9 +185,7 @@ export function CrmStaffWorkspace({
         const rebased = rebaseOverlay(current);
         return {
           ...rebased,
-          resolvedOnboardingIds: Array.from(
-            new Set([...rebased.resolvedOnboardingIds, requestId])
-          ),
+          resolvedOnboardingIds: Array.from(new Set([...rebased.resolvedOnboardingIds, requestId])),
         };
       });
       invalidateCanonicalStaff();
@@ -220,17 +197,10 @@ export function CrmStaffWorkspace({
     () =>
       Object.entries(currentOverlay.assignmentOverrides).reduce(
         (rows, [staffId, serviceIds]) =>
-          replaceStaffServiceAssignmentRows(
-            rows,
-            staffId,
-            serviceIds
-          ),
+          replaceStaffServiceAssignmentRows(rows, staffId, serviceIds),
         canonicalData.providerAssignments
       ),
-    [
-      canonicalData.providerAssignments,
-      currentOverlay.assignmentOverrides,
-    ]
+    [canonicalData.providerAssignments, currentOverlay.assignmentOverrides]
   );
 
   const handleStaffServicesSaved = useCallback(
@@ -285,18 +255,25 @@ export function CrmStaffWorkspace({
         scheduleExists: existing.scheduleSummary.scheduleExists,
         scheduleDetail: existing.scheduleSummary.detail,
         scheduleConflictReason: existing.scheduleSummary.conflictReason,
-        hasRegisteredDevice: existing.deviceSummary ? existing.deviceSummary.hasRegisteredDevice : null,
+        hasRegisteredDevice: existing.deviceSummary
+          ? existing.deviceSummary.hasRegisteredDevice
+          : null,
         deviceStatus: existing.deviceSummary ? existing.deviceSummary.deviceStatus : null,
         activeDeviceCount: existing.deviceSummary ? existing.deviceSummary.activeDeviceCount : null,
-        trustedDeviceCount: existing.deviceSummary ? existing.deviceSummary.trustedDeviceCount : null,
-        revokedDeviceCount: existing.deviceSummary ? existing.deviceSummary.revokedDeviceCount : null,
+        trustedDeviceCount: existing.deviceSummary
+          ? existing.deviceSummary.trustedDeviceCount
+          : null,
+        revokedDeviceCount: existing.deviceSummary
+          ? existing.deviceSummary.revokedDeviceCount
+          : null,
         deviceLastSeenAt: existing.deviceSummary ? existing.deviceSummary.lastSeenAt : null,
         deviceLastScanAt: existing.deviceSummary ? existing.deviceSummary.lastScanAt : null,
         deviceLastActivityAt: existing.deviceSummary ? existing.deviceSummary.lastActivityAt : null,
         deviceTrustedAfter: existing.deviceSummary ? existing.deviceSummary.trustedAfter : null,
         notificationPermission: "unavailable",
         pushSubscribed: existing.pushSummary ? existing.pushSummary.pushSubscribed : null,
-        pushConfigured: existing.evaluation.operationalReadiness.pushSubscriptionStatus !== "not_configured",
+        pushConfigured:
+          existing.evaluation.operationalReadiness.pushSubscriptionStatus !== "not_configured",
         pushSubscriptionCount: existing.pushSummary ? existing.pushSummary.activeCount : null,
         pushLastSuccessAt: existing.pushSummary ? existing.pushSummary.lastSuccessAt : null,
         pushLastFailureAt: existing.pushSummary ? existing.pushSummary.lastFailureAt : null,
@@ -319,12 +296,9 @@ export function CrmStaffWorkspace({
     workspacePendingStaff,
   ]);
 
-  const pendingBranchCorrectionCount =
-    workspaceBranchCorrectionRequests.filter(
-      (request) =>
-        request.status === "open" ||
-        request.status === "requires_review"
-    ).length;
+  const pendingBranchCorrectionCount = workspaceBranchCorrectionRequests.filter(
+    (request) => request.status === "open" || request.status === "requires_review"
+  ).length;
 
   const pendingStatusCount = useMemo(
     () =>
@@ -335,9 +309,7 @@ export function CrmStaffWorkspace({
     [workspacePendingStaff]
   );
 
-  const tabs = useMemo<
-    { key: CrmStaffTab; label: string; count?: number }[]
-  >(
+  const tabs = useMemo<{ key: CrmStaffTab; label: string; count?: number }[]>(
     () => [
       {
         key: "management",
@@ -347,9 +319,7 @@ export function CrmStaffWorkspace({
       {
         key: "applications",
         label: "Applications",
-        count: canonicalData.canReviewOnboarding
-          ? workspaceOnboardingRequests.length
-          : undefined,
+        count: canonicalData.canReviewOnboarding ? workspaceOnboardingRequests.length : undefined,
       },
       {
         key: "branch-corrections",
@@ -365,7 +335,7 @@ export function CrmStaffWorkspace({
         key: "status",
         label: "Status",
         count: pendingStatusCount,
-      }
+      },
     ],
     [
       canonicalData.canReviewOnboarding,
@@ -406,10 +376,7 @@ export function CrmStaffWorkspace({
           role="alert"
           className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800"
         >
-          <span>
-            Staff data could not refresh. The last validated view is
-            preserved.
-          </span>
+          <span>Staff data could not refresh. The last validated view is preserved.</span>
           <button
             type="button"
             className="cs-btn cs-btn-secondary cs-btn-sm"
@@ -464,9 +431,7 @@ export function CrmStaffWorkspace({
           branches={canonicalData.branches}
           activeServices={canonicalData.activeServices}
           providerAssignments={providerAssignments}
-          providerAssignmentsError={
-            canonicalData.providerAssignmentsError
-          }
+          providerAssignmentsError={canonicalData.providerAssignmentsError}
           reviewerSystemRole={canonicalData.reviewerSystemRole}
           readinessMap={readinessMap}
           initialReadinessFilter={initialReadinessFilter}
@@ -487,9 +452,7 @@ export function CrmStaffWorkspace({
           activeServices={canonicalData.activeServices}
           providerStaff={canonicalData.providerStaff}
           providerAssignments={providerAssignments}
-          providerAssignmentsError={
-            canonicalData.providerAssignmentsError
-          }
+          providerAssignmentsError={canonicalData.providerAssignmentsError}
           onStaffServicesSaved={handleStaffServicesSaved}
         />
       </CrmTabPanel>
@@ -499,10 +462,7 @@ export function CrmStaffWorkspace({
         labelledBy="staff-tab-status"
         active={activeTab === "status"}
       >
-        <CrmStaffStatusTab
-          allStaff={workspaceAllStaff}
-          pendingStaff={workspacePendingStaff}
-        />
+        <CrmStaffStatusTab allStaff={workspaceAllStaff} pendingStaff={workspacePendingStaff} />
       </CrmTabPanel>
     </div>
   );

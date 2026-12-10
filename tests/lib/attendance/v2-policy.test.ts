@@ -179,9 +179,16 @@ describe("V2 single-scan arrival and credited working time", () => {
 
 describe("V2 due intervals and states", () => {
   it("does not label verified active work as clock-out overdue", () => {
-    expect(attendanceV2Status({ checkedInAt: start, checkedOutAt: null, scheduledStartAt: start,
-      scheduledEndAt: end, snapshot: { v2: { ...credit, activeWork: true } }, now: "2026-11-16T12:10Z",
-    })).toBe("Authorized extension");
+    expect(
+      attendanceV2Status({
+        checkedInAt: start,
+        checkedOutAt: null,
+        scheduledStartAt: start,
+        scheduledEndAt: end,
+        snapshot: { v2: { ...credit, activeWork: true } },
+        now: "2026-11-16T12:10Z",
+      })
+    ).toBe("Authorized extension");
   });
   it("first standard reminder is 20 minutes after deadline; final home-service is 10 minutes", () => {
     expect(dueClockOutReminder(end, "2026-11-16T12:19:59Z")).toBeNull();
@@ -266,13 +273,30 @@ describe("V2 payroll protection and retained schedule labels", () => {
     }
   );
   it.each([
-    { authorizedEndAt: null }, { creditedEndAt: null }, { creditedEndAt: "2026-11-16T13:00Z" },
+    { authorizedEndAt: null },
+    { creditedEndAt: null },
+    { creditedEndAt: "2026-11-16T13:00Z" },
   ])("rejects incomplete or over-cap final credit: %s", (invalid) => {
-    const record = { id: "test", staff_id: "staff", shift_date: "2026-11-16", status: "checked_out",
-      checked_out_at: end, worked_minutes: 420,
-      attendance_policy_snapshot: { v2: { ...credit, state: "final", creditedEndAt: end, ...invalid } } };
-    const report = buildAttendanceReport({ name: "Payroll Export", data: { records: [record], exceptions: [], corrections: [] } as unknown as AttendanceWorkspaceData,
-      filters: { startDate: "2026-11-16", endDate: "2026-11-16", staffId: "all", staffType: "all" } });
+    const record = {
+      id: "test",
+      staff_id: "staff",
+      shift_date: "2026-11-16",
+      status: "checked_out",
+      checked_out_at: end,
+      worked_minutes: 420,
+      attendance_policy_snapshot: {
+        v2: { ...credit, state: "final", creditedEndAt: end, ...invalid },
+      },
+    };
+    const report = buildAttendanceReport({
+      name: "Payroll Export",
+      data: {
+        records: [record],
+        exceptions: [],
+        corrections: [],
+      } as unknown as AttendanceWorkspaceData,
+      filters: { startDate: "2026-11-16", endDate: "2026-11-16", staffId: "all", staffType: "all" },
+    });
     expect(report.rows[0]?.approvedPayableMinutes).toBe(0);
   });
   it("uses retained schedule metadata without an attendance session", () => {

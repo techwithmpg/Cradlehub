@@ -170,4 +170,3 @@ export default async function StaffLayout({ children }: { children: ReactNode })
 
   return shellTree;
 }
-

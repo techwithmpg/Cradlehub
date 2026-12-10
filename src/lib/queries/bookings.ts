@@ -330,7 +330,11 @@ function isMissingResourceColumn(error: QueryError | null): boolean {
 }
 
 function canRetryWithOlderBookingSchema(error: QueryError | null): boolean {
-  return isMissingPaymentColumns(error) || isMissingResourceColumn(error) || isMissingProvenanceColumns(error);
+  return (
+    isMissingPaymentColumns(error) ||
+    isMissingResourceColumn(error) ||
+    isMissingProvenanceColumns(error)
+  );
 }
 
 function isMissingProvenanceColumns(error: QueryError | null): boolean {
@@ -387,7 +391,8 @@ async function loadBookingRows<T extends object>(
 
   for (const variant of variants) {
     let result = await query(variant.select);
-    if (isMissingProvenanceColumns(result.error)) result = await query(withoutProvenance(variant.select));
+    if (isMissingProvenanceColumns(result.error))
+      result = await query(withoutProvenance(variant.select));
 
     if (!result.error) {
       return attachBranchResources(
@@ -415,7 +420,8 @@ async function loadBookingRow<T extends object>(
 
   for (const variant of variants) {
     let result = await query(variant.select);
-    if (isMissingProvenanceColumns(result.error)) result = await query(withoutProvenance(variant.select));
+    if (isMissingProvenanceColumns(result.error))
+      result = await query(withoutProvenance(variant.select));
 
     if (!result.error) {
       const [booking] = await attachBranchResources(
@@ -562,15 +568,21 @@ export async function getTodaysSchedule(
 ) {
   const supabase = client ?? (await createClient());
   const variants = includeOpenTreatments
-    ? TODAY_SCHEDULE_SELECT_VARIANTS.filter(v => v.select.includes("session_started_at"))
+    ? TODAY_SCHEDULE_SELECT_VARIANTS.filter((v) => v.select.includes("session_started_at"))
     : TODAY_SCHEDULE_SELECT_VARIANTS;
   return loadBookingRows(supabase, variants, async (select) => {
-    const query = supabase.from("bookings").select(select, includeOpenTreatments ? { count: "exact" } : {}).eq("branch_id", branchId);
+    const query = supabase
+      .from("bookings")
+      .select(select, includeOpenTreatments ? { count: "exact" } : {})
+      .eq("branch_id", branchId);
     const scoped = includeOpenTreatments
-      ? query.or(`booking_date.eq.${date},and(booking_date.lt.${date},session_completed_at.gte.${date}T00:00:00+08:00),and(booking_date.lt.${date},session_started_at.not.is.null,session_completed_at.is.null,status.not.in.(completed,cancelled,no_show,expired))`)
+      ? query.or(
+          `booking_date.eq.${date},and(booking_date.lt.${date},session_completed_at.gte.${date}T00:00:00+08:00),and(booking_date.lt.${date},session_started_at.not.is.null,session_completed_at.is.null,status.not.in.(completed,cancelled,no_show,expired))`
+        )
       : query.eq("booking_date", date);
     const result = await scoped.order("start_time");
-    if (includeOpenTreatments && !result.error && result.count !== result.data?.length) throw new Error("Wallboard schedule incomplete");
+    if (includeOpenTreatments && !result.error && result.count !== result.data?.length)
+      throw new Error("Wallboard schedule incomplete");
     return result as QueryResult<TodayScheduleRow>;
   });
 }

@@ -32,8 +32,7 @@ export default async function CrmLayout({ children }: { children: React.ReactNod
     getFrontDeskContext(),
     getLayoutStaffContext().catch(() => null),
   ]);
-  const staffDisplayName =
-    staffCtx?.me?.nickname || staffCtx?.me?.full_name || "CRM Operator";
+  const staffDisplayName = staffCtx?.me?.nickname || staffCtx?.me?.full_name || "CRM Operator";
   const userEmail = staffCtx?.user?.email ?? null;
   const staffId = staffCtx?.me?.id;
   const branchId = frontDesk.branchId;
@@ -58,11 +57,19 @@ export default async function CrmLayout({ children }: { children: React.ReactNod
       children
     );
   const workspaceContent = branchId ? (
-    <AdministrativeBookingModalProvider key={`booking-modal-${branchId}`} branchId={branchId} branchName={branchName}>
+    <AdministrativeBookingModalProvider
+      key={`booking-modal-${branchId}`}
+      branchId={branchId}
+      branchName={branchName}
+    >
       <GlobalServiceCompletionProvider branchId={branchId}>
-        {process.env.CRADLEHUB_SERVICE_REMINDERS_ENABLED === "true"
-          ? <GlobalServiceStartProvider key={branchId} branchId={branchId}>{retainedChildren}</GlobalServiceStartProvider>
-          : retainedChildren}
+        {process.env.CRADLEHUB_SERVICE_REMINDERS_ENABLED === "true" ? (
+          <GlobalServiceStartProvider key={branchId} branchId={branchId}>
+            {retainedChildren}
+          </GlobalServiceStartProvider>
+        ) : (
+          retainedChildren
+        )}
       </GlobalServiceCompletionProvider>
     </AdministrativeBookingModalProvider>
   ) : (
@@ -91,7 +98,9 @@ export default async function CrmLayout({ children }: { children: React.ReactNod
       ) : null}
       {branchId ? <CrmBookingsRealtimeBridge branchId={branchId} /> : null}
       {branchId ? <CrmOperationalAlertBar branchId={branchId} role={frontDesk.role} /> : null}
-      {branchId && frontDesk.role === "crm" && process.env.CRADLEHUB_PENDING_BOOKING_ALERTS_ENABLED === "true" ? (
+      {branchId &&
+      frontDesk.role === "crm" &&
+      process.env.CRADLEHUB_PENDING_BOOKING_ALERTS_ENABLED === "true" ? (
         <CrmPendingBookingAlert branchId={branchId} userId={frontDesk.userId} />
       ) : null}
 
@@ -120,9 +129,3 @@ export default async function CrmLayout({ children }: { children: React.ReactNod
     </div>
   );
 }
-
-
-
-
-
-

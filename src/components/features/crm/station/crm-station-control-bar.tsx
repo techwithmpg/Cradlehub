@@ -1,6 +1,13 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { createPortal } from "react-dom";
 import { usePathname, useRouter } from "next/navigation";
 import { createBrowserClient } from "@supabase/ssr";
@@ -64,7 +71,9 @@ function subscribeToHeaderVisibility(onChange: () => void) {
 }
 
 function getStationHeader() {
-  return window.matchMedia(desktopHeaderQuery).matches ? document.getElementById("crm-station-header") : null;
+  return window.matchMedia(desktopHeaderQuery).matches
+    ? document.getElementById("crm-station-header")
+    : null;
 }
 
 export function CrmStationControlBar(props: StationControlProps) {
@@ -106,9 +115,13 @@ function StationControls({
   const [incomingClockInAlert, setIncomingClockInAlert] = useState<ClockedInCrmStaff | null>(null);
   const [liveAdvisoryAlert, setLiveAdvisoryAlert] = useState<LiveAdvisoryAlert | null>(null);
   const [dismissedAdvisoryKey, setDismissedAdvisoryKey] = useState<string | null>(null);
-  const [targetStationForHandover, setTargetStationForHandover] = useState<StationRole | "both">("both");
+  const [targetStationForHandover, setTargetStationForHandover] = useState<StationRole | "both">(
+    "both"
+  );
   const [incomingStaffId, setIncomingStaffId] = useState("");
-  const [incomingStaffList, setIncomingStaffList] = useState<Array<{ id: string; name: string }>>([]);
+  const [incomingStaffList, setIncomingStaffList] = useState<Array<{ id: string; name: string }>>(
+    []
+  );
   const selectedIncomingStaff = incomingStaffList.find((staff) => staff.id === incomingStaffId);
   const incomingOperatorName = selectedIncomingStaff?.name ?? "";
   const [drawerOpeningFloat, setDrawerOpeningFloat] = useState<number | null>(null);
@@ -140,7 +153,10 @@ function StationControls({
       const savedPcRole = window.localStorage.getItem(LOCAL_STATION_ROLE_KEY) as StationRole | null;
       if (savedPcRole === "intake" || savedPcRole === "cashier") {
         setThisPcStation(savedPcRole);
-      } else if (pathname.startsWith("/crm/cash-flow") || pathname.startsWith("/crm/reconciliation")) {
+      } else if (
+        pathname.startsWith("/crm/cash-flow") ||
+        pathname.startsWith("/crm/reconciliation")
+      ) {
         setThisPcStation("cashier");
       }
 
@@ -168,7 +184,9 @@ function StationControls({
         .eq("booking_date", today),
       supabase
         .from("cash_sessions")
-        .select("id, business_date, opening_float, opened_at, cash_drawer_account_id, current_custodian_id, opened_by")
+        .select(
+          "id, business_date, opening_float, opened_at, cash_drawer_account_id, current_custodian_id, opened_by"
+        )
         .eq("branch_id", branchId)
         .eq("status", "open")
         .order("opened_at", { ascending: false })
@@ -259,7 +277,9 @@ function StationControls({
       const signalKey = `incoming:${alert.staffId}:${alert.checkedInAt ?? ""}`;
       if (lastToastedSignalKeyRef.current !== signalKey) {
         lastToastedSignalKeyRef.current = signalKey;
-        toast.info(`Shift Change Detected: ${alert.fullName} is clocked in. Review & start Handover when ready.`);
+        toast.info(
+          `Shift Change Detected: ${alert.fullName} is clocked in. Review & start Handover when ready.`
+        );
       }
     } else if (!alert || alert.kind !== "incoming_clocked_in") {
       setIncomingClockInAlert(null);
@@ -459,11 +479,15 @@ function StationControls({
         }
         const countedVal = Number(drawerCountedCash);
         if (!Number.isFinite(countedVal) || countedVal < 0) {
-          toast.error("Enter a valid non-negative physical cash count before transferring custody.");
+          toast.error(
+            "Enter a valid non-negative physical cash count before transferring custody."
+          );
           return;
         }
         if (activeCashCustodianId && incomingStaffMember.id === activeCashCustodianId) {
-          toast.error("Incoming custodian cannot be the same staff member already holding the drawer.");
+          toast.error(
+            "Incoming custodian cannot be the same staff member already holding the drawer."
+          );
           return;
         }
         const handoverKey = resolvePinnedIdempotencyKey(handoverKeyRef, "station_handover", {
@@ -703,8 +727,10 @@ function StationControls({
             </div>
           </div>
         ) : liveAdvisoryAlert &&
-          (liveAdvisoryAlert.kind === "incoming_late" || liveAdvisoryAlert.kind === "shift_ended_open_drawer") &&
-          dismissedAdvisoryKey !== `${liveAdvisoryAlert.kind}:${liveAdvisoryAlert.staffId ?? ""}` ? (
+          (liveAdvisoryAlert.kind === "incoming_late" ||
+            liveAdvisoryAlert.kind === "shift_ended_open_drawer") &&
+          dismissedAdvisoryKey !==
+            `${liveAdvisoryAlert.kind}:${liveAdvisoryAlert.staffId ?? ""}` ? (
           <div className="fixed left-1/2 top-[58px] z-40 flex w-[min(92vw,760px)] -translate-x-1/2 flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50/95 px-4 py-2.5 text-xs text-amber-950 shadow-lg backdrop-blur-xs">
             <div className="flex items-center gap-2">
               <Clock className="size-4 shrink-0 text-amber-700" />
@@ -775,7 +801,8 @@ function StationControls({
               {handoverStep === 1 ? (
                 <>
                   <p className="text-[#5C5349]">
-                    <strong>Step 1 — Select Station & Audit Active Floor Queue:</strong> Review live sessions before transferring station responsibility.
+                    <strong>Step 1 — Select Station & Audit Active Floor Queue:</strong> Review live
+                    sessions before transferring station responsibility.
                   </p>
                   <div className="grid grid-cols-3 gap-2">
                     {(
@@ -803,19 +830,27 @@ function StationControls({
                   <div className="grid grid-cols-2 gap-2.5 rounded-xl border border-[#EAE4DC] bg-[#FAF8F5] p-3.5">
                     <div>
                       <span className="text-[11px] text-[#786D61]">In-Service Sessions</span>
-                      <p className="text-base font-extrabold text-[#1E1916]">{queueAudit.inServiceCount}</p>
+                      <p className="text-base font-extrabold text-[#1E1916]">
+                        {queueAudit.inServiceCount}
+                      </p>
                     </div>
                     <div>
                       <span className="text-[11px] text-[#786D61]">Checked-In / Waiting</span>
-                      <p className="text-base font-extrabold text-[#1E1916]">{queueAudit.waitingCount}</p>
+                      <p className="text-base font-extrabold text-[#1E1916]">
+                        {queueAudit.waitingCount}
+                      </p>
                     </div>
                     <div>
                       <span className="text-[11px] text-[#786D61]">Unpaid Completed</span>
-                      <p className="text-base font-extrabold text-amber-800">{queueAudit.unpaidCompletedCount}</p>
+                      <p className="text-base font-extrabold text-amber-800">
+                        {queueAudit.unpaidCompletedCount}
+                      </p>
                     </div>
                     <div>
                       <span className="text-[11px] text-[#786D61]">Pending Online Requests</span>
-                      <p className="text-base font-extrabold text-[#164B36]">{queueAudit.pendingConfirmationCount}</p>
+                      <p className="text-base font-extrabold text-[#164B36]">
+                        {queueAudit.pendingConfirmationCount}
+                      </p>
                     </div>
                   </div>
                 </>
@@ -824,7 +859,8 @@ function StationControls({
               {handoverStep === 2 ? (
                 <>
                   <p className="text-[#5C5349]">
-                    <strong>Step 2 — Cash Drawer & Pending Collections Check:</strong> Confirm drawer cash before handing over custody.
+                    <strong>Step 2 — Cash Drawer & Pending Collections Check:</strong> Confirm
+                    drawer cash before handing over custody.
                   </p>
                   <div className="rounded-xl border border-[#EAE4DC] bg-[#FAF8F5] p-3.5 space-y-2">
                     <div className="flex justify-between">
@@ -833,10 +869,17 @@ function StationControls({
                     </div>
                     <div className="flex justify-between">
                       <span className="text-[#6B5D52]">Opening Float:</span>
-                      <strong className="text-[#164B36]">{drawerOpeningFloat === null ? "Unavailable" : `₱${drawerOpeningFloat.toLocaleString()}`}</strong>
+                      <strong className="text-[#164B36]">
+                        {drawerOpeningFloat === null
+                          ? "Unavailable"
+                          : `₱${drawerOpeningFloat.toLocaleString()}`}
+                      </strong>
                     </div>
                   </div>
-                  <p className="text-xs text-[#6B5D52]">Check Cash Flow for the expected balance, then enter the cash physically counted in the drawer.</p>
+                  <p className="text-xs text-[#6B5D52]">
+                    Check Cash Flow for the expected balance, then enter the cash physically counted
+                    in the drawer.
+                  </p>
                   <label className="block font-bold text-[#493F37]">
                     Physical Drawer Cash Counted (PHP)
                     <input
@@ -865,16 +908,15 @@ function StationControls({
               {handoverStep === 3 ? (
                 <>
                   <p className="text-[#5C5349]">
-                    <strong>Step 3 — Confirm Incoming CRM Operator:</strong> Select the clocked-in staff member taking over duty.
+                    <strong>Step 3 — Confirm Incoming CRM Operator:</strong> Select the clocked-in
+                    staff member taking over duty.
                   </p>
                   <label className="block font-bold text-[#493F37]">
                     Incoming CRM Operator
                     <select
                       value={selectedIncomingStaff?.id ?? ""}
                       onChange={(e) => {
-                        const match = incomingStaffList.find(
-                          (st) => st.id === e.target.value
-                        );
+                        const match = incomingStaffList.find((st) => st.id === e.target.value);
                         setIncomingStaffId(match?.id ?? "");
                       }}
                       className="mt-1 h-10 w-full rounded-xl border border-[#DCD4CA] bg-white px-3 text-sm font-bold text-[#1E1916]"
@@ -888,7 +930,9 @@ function StationControls({
                     </select>
                   </label>
                   {incomingStaffList.length === 0 ? (
-                    <p className="text-sm text-amber-800">No eligible incoming operator is currently clocked in for this branch.</p>
+                    <p className="text-sm text-amber-800">
+                      No eligible incoming operator is currently clocked in for this branch.
+                    </p>
                   ) : null}
 
                   <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-emerald-950">
@@ -933,7 +977,13 @@ function StationControls({
                   <>
                     <button
                       type="button"
-                      disabled={busy || !incomingStaffList.some((s) => s.id === incomingStaffId) || (Boolean(activeCashSessionId) && targetStationForHandover !== "intake" && drawerCountedCash.trim() === "")}
+                      disabled={
+                        busy ||
+                        !incomingStaffList.some((s) => s.id === incomingStaffId) ||
+                        (Boolean(activeCashSessionId) &&
+                          targetStationForHandover !== "intake" &&
+                          drawerCountedCash.trim() === "")
+                      }
                       onClick={() => void handleCompleteHandoverWizard()}
                       className="inline-flex items-center gap-1.5 rounded-xl bg-[#164B36] px-4 py-2 font-bold text-white disabled:opacity-50"
                     >
@@ -945,7 +995,9 @@ function StationControls({
                         type="button"
                         onClick={() => {
                           setHandoverWizardOpen(false);
-                          router.push(`/crm/cash-flow?handover=${encodeURIComponent(activeCashSessionId)}`);
+                          router.push(
+                            `/crm/cash-flow?handover=${encodeURIComponent(activeCashSessionId)}`
+                          );
                         }}
                         className="rounded-xl border border-[#164B36] bg-white px-3 py-2 font-bold text-[#164B36]"
                       >
@@ -992,21 +1044,27 @@ function StationControls({
               {dayCloseStep === 1 ? (
                 <>
                   <p className="text-[#5C5349]">
-                    <strong>Step 1 — Unresolved Sessions & Unpaid Bookings Check:</strong> Ensure all today&apos;s appointments are completed and settled before closing the day.
+                    <strong>Step 1 — Unresolved Sessions & Unpaid Bookings Check:</strong> Ensure
+                    all today&apos;s appointments are completed and settled before closing the day.
                   </p>
                   <div className="grid grid-cols-2 gap-2.5 rounded-xl border border-[#EAE4DC] bg-[#FAF8F5] p-3.5">
                     <div>
                       <span className="text-[11px] text-[#786D61]">Still In-Service</span>
-                      <p className="text-base font-extrabold text-[#1E1916]">{queueAudit.inServiceCount}</p>
+                      <p className="text-base font-extrabold text-[#1E1916]">
+                        {queueAudit.inServiceCount}
+                      </p>
                     </div>
                     <div>
                       <span className="text-[11px] text-[#786D61]">Unpaid Completed Sessions</span>
-                      <p className="text-base font-extrabold text-rose-700">{queueAudit.unpaidCompletedCount}</p>
+                      <p className="text-base font-extrabold text-rose-700">
+                        {queueAudit.unpaidCompletedCount}
+                      </p>
                     </div>
                   </div>
                   {queueAudit.inServiceCount > 0 || queueAudit.unpaidCompletedCount > 0 ? (
                     <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-amber-950">
-                      There are still open or unpaid sessions today. You can settle them in Cradle Intake / Cash Flow or document a rollover reason in Step 2.
+                      There are still open or unpaid sessions today. You can settle them in Cradle
+                      Intake / Cash Flow or document a rollover reason in Step 2.
                     </div>
                   ) : (
                     <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 font-semibold text-emerald-950">
@@ -1019,7 +1077,8 @@ function StationControls({
               {dayCloseStep === 2 ? (
                 <>
                   <p className="text-[#5C5349]">
-                    <strong>Step 2 — Final Cash Drawer Count:</strong> Enter the final physical cash in the drawer before sealing the business day.
+                    <strong>Step 2 — Final Cash Drawer Count:</strong> Enter the final physical cash
+                    in the drawer before sealing the business day.
                   </p>
                   <label className="block font-bold text-[#493F37]">
                     Final Physical Cash Count (PHP)
@@ -1048,7 +1107,8 @@ function StationControls({
               {dayCloseStep === 3 ? (
                 <>
                   <p className="text-[#5C5349]">
-                    <strong>Step 3 — Seal Ledger & Submit Day Close:</strong> Proceed to final reconciliation sign-off to lock today&apos;s Cash Flow & Close Drawer.
+                    <strong>Step 3 — Seal Ledger & Submit Day Close:</strong> Proceed to final
+                    reconciliation sign-off to lock today&apos;s Cash Flow & Close Drawer.
                   </p>
                   <div className="rounded-xl border border-[#EAE4DC] bg-[#FAF8F5] p-3.5 space-y-1.5">
                     <div className="flex justify-between">
@@ -1062,7 +1122,10 @@ function StationControls({
                     <div className="flex justify-between">
                       <span>Counted Closing Cash:</span>
                       <strong className="text-[#164B36]">
-                        ₱{Number(dayCloseCashCount || 0).toLocaleString("en-PH", { minimumFractionDigits: 2 })}
+                        ₱
+                        {Number(dayCloseCashCount || 0).toLocaleString("en-PH", {
+                          minimumFractionDigits: 2,
+                        })}
                       </strong>
                     </div>
                   </div>

@@ -65,13 +65,15 @@ const mondaySchedule = {
   state: "VALID_SCHEDULE",
   isWorking: true,
   isDayOff: false,
-  windows: [{
-    id: "monday-window",
-    windowOrder: 1,
-    shiftType: "single",
-    startTime: "10:00:00",
-    endTime: "18:00:00",
-  }],
+  windows: [
+    {
+      id: "monday-window",
+      windowOrder: 1,
+      shiftType: "single",
+      startTime: "10:00:00",
+      endTime: "18:00:00",
+    },
+  ],
 };
 
 function queryChain(table: string, result: unknown) {
@@ -107,52 +109,61 @@ function queryChain(table: string, result: unknown) {
 const adminClient = {
   from: vi.fn((table: string) => {
     if (table === "qr_scan_events") {
-      return queryChain(table, { data: {
-        id: "source-event",
-        branch_id: "branch-a01",
-        qr_point_id: "qr-a01",
-        staff_id: "staff-a01",
-        device_id: "device-a01",
-        user_agent: "Vitest",
-        ip_address: null,
-        reason_code: "wrong_branch",
-      }, error: null });
+      return queryChain(table, {
+        data: {
+          id: "source-event",
+          branch_id: "branch-a01",
+          qr_point_id: "qr-a01",
+          staff_id: "staff-a01",
+          device_id: "device-a01",
+          user_agent: "Vitest",
+          ip_address: null,
+          reason_code: "wrong_branch",
+        },
+        error: null,
+      });
     }
     if (table === "qr_points") {
-      return queryChain(table, { data: {
-        id: "qr-a01",
-        branch_id: "branch-a01",
-        public_code: "att-a01",
-        point_type: "attendance",
-        resource_id: null,
-        label: "Attendance",
-        is_active: true,
-        requires_registered_device: true,
-        scan_behavior: "attendance",
-        branches: { name: "A-01 Branch" },
-      }, error: null });
-    }
-    if (table === "staff_devices") {
-      return queryChain(table, { data: {
-        id: "device-a01",
-        staff_id: "staff-a01",
-        branch_id: "branch-a01",
-        status: "active",
-        security_state: "clear",
-        staff: {
+      return queryChain(table, {
+        data: {
+          id: "qr-a01",
           branch_id: "branch-a01",
-          full_name: "A-01 Staff",
-          nickname: "A01",
-          staff_type: "therapist",
-          system_role: "staff",
-          is_cross_branch: false,
+          public_code: "att-a01",
+          point_type: "attendance",
+          resource_id: null,
+          label: "Attendance",
           is_active: true,
-          archived_at: null,
-          merged_into_staff_id: null,
-          metadata: null,
+          requires_registered_device: true,
+          scan_behavior: "attendance",
           branches: { name: "A-01 Branch" },
         },
-      }, error: null });
+        error: null,
+      });
+    }
+    if (table === "staff_devices") {
+      return queryChain(table, {
+        data: {
+          id: "device-a01",
+          staff_id: "staff-a01",
+          branch_id: "branch-a01",
+          status: "active",
+          security_state: "clear",
+          staff: {
+            branch_id: "branch-a01",
+            full_name: "A-01 Staff",
+            nickname: "A01",
+            staff_type: "therapist",
+            system_role: "staff",
+            is_cross_branch: false,
+            is_active: true,
+            archived_at: null,
+            merged_into_staff_id: null,
+            metadata: null,
+            branches: { name: "A-01 Branch" },
+          },
+        },
+        error: null,
+      });
     }
     if (table === "staff_shift_checkins") {
       harness.checkinQueryCount += 1;
@@ -189,7 +200,10 @@ import {
   resumeAttendanceScanFromStoredSource,
   type AttendanceScanCommitInput,
 } from "@/lib/attendance/scan-engine";
-import { buildAttendanceShiftInstance, getAttendanceBranchNow } from "@/lib/attendance/shift-instance";
+import {
+  buildAttendanceShiftInstance,
+  getAttendanceBranchNow,
+} from "@/lib/attendance/shift-instance";
 
 const scanEngineSource = readFileSync(resolve("src/lib/attendance/scan-engine.ts"), "utf8");
 
@@ -301,7 +315,7 @@ describe("A-01 behavioral attendance regression", () => {
   });
 
   it("retains source-level guards for completed shifts and stale-open recovery", () => {
-    expect(scanEngineSource).toContain("reasonCode: \"already_checked_out\"");
+    expect(scanEngineSource).toContain('reasonCode: "already_checked_out"');
     expect(scanEngineSource).toContain("resolveStaleAttendanceRecoveryClockOutAt");
     expect(scanEngineSource).toContain("outsideBusinessDateProvisionalClockOuts.length > 1");
   });
@@ -318,10 +332,12 @@ describe("A-01 behavioral attendance regression", () => {
         isUnscheduled: false,
         scheduledStartAt: "2026-09-14T02:00:00.000Z",
         scheduledEndAt: "2026-09-14T10:00:00.000Z",
-        windows: [{
-          ...mondaySchedule.windows[0]!,
-          shiftType: "single" as const,
-        }],
+        windows: [
+          {
+            ...mondaySchedule.windows[0]!,
+            shiftType: "single" as const,
+          },
+        ],
         selectedWindow: {
           ...mondaySchedule.windows[0]!,
           shiftType: "single" as const,
@@ -329,9 +345,13 @@ describe("A-01 behavioral attendance regression", () => {
       },
       businessDate: "2026-09-14",
       branchTimezone: "Asia/Manila",
-    },);
+    });
     expect(shift.attendanceBusinessDate).toBe("2026-09-14");
-    expect(getAttendanceBranchNow(settings, new Date("2026-09-13T21:59:00.000Z")).businessDate).toBe("2026-09-13");
-    expect(getAttendanceBranchNow(settings, new Date("2026-09-13T22:01:00.000Z")).businessDate).toBe("2026-09-14");
+    expect(
+      getAttendanceBranchNow(settings, new Date("2026-09-13T21:59:00.000Z")).businessDate
+    ).toBe("2026-09-13");
+    expect(
+      getAttendanceBranchNow(settings, new Date("2026-09-13T22:01:00.000Z")).businessDate
+    ).toBe("2026-09-14");
   });
 });

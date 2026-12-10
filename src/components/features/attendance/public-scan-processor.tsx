@@ -149,7 +149,8 @@ export function PublicScanProcessor(props: PublicScanProcessorProps) {
     promise: ReturnType<typeof claimStaffScanGrantAction>;
   } | null>(null);
   const [locationPromptAccepted, setLocationPromptAccepted] = useState(false);
-  const locationRequired = mode === "scan" && props.qrType !== null && props.locationRequired === true;
+  const locationRequired =
+    mode === "scan" && props.qrType !== null && props.locationRequired === true;
 
   useEffect(() => {
     return () => {
@@ -167,8 +168,7 @@ export function PublicScanProcessor(props: PublicScanProcessorProps) {
   }, [locationRequired]);
 
   useEffect(() => {
-    if (!attendanceCode || scanBasePath !== "/staff/scan/process" || !scanPublicCode)
-      return;
+    if (!attendanceCode || scanBasePath !== "/staff/scan/process" || !scanPublicCode) return;
     let active = true;
     if (claimRef.current?.code !== scanPublicCode) {
       claimRef.current = {
@@ -542,7 +542,9 @@ export function PublicScanProcessor(props: PublicScanProcessorProps) {
           result={result}
           branchCorrectionState={branchCorrectionState}
           earlyDeparturePending={earlyDeparturePending}
-          onIntentionalEarlyDeparture={mode === "scan" ? handleIntentionalEarlyDeparture : undefined}
+          onIntentionalEarlyDeparture={
+            mode === "scan" ? handleIntentionalEarlyDeparture : undefined
+          }
           onRequestBranchCorrection={handleBranchCorrectionRequest}
           onSwitchAccount={handleSwitchAccount}
           onDisconnectPhone={handleDisconnectPhone}
@@ -596,4 +598,3 @@ export function PublicScanProcessor(props: PublicScanProcessorProps) {
     </div>
   );
 }
-

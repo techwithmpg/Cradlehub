@@ -5,29 +5,36 @@ import { canonicalizeSystemRole } from "@/constants/staff";
 import { getApiContext } from "@/lib/api/get-api-context";
 import { isWebPushConfigured } from "@/lib/notifications/push/config";
 import { syncStaffReadinessNotificationsForStaff } from "@/lib/staff/profile-readiness-notifications";
-import {
-  isSameOriginPushRequest,
-  readLimitedPushJson,
-} from "@/lib/notifications/push/request";
-import {
-  pushEndpointSchema,
-  pushSubscriptionSchema,
-} from "@/lib/notifications/push/schemas";
+import { isSameOriginPushRequest, readLimitedPushJson } from "@/lib/notifications/push/request";
+import { pushEndpointSchema, pushSubscriptionSchema } from "@/lib/notifications/push/schemas";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
 export const runtime = "nodejs";
 
-async function workspaceForContext(context: { role: string; staffId: string | null; userId: string; branchId: string }) {
+async function workspaceForContext(context: {
+  role: string;
+  staffId: string | null;
+  userId: string;
+  branchId: string;
+}) {
   if (canonicalizeSystemRole(context.role) === "owner") return "owner";
   if (!context.staffId) return null;
   const db = await createClient();
-  const { data: staff, error } = await db.from("staff")
-    .select("id, branch_id, system_role, staff_type").eq("id", context.staffId)
-    .eq("auth_user_id", context.userId).eq("is_active", true).maybeSingle();
+  const { data: staff, error } = await db
+    .from("staff")
+    .select("id, branch_id, system_role, staff_type")
+    .eq("id", context.staffId)
+    .eq("auth_user_id", context.userId)
+    .eq("is_active", true)
+    .maybeSingle();
   if (error || !staff || staff.branch_id !== context.branchId) return null;
   const staffRole = canonicalizeSystemRole(staff.system_role);
-  if (staffRole === "manager" || staffRole === "assistant_manager" || staffRole === "store_manager") {
+  if (
+    staffRole === "manager" ||
+    staffRole === "assistant_manager" ||
+    staffRole === "store_manager"
+  ) {
     return "manager";
   }
   return staffNotificationWorkspace(staff);
@@ -73,9 +80,7 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const parsed = pushSubscriptionSchema.safeParse(
-      await readLimitedPushJson(request)
-    );
+    const parsed = pushSubscriptionSchema.safeParse(await readLimitedPushJson(request));
     if (!parsed.success) {
       return noStoreJson({ error: "Invalid push subscription" }, 400);
     }
@@ -123,8 +128,7 @@ export async function POST(request: NextRequest) {
     }
     return noStoreJson({ ok: true, subscriptionId: data.id, active: data.is_active });
   } catch (error) {
-    const status =
-      error instanceof Error && error.message === "PAYLOAD_TOO_LARGE" ? 413 : 400;
+    const status = error instanceof Error && error.message === "PAYLOAD_TOO_LARGE" ? 413 : 400;
     return noStoreJson({ error: "Invalid request body" }, status);
   }
 }
@@ -150,8 +154,7 @@ export async function DELETE(request: NextRequest) {
     }
     return noStoreJson({ ok: true });
   } catch (error) {
-    const status =
-      error instanceof Error && error.message === "PAYLOAD_TOO_LARGE" ? 413 : 400;
+    const status = error instanceof Error && error.message === "PAYLOAD_TOO_LARGE" ? 413 : 400;
     return noStoreJson({ error: "Invalid request body" }, status);
   }
 }

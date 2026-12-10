@@ -275,7 +275,11 @@ export function StaffNotificationsProvider({
             if (!active) return;
             if (status === "SUBSCRIBED") {
               setRealtimeStatus("connected");
-            } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
+            } else if (
+              status === "CHANNEL_ERROR" ||
+              status === "TIMED_OUT" ||
+              status === "CLOSED"
+            ) {
               setRealtimeStatus("disconnected");
             }
           })

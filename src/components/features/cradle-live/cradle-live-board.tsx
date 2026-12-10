@@ -135,11 +135,31 @@ export function CradleLiveBoard({
     const filter = `branch_id=eq.${initial.branchId}`;
     const channel = supabase
       .channel(`cradle-live-wallboard:${initial.branchId}`)
-      .on("postgres_changes", { event: "*", schema: "public", table: "bookings", filter }, queueRefresh)
-      .on("postgres_changes", { event: "*", schema: "public", table: "staff_shift_checkins", filter }, queueRefresh)
-      .on("postgres_changes", { event: "*", schema: "public", table: "financial_transactions", filter }, queueRefresh)
-      .on("postgres_changes", { event: "*", schema: "public", table: "workflow_tasks", filter }, queueRefresh)
-      .on("postgres_changes", { event: "*", schema: "public", table: "attendance_exceptions", filter }, queueRefresh)
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "bookings", filter },
+        queueRefresh
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "staff_shift_checkins", filter },
+        queueRefresh
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "financial_transactions", filter },
+        queueRefresh
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "workflow_tasks", filter },
+        queueRefresh
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "attendance_exceptions", filter },
+        queueRefresh
+      )
       .subscribe((status) => {
         if (!disposed && (status === "CHANNEL_ERROR" || status === "TIMED_OUT")) {
           queueRefresh();
@@ -269,7 +289,8 @@ export function CradleLiveBoard({
           {windowError}
         </div>
       )}
-      {(initial.errors.length > 0 || !fixture && (!online || timeoutAt > snapshot || now - snapshot > 150000)) && (
+      {(initial.errors.length > 0 ||
+        (!fixture && (!online || timeoutAt > snapshot || now - snapshot > 150000))) && (
         <div className={s.notice} role="alert">
           {!online
             ? "Offline: Live updates paused until network connection is restored."
@@ -307,5 +328,3 @@ export function CradleLiveBoard({
     </div>
   );
 }
-
-

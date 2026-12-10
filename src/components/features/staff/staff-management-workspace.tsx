@@ -74,7 +74,10 @@ export function StaffManagementWorkspace({
   const [expandedBranches, setExpandedBranches] = useState<Set<string>>(() => new Set());
 
   const activeStaff = useMemo(
-    () => allStaff.filter((member) => member.is_active && !member.archived_at && !member.merged_into_staff_id),
+    () =>
+      allStaff.filter(
+        (member) => member.is_active && !member.archived_at && !member.merged_into_staff_id
+      ),
     [allStaff]
   );
   const pendingStaffList = useMemo(
@@ -110,7 +113,15 @@ export function StaffManagementWorkspace({
     if (activeTab === "pending") return pendingStaffList;
     if (activeTab === "inactive") return inactiveStaffList;
     return activeStaff;
-  }, [activeTab, activeStaff, pendingStaffList, inactiveStaffList, filters.status, allStaff, pendingStaff]);
+  }, [
+    activeTab,
+    activeStaff,
+    pendingStaffList,
+    inactiveStaffList,
+    filters.status,
+    allStaff,
+    pendingStaff,
+  ]);
 
   const filteredStaff = useMemo(
     () =>
@@ -125,12 +136,18 @@ export function StaffManagementWorkspace({
     selectedStaffId === ""
       ? null
       : selectedStaffId
-        ? visibleStaff.find((member) => member.id === selectedStaffId) ?? visibleStaff[0] ?? null
-        : visibleStaff[0] ?? null;
+        ? (visibleStaff.find((member) => member.id === selectedStaffId) ?? visibleStaff[0] ?? null)
+        : (visibleStaff[0] ?? null);
 
-  const awaitingCount = pendingStaff.filter((member) => getStaffStatus(member) === "awaiting").length;
+  const awaitingCount = pendingStaff.filter(
+    (member) => getStaffStatus(member) === "awaiting"
+  ).length;
   const invitedCount = pendingStaff.filter((member) => getStaffStatus(member) === "invited").length;
-  const branchCount = getKnownBranchCount([...activeStaff, ...pendingStaffList, ...inactiveStaffList]);
+  const branchCount = getKnownBranchCount([
+    ...activeStaff,
+    ...pendingStaffList,
+    ...inactiveStaffList,
+  ]);
 
   const branchOptions = useMemo(() => {
     const groups = groupStaffByBranch([...activeStaff, ...pendingStaffList, ...inactiveStaffList]);
@@ -144,9 +161,13 @@ export function StaffManagementWorkspace({
   }, [activeStaff, pendingStaffList, inactiveStaffList]);
 
   const roleOptions = useMemo(() => {
-    const roles = Array.from(new Set([...activeStaff, ...pendingStaffList, ...inactiveStaffList].map((member) => member.system_role))).sort(
-      (a, b) => getSystemRoleLabel(a).localeCompare(getSystemRoleLabel(b))
-    );
+    const roles = Array.from(
+      new Set(
+        [...activeStaff, ...pendingStaffList, ...inactiveStaffList].map(
+          (member) => member.system_role
+        )
+      )
+    ).sort((a, b) => getSystemRoleLabel(a).localeCompare(getSystemRoleLabel(b)));
 
     return [
       { value: "all", label: "All access roles" },
@@ -195,40 +216,45 @@ export function StaffManagementWorkspace({
 
   return (
     <div className="space-y-4">
-      {!isCrm && <header className="flex flex-col gap-3 rounded-xl border border-[var(--cs-border)] bg-[var(--cs-surface)] px-4 py-4 shadow-[var(--cs-shadow-xs)] sm:flex-row sm:items-start sm:justify-between">
-        <div>
-          <h1 className="m-0 text-2xl font-semibold leading-tight text-[var(--cs-text)]">Staff & Access</h1>
-          <p className="mt-1 mb-0 text-sm text-[var(--cs-text-muted)]">
-            {activeStaff.length} active · {awaitingCount} awaiting approval · {invitedCount} invites sent
-          </p>
-        </div>
-
-        {isOwner && (
-          <div className="flex flex-wrap gap-2">
-            <Button
-              asChild
-              variant="outline"
-              size="lg"
-              className="border-[var(--cs-border)] bg-[var(--cs-surface)] text-[var(--cs-text-secondary)] hover:bg-[var(--cs-surface-warm)]"
-            >
-              <Link href={`${basePath}/invite`}>
-                <LinkIcon className="size-4" aria-hidden="true" />
-                Invite Link
-              </Link>
-            </Button>
-            <Button
-              asChild
-              size="lg"
-              className="bg-[var(--cs-text)] text-[var(--cs-text-inverse)] hover:bg-[var(--cs-sand-dark)]"
-            >
-              <Link href={`${basePath}/new`}>
-                <UserPlus className="size-4" aria-hidden="true" />
-                Direct Invite
-              </Link>
-            </Button>
+      {!isCrm && (
+        <header className="flex flex-col gap-3 rounded-xl border border-[var(--cs-border)] bg-[var(--cs-surface)] px-4 py-4 shadow-[var(--cs-shadow-xs)] sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            <h1 className="m-0 text-2xl font-semibold leading-tight text-[var(--cs-text)]">
+              Staff & Access
+            </h1>
+            <p className="mt-1 mb-0 text-sm text-[var(--cs-text-muted)]">
+              {activeStaff.length} active · {awaitingCount} awaiting approval · {invitedCount}{" "}
+              invites sent
+            </p>
           </div>
-        )}
-      </header>}
+
+          {isOwner && (
+            <div className="flex flex-wrap gap-2">
+              <Button
+                asChild
+                variant="outline"
+                size="lg"
+                className="border-[var(--cs-border)] bg-[var(--cs-surface)] text-[var(--cs-text-secondary)] hover:bg-[var(--cs-surface-warm)]"
+              >
+                <Link href={`${basePath}/invite`}>
+                  <LinkIcon className="size-4" aria-hidden="true" />
+                  Invite Link
+                </Link>
+              </Button>
+              <Button
+                asChild
+                size="lg"
+                className="bg-[var(--cs-text)] text-[var(--cs-text-inverse)] hover:bg-[var(--cs-sand-dark)]"
+              >
+                <Link href={`${basePath}/new`}>
+                  <UserPlus className="size-4" aria-hidden="true" />
+                  Direct Invite
+                </Link>
+              </Button>
+            </div>
+          )}
+        </header>
+      )}
 
       <StaffStatsCards
         activeCount={activeStaff.length}

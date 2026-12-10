@@ -22,9 +22,7 @@ import {
   resolveScheduleForStaffDay,
   type IndividualScheduleSourceRow,
 } from "@/lib/schedule/resolve-staff-schedule";
-import {
-  validateBranchServiceEligibility,
-} from "@/lib/services/service-catalog";
+import { validateBranchServiceEligibility } from "@/lib/services/service-catalog";
 import type { ServiceDeliveryMode } from "@/lib/services/service-types";
 import { filterSlotsByRoomAndHomeTravel } from "@/lib/optimization/onsite-availability-adapter";
 import { findDistinctStaffAssignment } from "./staff-assignment";
@@ -242,7 +240,12 @@ function totalBlockMinutes(
   return serviceIds.reduce((sum, serviceId, index) => {
     const timing = serviceTimings.get(serviceId);
     if (!timing) return sum;
-    return sum + (selectedDurations?.[index] ?? timing.durationMinutes) + timing.bufferBefore + timing.bufferAfter;
+    return (
+      sum +
+      (selectedDurations?.[index] ?? timing.durationMinutes) +
+      timing.bufferBefore +
+      timing.bufferAfter
+    );
   }, 0);
 }
 
@@ -281,7 +284,11 @@ async function unblockSlotsBlockedOnlyByExcludedBooking(input: {
   defaultBlockMinutes: number;
   excludeBookingId?: string;
 }): Promise<AvailabilitySlot[]> {
-  if (!input.excludeBookingId || input.slots.length === 0 || !input.slots.some((s) => !s.available)) {
+  if (
+    !input.excludeBookingId ||
+    input.slots.length === 0 ||
+    !input.slots.some((s) => !s.available)
+  ) {
     return input.slots;
   }
 
@@ -360,9 +367,11 @@ async function filterSlotsForFullBookingWindow(input: {
 }): Promise<AvailabilitySlot[]> {
   const staffIds = Array.from(new Set(input.slots.map((slot) => slot.staff_id)));
   if (staffIds.length === 0) return input.slots;
-  const { data, error } = await input.supabase.from("bookings")
+  const { data, error } = await input.supabase
+    .from("bookings")
     .select("id, staff_id, start_time, end_time, status, hold_expires_at")
-    .eq("booking_date", input.date).in("staff_id", staffIds);
+    .eq("booking_date", input.date)
+    .in("staff_id", staffIds);
   if (error) throw new Error(`Could not verify full booking window: ${error.message}`);
   const now = new Date();
   const blocked = new Map<string, Array<{ start: number; end: number }>>();
@@ -378,7 +387,8 @@ async function filterSlotsForFullBookingWindow(input: {
     const start = timeToMinutes(slot.slot_time);
     const end = start + input.blockMinutes;
     const conflict = (blocked.get(slot.staff_id) ?? []).some((window) =>
-      rangesOverlap(start, end, window.start, window.end));
+      rangesOverlap(start, end, window.start, window.end)
+    );
     return { ...slot, available: end < 24 * 60 && !conflict };
   });
 }
@@ -705,8 +715,11 @@ export async function getAvailableSlots(params: {
   const supabase = createAdminClient();
   const serviceTimings = await getServiceTimings(supabase, params.branchId, [params.serviceId]);
   const defaultBlockMinutes = totalBlockMinutes([params.serviceId], serviceTimings);
-  const blockMinutes = totalBlockMinutes([params.serviceId], serviceTimings,
-    params.selectedDurationMinutes === undefined ? undefined : [params.selectedDurationMinutes]);
+  const blockMinutes = totalBlockMinutes(
+    [params.serviceId],
+    serviceTimings,
+    params.selectedDurationMinutes === undefined ? undefined : [params.selectedDurationMinutes]
+  );
 
   const rpcArgs = {
     p_branch_id: params.branchId,
@@ -877,7 +890,11 @@ export async function getAvailableSlotsMulti(params: {
 
   const supabase = createAdminClient();
   const serviceTimings = await getServiceTimings(supabase, branchId, serviceIds);
-  const totalMinutes = totalBlockMinutes(serviceIds, serviceTimings, params.selectedDurationMinutes);
+  const totalMinutes = totalBlockMinutes(
+    serviceIds,
+    serviceTimings,
+    params.selectedDurationMinutes
+  );
 
   // 1. Total effective duration across all services
   if (totalMinutes <= 0) return [];
@@ -901,7 +918,8 @@ export async function getAvailableSlotsMulti(params: {
     .select("id, staff_id, start_time, end_time, status, hold_expires_at")
     .eq("booking_date", date)
     .in("staff_id", staffIds);
-  if (dayBookingsError) throw new Error(`Could not verify full booking window: ${dayBookingsError.message}`);
+  if (dayBookingsError)
+    throw new Error(`Could not verify full booking window: ${dayBookingsError.message}`);
 
   const bookingsByStaff = new Map<string, Array<{ start: number; end: number }>>();
   const now = new Date();
@@ -992,7 +1010,12 @@ async function getActiveCheckinQueue(params: {
   const nowMs = Date.now();
   for (const row of (data ?? []) as ActiveCheckinQueueRow[]) {
     const checkedInMs = Date.parse(row.checked_in_at ?? "");
-    if (!Number.isFinite(checkedInMs) || checkedInMs > nowMs || checkedInMs < nowMs - 18 * 60 * 60_000) continue;
+    if (
+      !Number.isFinite(checkedInMs) ||
+      checkedInMs > nowMs ||
+      checkedInMs < nowMs - 18 * 60 * 60_000
+    )
+      continue;
     // Early arrival alone must not make staff available for bookings before scheduled duty begins.
     const scheduledStartMs = row.scheduled_start_at ? Date.parse(row.scheduled_start_at) : NaN;
     if (Number.isFinite(scheduledStartMs) && nowMs < scheduledStartMs) continue;
@@ -1148,7 +1171,8 @@ export async function assignTherapistBySeniorityMultiDetailed(params: {
 
   if (candidates.length === 0) throw new SlotUnavailableError();
 
-  const useAttendancePreference = params.preferCheckedIn === true || params.date === getBranchBusinessDate();
+  const useAttendancePreference =
+    params.preferCheckedIn === true || params.date === getBranchBusinessDate();
   const metrics = await getCandidateFcfsMetrics({
     branchId: params.branchId,
     date: params.date,
@@ -1277,8 +1301,7 @@ export async function getAvailableSlotsForOrder(params: {
       date,
       deliveryMode,
       requireStaffServiceAssignment: params.requireStaffServiceAssignment,
-      allowStaffTypeFallbackAlongsideAssignments:
-        params.allowStaffTypeFallbackAlongsideAssignments,
+      allowStaffTypeFallbackAlongsideAssignments: params.allowStaffTypeFallbackAlongsideAssignments,
       selectedDurationMinutes: attendees[0]!.selectedDurationMinutes,
     });
   }
@@ -1328,8 +1351,7 @@ export async function getAvailableSlotsForOrder(params: {
     }
 
     const isAvailable =
-      allAttendeesHaveCandidates &&
-      findDistinctStaffAssignment(candidatesPerAttendee) !== null;
+      allAttendeesHaveCandidates && findDistinctStaffAssignment(candidatesPerAttendee) !== null;
 
     // Pick first candidate's slot metadata for display
     const firstAttendeeSlots = attendeeSlots[0]!;
@@ -1415,10 +1437,7 @@ export async function assignTherapistsForOrder(params: {
 
       // If preferred staff is specified and capable for attendee 0, prioritize them
       if (idx === 0 && preferredStaffId && staffIds.includes(preferredStaffId)) {
-        staffIds = [
-          preferredStaffId,
-          ...staffIds.filter((id) => id !== preferredStaffId),
-        ];
+        staffIds = [preferredStaffId, ...staffIds.filter((id) => id !== preferredStaffId)];
       }
 
       return staffIds;
@@ -1455,5 +1474,3 @@ export async function assignTherapistsForOrder(params: {
     staffId: assignment[idx]!,
   }));
 }
-
-

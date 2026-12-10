@@ -184,7 +184,10 @@ export async function getStaffProfileReadinessServerSnapshot(
       for (const row of (branchServicesRes.value.data ?? []) as Array<{
         service_id: string;
         is_active: boolean;
-        services: { id: string; is_active: boolean } | Array<{ id: string; is_active: boolean }> | null;
+        services:
+          | { id: string; is_active: boolean }
+          | Array<{ id: string; is_active: boolean }>
+          | null;
       }>) {
         const svc = Array.isArray(row.services) ? row.services[0] : row.services;
         if (row.is_active && svc?.is_active) {

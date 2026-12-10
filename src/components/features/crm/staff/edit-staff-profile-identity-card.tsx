@@ -51,9 +51,7 @@ export function EditStaffProfileIdentityCard({
               />
             </div>
             <div className="min-w-0">
-              <h3 className="truncate text-lg font-bold text-[var(--cs-text)]">
-                {displayName}
-              </h3>
+              <h3 className="truncate text-lg font-bold text-[var(--cs-text)]">{displayName}</h3>
               <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[var(--cs-text-secondary)]">
                 <span>{roleLine.join(" · ") || meta.roleLabel}</span>
                 <span
@@ -67,9 +65,7 @@ export function EditStaffProfileIdentityCard({
                   {statusLabel}
                 </span>
               </div>
-              <p className="mt-1 truncate text-xs text-[var(--cs-text-muted)]">
-                {branchName}
-              </p>
+              <p className="mt-1 truncate text-xs text-[var(--cs-text-muted)]">{branchName}</p>
               {staffMember.phone ? (
                 <p className="mt-1 flex items-center gap-1.5 text-xs text-[var(--cs-text-muted)]">
                   <Phone className="size-3" />
@@ -85,9 +81,7 @@ export function EditStaffProfileIdentityCard({
                 <BriefcaseBusiness className="size-3" />
                 Services
               </div>
-              <p className="mt-1 text-sm font-bold text-[var(--cs-text)]">
-                {serviceCount}
-              </p>
+              <p className="mt-1 text-sm font-bold text-[var(--cs-text)]">{serviceCount}</p>
             </div>
             <div className="rounded-xl border border-[var(--cs-border-soft)] bg-white px-3 py-2">
               <div className="flex items-center gap-1.5 text-[0.6875rem] font-semibold uppercase tracking-[0.04em] text-[var(--cs-text-muted)]">

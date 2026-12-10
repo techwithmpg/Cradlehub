@@ -235,7 +235,13 @@ describe("targeted setup reminders and per-requirement notification resolution",
             select: () => ({
               eq: () => ({
                 eq: vi.fn().mockResolvedValue({
-                  data: [{ service_id: "svc-1", is_active: true, services: { id: "svc-1", is_active: true } }],
+                  data: [
+                    {
+                      service_id: "svc-1",
+                      is_active: true,
+                      services: { id: "svc-1", is_active: true },
+                    },
+                  ],
                   error: null,
                 }),
               }),

@@ -284,7 +284,9 @@ function isInClockInWindow(params: {
 }): boolean {
   const start = timeToMinutes(params.window.startTime);
   if (start === null) return false;
-  const earlyMinutes = params.attendanceV2 ? EARLY_ARRIVAL_LIMIT_MINUTES : EARLIEST_CLOCK_IN_MINUTES;
+  const earlyMinutes = params.attendanceV2
+    ? EARLY_ARRIVAL_LIMIT_MINUTES
+    : EARLIEST_CLOCK_IN_MINUTES;
   return inWindowMinutes({
     scanTime: params.scanTime,
     window: params.window,
@@ -313,7 +315,9 @@ function clockInIntentForWindow(params: {
   schedule: AttendanceScheduleSelection;
 }): AttendanceScanIntentType {
   const win = params.schedule.selectedWindow;
-  const current = win ? absoluteScanMinutesForWindow(params.scanTime, win) : timeToMinutes(params.scanTime);
+  const current = win
+    ? absoluteScanMinutesForWindow(params.scanTime, win)
+    : timeToMinutes(params.scanTime);
   const start = win ? timeToMinutes(win.startTime) : null;
   if (current === null || start === null) return "clock_in";
   if (current < start) return "early_clock_in";
@@ -737,5 +741,3 @@ export function minutesFromScheduleStart(params: {
   if (current === null || start === null) return 0;
   return minutesOrZero(current - start);
 }
-
-

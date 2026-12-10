@@ -8,10 +8,7 @@ import {
   resolveStaffOperationalRole,
   resolveNavigationProfile,
 } from "@/components/features/staff-pwa/role-navigation";
-import {
-  getStaffPortalMode,
-  isBasicStaffMode,
-} from "@/lib/staff/get-staff-portal-mode";
+import { getStaffPortalMode, isBasicStaffMode } from "@/lib/staff/get-staff-portal-mode";
 import type { StaffPortalStaff } from "@/components/features/staff-portal/types";
 
 export default async function StaffMorePage() {
@@ -21,9 +18,7 @@ export default async function StaffMorePage() {
   ]);
 
   const staff =
-    profileResult && !("error" in profileResult)
-      ? (profileResult.staff as StaffPortalStaff)
-      : null;
+    profileResult && !("error" in profileResult) ? (profileResult.staff as StaffPortalStaff) : null;
 
   const readiness = staff
     ? await getStaffProfileReadinessServerSnapshot(staff).catch(() => null)
@@ -70,11 +65,6 @@ export default async function StaffMorePage() {
   }
 
   return (
-    <TherapistMoreMenu
-      isCanonical
-      staff={staff}
-      attendance={attendance}
-      readiness={readiness}
-    />
+    <TherapistMoreMenu isCanonical staff={staff} attendance={attendance} readiness={readiness} />
   );
 }

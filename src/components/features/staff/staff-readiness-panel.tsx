@@ -71,24 +71,34 @@ function requirementBadge(status: ProfileRequirementStatus) {
     case "not_applicable":
       return {
         label: "N/A",
-        className: "border-[var(--cs-border-soft)] bg-[var(--cs-surface-warm)] text-[var(--cs-text-muted)]",
+        className:
+          "border-[var(--cs-border-soft)] bg-[var(--cs-surface-warm)] text-[var(--cs-text-muted)]",
         Icon: MinusCircle,
       };
     default:
       return {
         label: "Unverified",
-        className: "border-[var(--cs-border-soft)] bg-[var(--cs-surface-warm)] text-[var(--cs-text-secondary)]",
+        className:
+          "border-[var(--cs-border-soft)] bg-[var(--cs-surface-warm)] text-[var(--cs-text-secondary)]",
         Icon: HelpCircle,
       };
   }
 }
 
-function deviceStatusLabel(status: StaffMemberReadinessOverview["evaluation"]["operationalReadiness"]["deviceStatus"]) {
+function deviceStatusLabel(
+  status: StaffMemberReadinessOverview["evaluation"]["operationalReadiness"]["deviceStatus"]
+) {
   switch (status) {
     case "trusted":
-      return { label: "Trusted active phone", tone: "text-emerald-800 bg-emerald-50 border-emerald-200" };
+      return {
+        label: "Trusted active phone",
+        tone: "text-emerald-800 bg-emerald-50 border-emerald-200",
+      };
     case "pending_trust":
-      return { label: "Registered (trust pending)", tone: "text-amber-800 bg-amber-50 border-amber-200" };
+      return {
+        label: "Registered (trust pending)",
+        tone: "text-amber-800 bg-amber-50 border-amber-200",
+      };
     case "security_blocked":
       return { label: "Security restricted", tone: "text-red-800 bg-red-50 border-red-200" };
     case "revoked":
@@ -96,9 +106,15 @@ function deviceStatusLabel(status: StaffMemberReadinessOverview["evaluation"]["o
     case "unregistered":
       return { label: "Not registered", tone: "text-amber-800 bg-amber-50 border-amber-200" };
     case "not_required":
-      return { label: "Not required for role", tone: "text-[var(--cs-text-muted)] bg-[var(--cs-surface-warm)] border-[var(--cs-border-soft)]" };
+      return {
+        label: "Not required for role",
+        tone: "text-[var(--cs-text-muted)] bg-[var(--cs-surface-warm)] border-[var(--cs-border-soft)]",
+      };
     default:
-      return { label: "Unavailable", tone: "text-[var(--cs-text-secondary)] bg-[var(--cs-surface-warm)] border-[var(--cs-border-soft)]" };
+      return {
+        label: "Unavailable",
+        tone: "text-[var(--cs-text-secondary)] bg-[var(--cs-surface-warm)] border-[var(--cs-border-soft)]",
+      };
   }
 }
 
@@ -169,9 +185,13 @@ export function StaffReadinessPanel({
 
     if (
       item.managementManaged &&
-      ["contact_phone", "professional_level", "staff_role", "account_active", "branch_assignment"].includes(
-        item.id
-      ) &&
+      [
+        "contact_phone",
+        "professional_level",
+        "staff_role",
+        "account_active",
+        "branch_assignment",
+      ].includes(item.id) &&
       onEditStaff
     ) {
       return (
@@ -262,8 +282,9 @@ export function StaffReadinessPanel({
           <div>
             <h3 className="m-0 text-sm font-semibold text-[var(--cs-text)]">Profile Completion</h3>
             <p className="mt-0.5 text-xs text-[var(--cs-text-muted)]">
-              Persistent configuration ({evaluation.completedCount}/{evaluation.applicableVerifiedCount}{" "}
-              verified). Temporary outages do not reduce this score.
+              Persistent configuration ({evaluation.completedCount}/
+              {evaluation.applicableVerifiedCount} verified). Temporary outages do not reduce this
+              score.
             </p>
           </div>
           <span

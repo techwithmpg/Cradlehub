@@ -43,7 +43,10 @@ export async function GET(request: NextRequest) {
 
     const branchId = requestedBranchId || context.branchId;
     if (!branchId || (context.role !== "owner" && context.branchId !== branchId)) {
-      return NextResponse.json({ ok: false, error: "Unauthorized branch context." }, { status: 403 });
+      return NextResponse.json(
+        { ok: false, error: "Unauthorized branch context." },
+        { status: 403 }
+      );
     }
 
     const businessDate = getBranchBusinessDate();
@@ -59,19 +62,30 @@ export async function GET(request: NextRequest) {
       current_custodian_id: string | null;
       opened_at: string | null;
     };
-    const cashSessionTable = (supabase as unknown as {
-      from: (table: string) => {
-        select: (cols: string) => {
-          eq: (col: string, val: string) => {
-            eq: (col: string, val: string) => {
-              order: (col: string, opts: { ascending: boolean }) => {
-                limit: (n: number) => Promise<{ data: CashSessionRow[] | null; error: unknown }>;
+    const cashSessionTable = (
+      supabase as unknown as {
+        from: (table: string) => {
+          select: (cols: string) => {
+            eq: (
+              col: string,
+              val: string
+            ) => {
+              eq: (
+                col: string,
+                val: string
+              ) => {
+                order: (
+                  col: string,
+                  opts: { ascending: boolean }
+                ) => {
+                  limit: (n: number) => Promise<{ data: CashSessionRow[] | null; error: unknown }>;
+                };
               };
             };
           };
         };
-      };
-    }).from("cash_sessions");
+      }
+    ).from("cash_sessions");
 
     const [staffRes, sessionsRes, checkinsRes, overridesRes] = await Promise.all([
       supabase
@@ -106,13 +120,23 @@ export async function GET(request: NextRequest) {
     );
 
     const scheduleStaff = crmStaff.map((s) => ({
-        id: s.id,
-        staff_type: s.staff_type,
-        system_role: s.system_role,
-      }));
+      id: s.id,
+      staff_type: s.staff_type,
+      system_role: s.system_role,
+    }));
     const [schedules, previousDaySchedules] = await Promise.all([
-      getResolvedStaffSchedulesForDate({ supabase, branchId, date: businessDate, staff: scheduleStaff }),
-      getResolvedStaffSchedulesForDate({ supabase, branchId, date: minOpenShiftDate, staff: scheduleStaff }),
+      getResolvedStaffSchedulesForDate({
+        supabase,
+        branchId,
+        date: businessDate,
+        staff: scheduleStaff,
+      }),
+      getResolvedStaffSchedulesForDate({
+        supabase,
+        branchId,
+        date: minOpenShiftDate,
+        staff: scheduleStaff,
+      }),
     ]);
 
     const checkinByStaff = new Map<string, string | null>();
@@ -122,8 +146,16 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    const overrideStaffIds = new Set((overridesRes.data ?? []).filter((r) => r.override_date === businessDate).map((r) => r.staff_id));
-    const previousOverrideStaffIds = new Set((overridesRes.data ?? []).filter((r) => r.override_date === minOpenShiftDate).map((r) => r.staff_id));
+    const overrideStaffIds = new Set(
+      (overridesRes.data ?? [])
+        .filter((r) => r.override_date === businessDate)
+        .map((r) => r.staff_id)
+    );
+    const previousOverrideStaffIds = new Set(
+      (overridesRes.data ?? [])
+        .filter((r) => r.override_date === minOpenShiftDate)
+        .map((r) => r.staff_id)
+    );
     const nameByStaffId = new Map(
       (staffRes.data ?? []).map((s) => [s.id, s.nickname || s.full_name])
     );
@@ -132,12 +164,12 @@ export async function GET(request: NextRequest) {
     const currentDaySessions = allOpenSessions.filter(
       (s) => !s.business_date || s.business_date >= businessDate
     );
-    const historicalOpenSessions = allOpenSessions.filter(
-      (s) => Boolean(s.business_date && s.business_date < businessDate)
+    const historicalOpenSessions = allOpenSessions.filter((s) =>
+      Boolean(s.business_date && s.business_date < businessDate)
     );
     const openSession = currentDaySessions[0] ?? null;
     const custodianId = openSession
-      ? openSession.current_custodian_id ?? openSession.opened_by ?? null
+      ? (openSession.current_custodian_id ?? openSession.opened_by ?? null)
       : null;
 
     const signal = evaluateLiveHandoverSignal({
@@ -152,7 +184,7 @@ export async function GET(request: NextRequest) {
             branchId: openSession.branch_id,
             businessDate: openSession.business_date,
             custodianId,
-            custodianName: custodianId ? nameByStaffId.get(custodianId) ?? null : null,
+            custodianName: custodianId ? (nameByStaffId.get(custodianId) ?? null) : null,
           }
         : null,
       crmOperators: crmStaff.map((s) => ({
@@ -176,7 +208,7 @@ export async function GET(request: NextRequest) {
         ? {
             id: openSession.id,
             custodianId,
-            custodianName: custodianId ? nameByStaffId.get(custodianId) ?? null : null,
+            custodianName: custodianId ? (nameByStaffId.get(custodianId) ?? null) : null,
           }
         : null,
       historicalOpenSessionsCount: historicalOpenSessions.length,
@@ -192,8 +224,7 @@ export async function GET(request: NextRequest) {
         ["manager", "store_manager", "assistant_manager"].includes(roleByStaffId.get(staffId) ?? "")
           ? ("manager" as const)
           : ("crm" as const);
-      const hrefFor = (ws: "crm" | "manager") =>
-        ws === "manager" ? "/manager" : "/crm/cash-flow";
+      const hrefFor = (ws: "crm" | "manager") => (ws === "manager" ? "/manager" : "/crm/cash-flow");
 
       if (custodianId) {
         const ws = workspaceFor(custodianId);
@@ -226,7 +257,9 @@ export async function GET(request: NextRequest) {
 
       if (alert.staffId && alert.staffId !== custodianId && alert.kind !== "incoming_late") {
         const ws = workspaceFor(alert.staffId);
-        const custodianLabel = custodianId ? nameByStaffId.get(custodianId) ?? "current custodian" : "current custodian";
+        const custodianLabel = custodianId
+          ? (nameByStaffId.get(custodianId) ?? "current custodian")
+          : "current custodian";
         void createNotificationOnce({
           branchId,
           targetWorkspace: ws,

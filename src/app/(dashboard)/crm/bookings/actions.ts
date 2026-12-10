@@ -42,7 +42,10 @@ import {
 import { resolveStaffScheduleExceptionSignals } from "@/lib/bookings/staff-schedule-exception-signals";
 import { getDevBypassLayoutStaff, isDevAuthBypassEnabled } from "@/lib/dev-bypass";
 import { autoAssignBookingResource, isResourceAvailable } from "@/lib/engine/resource-availability";
-import { getServiceResourceEligibility, isEligibleTreatmentResource } from "@/lib/engine/service-resource-eligibility";
+import {
+  getServiceResourceEligibility,
+  isEligibleTreatmentResource,
+} from "@/lib/engine/service-resource-eligibility";
 import { getBranchBusinessDate } from "@/lib/engine/slot-time";
 import { isResourceInActiveTurnover } from "@/lib/staff-pwa/utility-turnover";
 import { logError } from "@/lib/logger";
@@ -370,7 +373,10 @@ export async function getRoomAssignmentOptionsAction(
   if (resourcesError) return { success: false, error: resourcesError.message };
 
   const activeResources = resources ?? [];
-  const eligibility = await getServiceResourceEligibility(booking.branch_id, booking.service_id ? [booking.service_id] : []);
+  const eligibility = await getServiceResourceEligibility(
+    booking.branch_id,
+    booking.service_id ? [booking.service_id] : []
+  );
   const recommendedResourceId =
     eligibility?.resourceIds.length === 0
       ? null
@@ -496,9 +502,16 @@ export async function assignBookingRoomAction(
   if (!resource || resource.branch_id !== booking.branch_id || !resource.is_active) {
     return { success: false, error: "Selected room is not available for this branch." };
   }
-  const eligibility = await getServiceResourceEligibility(booking.branch_id, booking.service_id ? [booking.service_id] : []);
+  const eligibility = await getServiceResourceEligibility(
+    booking.branch_id,
+    booking.service_id ? [booking.service_id] : []
+  );
   if (!isEligibleTreatmentResource(resource, eligibility)) {
-    return { success: false, error: "This treatment room is not configured for the selected service. Choose an eligible room or ask a manager to configure one." };
+    return {
+      success: false,
+      error:
+        "This treatment room is not configured for the selected service. Choose an eligible room or ask a manager to configure one.",
+    };
   }
 
   const [available, turnoverState] = await Promise.all([
@@ -534,7 +547,8 @@ export async function assignBookingRoomAction(
   if (turnoverState === "in_turnover") {
     return {
       success: false,
-      error: "Selected room is still undergoing turnover cleaning. Wait for Utility to mark it ready.",
+      error:
+        "Selected room is still undergoing turnover cleaning. Wait for Utility to mark it ready.",
     };
   }
   if (!available) {
@@ -817,9 +831,7 @@ export async function prepareHomeServiceDispatchAction(
   return prepareHomeServiceDispatch(ctx, rawInput);
 }
 
-export async function crmStartServiceAction(
-  rawInput: unknown
-): Promise<BookingOperationResult> {
+export async function crmStartServiceAction(rawInput: unknown): Promise<BookingOperationResult> {
   const ctx = await getCrmActionsContext();
   if (!ctx) return { success: false, error: "Unauthorized" };
   return startCrmBookingService(ctx, rawInput);
@@ -831,9 +843,7 @@ export async function crmStartServiceAction(
 //   session_completed_at = now()
 //   status = 'completed'
 // This is the correct way for CRM to complete a service session.
-export async function crmCompleteServiceAction(
-  rawInput: unknown
-): Promise<BookingOperationResult> {
+export async function crmCompleteServiceAction(rawInput: unknown): Promise<BookingOperationResult> {
   const ctx = await getCrmActionsContext();
   if (!ctx) return { success: false, error: "Unauthorized" };
   return completeCrmBookingService(ctx, rawInput);
@@ -856,4 +866,3 @@ export async function refreshCrmBookingsOperationalDataAction(params?: {
     bookingId: params?.bookingId,
   });
 }
-

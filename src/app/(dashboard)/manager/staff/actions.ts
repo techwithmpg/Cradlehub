@@ -49,7 +49,9 @@ type StaffScheduleMutationRpcClient = {
 
 async function getManagerContext() {
   const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
   if (!user) return null;
 
   if (isDevAuthBypassEnabled()) {
@@ -147,14 +149,11 @@ export async function setStaffScheduleAction(rawInput: unknown) {
   );
   const operationId = createScheduleOperationId("manager-staff-schedule");
   const scheduleRpcClient = ctx.supabase as unknown as StaffScheduleMutationRpcClient;
-  const { data: savedRows, error } = await scheduleRpcClient.rpc(
-    "replace_staff_weekly_schedule",
-    {
-      p_staff_id: parsed.data.staffId,
-      p_branch_id: targetStaff.branch_id,
-      p_rows: rows,
-    }
-  );
+  const { data: savedRows, error } = await scheduleRpcClient.rpc("replace_staff_weekly_schedule", {
+    p_staff_id: parsed.data.staffId,
+    p_branch_id: targetStaff.branch_id,
+    p_rows: rows,
+  });
 
   if (error) {
     logScheduleMutationError({
@@ -209,21 +208,19 @@ export async function createScheduleOverrideAction(rawInput: unknown) {
   const ctx = await getManagerContext();
   if (!ctx) return { success: false, error: "Unauthorized" };
 
-  const { error } = await ctx.supabase
-    .from("schedule_overrides")
-    .upsert(
-      {
-        staff_id:      parsed.data.staffId,
-        override_date: parsed.data.overrideDate,
-        is_day_off:    parsed.data.isDayOff,
-        shift_type:    parsed.data.isDayOff ? null : parsed.data.shiftType ?? null,
-        start_time:    parsed.data.startTime ?? null,
-        end_time:      parsed.data.endTime   ?? null,
-        reason:        parsed.data.reason    ?? null,
-        created_by:    ctx.me.id ?? null,
-      },
-      { onConflict: "staff_id,override_date" }
-    );
+  const { error } = await ctx.supabase.from("schedule_overrides").upsert(
+    {
+      staff_id: parsed.data.staffId,
+      override_date: parsed.data.overrideDate,
+      is_day_off: parsed.data.isDayOff,
+      shift_type: parsed.data.isDayOff ? null : (parsed.data.shiftType ?? null),
+      start_time: parsed.data.startTime ?? null,
+      end_time: parsed.data.endTime ?? null,
+      reason: parsed.data.reason ?? null,
+      created_by: ctx.me.id ?? null,
+    },
+    { onConflict: "staff_id,override_date" }
+  );
 
   if (error) return { success: false, error: error.message };
   revalidatePath("/manager/staff");
@@ -247,16 +244,14 @@ export async function createBlockedTimeAction(rawInput: unknown) {
   const ctx = await getManagerContext();
   if (!ctx) return { success: false, error: "Unauthorized" };
 
-  const { error } = await ctx.supabase
-    .from("blocked_times")
-    .insert({
-      staff_id:   parsed.data.staffId,
-      block_date: parsed.data.blockDate,
-      start_time: parsed.data.startTime,
-      end_time:   parsed.data.endTime,
-      reason:     parsed.data.reason,
-      created_by: ctx.me.id ?? null,
-    });
+  const { error } = await ctx.supabase.from("blocked_times").insert({
+    staff_id: parsed.data.staffId,
+    block_date: parsed.data.blockDate,
+    start_time: parsed.data.startTime,
+    end_time: parsed.data.endTime,
+    reason: parsed.data.reason,
+    created_by: ctx.me.id ?? null,
+  });
 
   if (error) return { success: false, error: error.message };
   revalidatePath("/manager/staff");

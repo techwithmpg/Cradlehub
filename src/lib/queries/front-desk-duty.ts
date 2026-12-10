@@ -93,8 +93,11 @@ export async function getFrontDeskDutyContext(
 
     // Run schedule resolution and open cash session lookup concurrently in a single wave!
     const previousDate = new Date(Date.parse(`${businessDate}T00:00:00Z`) - 86_400_000)
-      .toISOString().slice(0, 10);
-    const scheduleStaff = [{ id: staff.id, staff_type: staff.staff_type, system_role: staff.system_role }];
+      .toISOString()
+      .slice(0, 10);
+    const scheduleStaff = [
+      { id: staff.id, staff_type: staff.staff_type, system_role: staff.system_role },
+    ];
     const [schedules, previousDaySchedules, sessionsRes] = await Promise.all([
       getResolvedStaffSchedulesForDate({
         supabase,
@@ -117,7 +120,8 @@ export async function getFrontDeskDutyContext(
     ]);
 
     const nowMinute = getBranchTime(new Date(), BRANCH_TIMEZONE).minutesIntoDay;
-    const window = dutyWindowAt(schedules.get(staff.id), nowMinute) ??
+    const window =
+      dutyWindowAt(schedules.get(staff.id), nowMinute) ??
       dutyWindowAt(previousDaySchedules.get(staff.id), nowMinute, 0, true);
     if (window) {
       result.shiftLabel =
@@ -173,9 +177,9 @@ export async function getFrontDeskDutyContext(
         !handoverError &&
         Boolean(
           latest &&
-            latest.id === handoverId &&
-            latest.branch_id === context.branchId &&
-            latest.incoming_custodian_id === staff.id
+          latest.id === handoverId &&
+          latest.branch_id === context.branchId &&
+          latest.incoming_custodian_id === staff.id
         );
     }
 

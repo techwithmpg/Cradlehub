@@ -10,7 +10,10 @@ import {
   resolveExceptionBusinessDate,
   resolveExceptionTargetCheckinId,
 } from "@/lib/attendance/crm-attendance-presenter";
-import { buildAttendanceReviewItems, applyCanonicalReviewToStaff } from "@/lib/attendance/crm-review";
+import {
+  buildAttendanceReviewItems,
+  applyCanonicalReviewToStaff,
+} from "@/lib/attendance/crm-review";
 import { getResolvedStaffSchedulesForDate } from "@/lib/queries/resolved-staff-schedules";
 import { partitionStaffPortalExceptions } from "@/lib/staff-portal/attendance";
 import type {
@@ -363,7 +366,8 @@ describe("Stale exception attribution and active-session isolation", () => {
       exception_type: "missed_checkout",
       severity: "warning",
       status: "open",
-      message: "Maria Santos's earlier open Attendance record was recovered before today's clock-in.",
+      message:
+        "Maria Santos's earlier open Attendance record was recovered before today's clock-in.",
       metadata: {
         internalExceptionType: "stale_open_checkin",
         staleCheckinId: "checkin-yesterday",
@@ -455,11 +459,13 @@ describe("Stale exception attribution and active-session isolation", () => {
     });
 
     // Review item points to yesterday's checkin ID and original business date, NEVER today's live shift
-    expect(resolveExceptionTargetCheckinId(legacyCorruptedStaleException)).toBe("checkin-yesterday");
+    expect(resolveExceptionTargetCheckinId(legacyCorruptedStaleException)).toBe(
+      "checkin-yesterday"
+    );
     expect(findExceptionRecord(legacyCorruptedStaleException, [todayRecord])).toBeNull();
-    expect(
-      resolveExceptionBusinessDate(legacyCorruptedStaleException, null, "Asia/Manila")
-    ).toBe("2026-11-17");
+    expect(resolveExceptionBusinessDate(legacyCorruptedStaleException, null, "Asia/Manila")).toBe(
+      "2026-11-17"
+    );
   });
 
   it("keeps recovery SQL attributing attendance_exceptions to p_stale_checkin_id and current exception_state default none", () => {
@@ -474,10 +480,7 @@ describe("Stale exception attribution and active-session isolation", () => {
 
   it("preserves missing_schedule and off_day_exception instead of overwriting with outside_schedule_window and formats two hours at 121+m", async () => {
     const commitStub = vi.fn(
-      async (
-        _admin: unknown,
-        input: { result: unknown; event: unknown; exception?: unknown }
-      ) => {
+      async (_admin: unknown, input: { result: unknown; event: unknown; exception?: unknown }) => {
         harness.commitInputs.push(input as unknown as Record<string, unknown>);
         return {
           result: input.result as Awaited<ReturnType<typeof resumeAttendanceScanFromStoredSource>>,

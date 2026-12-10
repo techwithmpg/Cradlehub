@@ -3,10 +3,7 @@ import "server-only";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getAllBranches } from "@/lib/queries/branches";
-import {
-  getStaffByBranchWithBranches,
-  getPendingStaffByBranch,
-} from "@/lib/queries/staff";
+import { getStaffByBranchWithBranches, getPendingStaffByBranch } from "@/lib/queries/staff";
 import {
   getBranchStaffAndServiceAssignments,
   type ServiceAssignmentRow,
@@ -19,10 +16,7 @@ import {
 } from "@/components/features/crm/staff/service-row-adapter";
 import { canReviewStaffOnboarding } from "@/lib/permissions";
 import { getBranchAssignmentIssuesForActor } from "@/lib/staff/branch-assignment-resolver";
-import {
-  isDevAuthBypassEnabled,
-  getDevBypassLayoutStaff,
-} from "@/lib/dev-bypass";
+import { isDevAuthBypassEnabled, getDevBypassLayoutStaff } from "@/lib/dev-bypass";
 import { canonicalizeSystemRole } from "@/constants/staff";
 import { canAccessCrmWorkspace } from "@/lib/auth/crm-permissions";
 import { getFrontDeskContext } from "@/lib/queries/crm-context";
@@ -77,15 +71,9 @@ async function getCrmStaffPageContext() {
         }
       : null);
 
-  const canonicalRole = resolvedMe
-    ? canonicalizeSystemRole(resolvedMe.system_role)
-    : null;
+  const canonicalRole = resolvedMe ? canonicalizeSystemRole(resolvedMe.system_role) : null;
 
-  if (
-    !resolvedMe ||
-    !canonicalRole ||
-    !canAccessCrmWorkspace(canonicalRole)
-  ) {
+  if (!resolvedMe || !canonicalRole || !canAccessCrmWorkspace(canonicalRole)) {
     return { status: "unauthorized" as const };
   }
 
@@ -112,10 +100,7 @@ async function fetchOnboardingRequests(
   branchId: string | null
 ): Promise<CrmStaffOnboardingRequest[]> {
   const admin = createAdminClient();
-  let query = admin
-    .from("staff_onboarding_requests")
-    .select("*")
-    .eq("status", "submitted");
+  let query = admin.from("staff_onboarding_requests").select("*").eq("status", "submitted");
 
   if (systemRole !== "owner" && branchId) {
     query = query.eq("requested_branch_id", branchId);
@@ -138,28 +123,19 @@ export async function loadCrmStaffWorkspaceData(): Promise<CrmStaffWorkspaceLoad
 
   const branchId = ctx.branchId;
 
-  const [
-    allStaffResult,
-    pendingStaffResult,
-    branchesResult,
-    servicesResult,
-  ] = await Promise.allSettled([
-    getStaffByBranchWithBranches(branchId),
-    getPendingStaffByBranch(branchId),
-    getAllBranches(),
-    getBranchAssignableServices(branchId),
-  ]);
+  const [allStaffResult, pendingStaffResult, branchesResult, servicesResult] =
+    await Promise.allSettled([
+      getStaffByBranchWithBranches(branchId),
+      getPendingStaffByBranch(branchId),
+      getAllBranches(),
+      getBranchAssignableServices(branchId),
+    ]);
 
   const allStaff =
-    allStaffResult.status === "fulfilled"
-      ? (allStaffResult.value as StaffMember[])
-      : [];
+    allStaffResult.status === "fulfilled" ? (allStaffResult.value as StaffMember[]) : [];
   const pendingStaff =
-    pendingStaffResult.status === "fulfilled"
-      ? (pendingStaffResult.value as StaffMember[])
-      : [];
-  const branches =
-    branchesResult.status === "fulfilled" ? branchesResult.value : [];
+    pendingStaffResult.status === "fulfilled" ? (pendingStaffResult.value as StaffMember[]) : [];
+  const branches = branchesResult.status === "fulfilled" ? branchesResult.value : [];
 
   let activeServices: ServiceLite[] = [];
   let providerStaff: StaffForServicePanel[] = [];
@@ -177,27 +153,21 @@ export async function loadCrmStaffWorkspaceData(): Promise<CrmStaffWorkspaceLoad
     activeServices = eligible;
 
     const activeServiceIds = Array.from(
-      new Set(
-        eligible
-          .map(getCrmStaffServiceId)
-          .filter((id): id is string => id !== null)
-      )
+      new Set(eligible.map(getCrmStaffServiceId).filter((id): id is string => id !== null))
     );
 
     if (activeServiceIds.length > 0) {
       try {
-        const assignmentData =
-          await getBranchStaffAndServiceAssignments(
-            branchId,
-            activeServiceIds
-          );
+        const assignmentData = await getBranchStaffAndServiceAssignments(
+          branchId,
+          activeServiceIds
+        );
         providerStaff = assignmentData.staff;
         providerAssignments = assignmentData.assignments;
       } catch (error) {
         console.error("[crm/staff] provider assignment fetch failed", {
           branchId,
-          error:
-            error instanceof Error ? error.message : String(error),
+          error: error instanceof Error ? error.message : String(error),
         });
         providerAssignmentsError =
           "Service assignments could not be loaded. Please refresh and try again.";

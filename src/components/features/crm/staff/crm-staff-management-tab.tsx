@@ -52,16 +52,11 @@ export function CrmStaffManagementTab({
   const [servicesDraft, setServicesDraft] = useState<string[]>([]);
   const [isSaving, startSaving] = useTransition();
 
-  const serviceRows = useMemo(
-    () => toCrmStaffServiceRows(activeServices),
-    [activeServices]
-  );
+  const serviceRows = useMemo(() => toCrmStaffServiceRows(activeServices), [activeServices]);
 
   const getCurrentServiceIds = useCallback(
     (staffId: string): string[] =>
-      providerAssignments
-        .filter((a) => a.staff_id === staffId)
-        .map((a) => a.service_id),
+      providerAssignments.filter((a) => a.staff_id === staffId).map((a) => a.service_id),
     [providerAssignments]
   );
 
@@ -105,9 +100,7 @@ export function CrmStaffManagementTab({
   );
 
   const handleToggleServiceId = useCallback((id: string) => {
-    setServicesDraft((prev) =>
-      prev.includes(id) ? prev.filter((s) => s !== id) : [...prev, id]
-    );
+    setServicesDraft((prev) => (prev.includes(id) ? prev.filter((s) => s !== id) : [...prev, id]));
   }, []);
 
   const handleSaveServices = useCallback(
@@ -131,12 +124,15 @@ export function CrmStaffManagementTab({
     [onStaffServicesSaved, servicesStaff]
   );
 
-  const handleEditSuccess = useCallback((updatedStaff: Partial<StaffMember> & { id: string }) => {
-    onStaffChanged(updatedStaff);
-    onStaffMutationCommitted();
-    toast.success("Staff profile updated.");
-    setEditingStaff(null);
-  }, [onStaffChanged, onStaffMutationCommitted]);
+  const handleEditSuccess = useCallback(
+    (updatedStaff: Partial<StaffMember> & { id: string }) => {
+      onStaffChanged(updatedStaff);
+      onStaffMutationCommitted();
+      toast.success("Staff profile updated.");
+      setEditingStaff(null);
+    },
+    [onStaffChanged, onStaffMutationCommitted]
+  );
 
   return (
     <>
@@ -184,7 +180,6 @@ export function CrmStaffManagementTab({
         saving={isSaving}
         staffName={servicesStaff ? getStaffAdminName(servicesStaff) : undefined}
       />
-
     </>
   );
 }

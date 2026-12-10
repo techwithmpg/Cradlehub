@@ -155,13 +155,17 @@ export function StaffPreviewPanel({
           role="group"
           aria-label="Staff profile sections"
         >
-          {([
-            ["overview", "Overview"],
-            ...(readiness ? ([["readiness", `Readiness (${readiness.evaluation.percentComplete}%)`]] as const) : []),
-            ["access", "Access & Permissions"],
-            ["services", "Services"],
-            ["onboarding", "Onboarding"]
-          ] as const).map(([key, label]) => (
+          {(
+            [
+              ["overview", "Overview"],
+              ...(readiness
+                ? ([["readiness", `Readiness (${readiness.evaluation.percentComplete}%)`]] as const)
+                : []),
+              ["access", "Access & Permissions"],
+              ["services", "Services"],
+              ["onboarding", "Onboarding"],
+            ] as const
+          ).map(([key, label]) => (
             <button
               key={key}
               type="button"
@@ -172,7 +176,7 @@ export function StaffPreviewPanel({
                 "focus-visible:outline-none focus-visible:ring-2",
                 activePanel === key
                   ? "border-[var(--cs-sand-dark)] text-[var(--cs-text)]"
-                  : "border-transparent text-[var(--cs-text-muted)]"
+                  : "border-transparent text-[var(--cs-text-muted)]",
               ].join(" ")}
             >
               {label}
@@ -182,33 +186,42 @@ export function StaffPreviewPanel({
 
         {activePanel === "overview" && (
           <dl className="mt-3 space-y-2.5 rounded-xl border border-[var(--cs-border)] p-3">
-          <DetailRow Icon={Building2} label="Branch" value={branchName} />
-          <DetailRow Icon={UserCheck} label="Known As" value={nickname ?? "—"} />
-          <DetailRow Icon={ShieldCheck} label="Workspace Access" value={meta.badgeLabel} />
-          <DetailRow Icon={UserCog} label="Staff Function" value={meta.staffTypeLabel} />
-          <DetailRow Icon={UserCheck} label="Head / Supervisor" value={staff.is_head ? "Yes" : "No"} />
-          <DetailRow
-            Icon={Phone}
-            label="Phone"
-            value={staff.phone && staff.phone !== "0000000000" ? staff.phone : "—"}
-          />
-          {staff.email && <DetailRow Icon={Mail} label="Email" value={staff.email} />}
-          <DetailRow Icon={UserCheck} label="Status" value={getStaffStatusLabel(status)} />
-          <DetailRow Icon={CalendarDays} label="Joined" value={formatStaffDate(staff.created_at)} />
-          {readiness && (
-            <div className="flex items-center justify-between gap-2 border-t border-[var(--cs-border-soft)] pt-2 text-xs">
-              <span className="text-[var(--cs-text-muted)]">
-                Profile {readiness.evaluation.percentComplete}% · {readiness.evaluation.operationalReadiness.summaryLabel}
-              </span>
-              <button
-                type="button"
-                onClick={() => setActivePanel("readiness")}
-                className="font-semibold text-[var(--cs-sand-dark)] underline"
-              >
-                Inspect checks
-              </button>
-            </div>
-          )}
+            <DetailRow Icon={Building2} label="Branch" value={branchName} />
+            <DetailRow Icon={UserCheck} label="Known As" value={nickname ?? "—"} />
+            <DetailRow Icon={ShieldCheck} label="Workspace Access" value={meta.badgeLabel} />
+            <DetailRow Icon={UserCog} label="Staff Function" value={meta.staffTypeLabel} />
+            <DetailRow
+              Icon={UserCheck}
+              label="Head / Supervisor"
+              value={staff.is_head ? "Yes" : "No"}
+            />
+            <DetailRow
+              Icon={Phone}
+              label="Phone"
+              value={staff.phone && staff.phone !== "0000000000" ? staff.phone : "—"}
+            />
+            {staff.email && <DetailRow Icon={Mail} label="Email" value={staff.email} />}
+            <DetailRow Icon={UserCheck} label="Status" value={getStaffStatusLabel(status)} />
+            <DetailRow
+              Icon={CalendarDays}
+              label="Joined"
+              value={formatStaffDate(staff.created_at)}
+            />
+            {readiness && (
+              <div className="flex items-center justify-between gap-2 border-t border-[var(--cs-border-soft)] pt-2 text-xs">
+                <span className="text-[var(--cs-text-muted)]">
+                  Profile {readiness.evaluation.percentComplete}% ·{" "}
+                  {readiness.evaluation.operationalReadiness.summaryLabel}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setActivePanel("readiness")}
+                  className="font-semibold text-[var(--cs-sand-dark)] underline"
+                >
+                  Inspect checks
+                </button>
+              </div>
+            )}
           </dl>
         )}
 
@@ -233,9 +246,7 @@ export function StaffPreviewPanel({
                 <DetailRow Icon={UserCheck} label="Status" value={getStaffStatusLabel(status)} />
               </dl>
             </div>
-            {isOwner && (
-              <StaffAccountAccessPanel key={staff.id} staffId={staff.id} />
-            )}
+            {isOwner && <StaffAccountAccessPanel key={staff.id} staffId={staff.id} />}
           </div>
         )}
 
@@ -265,9 +276,7 @@ export function StaffPreviewPanel({
 
         {activePanel === "onboarding" && (
           <div className="mt-3 rounded-xl border border-[var(--cs-border)] p-4">
-            <h3 className="m-0 text-sm font-semibold">
-              Onboarding & Account Status
-            </h3>
+            <h3 className="m-0 text-sm font-semibold">Onboarding & Account Status</h3>
             <p className="mt-2 text-sm text-[var(--cs-text-secondary)]">
               Current account state: {getStaffStatusLabel(status)}
             </p>
@@ -297,15 +306,31 @@ export function StaffPreviewPanel({
                 </Button>
               )}
               {onEditStaff && status === "active" ? (
-                <Button type="button" variant="outline" size="lg" className="justify-start" onClick={() => onEditStaff(staff)}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="lg"
+                  className="justify-start"
+                  onClick={() => onEditStaff(staff)}
+                >
                   <UserCog className="size-4" aria-hidden="true" />
                   Edit Profile
                 </Button>
               ) : (
-                <QuickAction href={`${basePath}/${staff.id}`} label={profileActionLabel} Icon={UserCog} />
+                <QuickAction
+                  href={`${basePath}/${staff.id}`}
+                  label={profileActionLabel}
+                  Icon={UserCog}
+                />
               )}
               {isOwner && onEditWorkSetup && status === "active" && (
-                <Button type="button" variant="outline" size="lg" className="justify-start" onClick={() => onEditWorkSetup(staff)}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="lg"
+                  className="justify-start"
+                  onClick={() => onEditWorkSetup(staff)}
+                >
                   <Building2 className="size-4" aria-hidden="true" />
                   Edit Work Setup
                 </Button>
@@ -313,9 +338,18 @@ export function StaffPreviewPanel({
               {isOwner && (
                 <QuickAction href={`${basePath}/${staff.id}`} label="Assign Branch" Icon={MapPin} />
               )}
-              <QuickAction href={`${basePath}/${staff.id}`} label="Change Role" Icon={ShieldCheck} />
+              <QuickAction
+                href={`${basePath}/${staff.id}`}
+                label="Change Role"
+                Icon={ShieldCheck}
+              />
               {status === "active" && (
-                <QuickAction href={`${basePath}/${staff.id}`} label="Deactivate Staff" Icon={UserRoundX} danger />
+                <QuickAction
+                  href={`${basePath}/${staff.id}`}
+                  label="Deactivate Staff"
+                  Icon={UserRoundX}
+                  danger
+                />
               )}
             </div>
           </div>

@@ -217,7 +217,9 @@ export async function BasicStaffMoreMenu({
     {
       label: "Device & Scanner Status",
       description: "Trusted attendance browser & QR setup",
-      href: isCanonical ? "/staff/profile#attendance-phone" : "/staff-portal/profile#attendance-phone",
+      href: isCanonical
+        ? "/staff/profile#attendance-phone"
+        : "/staff-portal/profile#attendance-phone",
       icon: QrCode,
     },
   ];
@@ -264,7 +266,11 @@ export async function BasicStaffMoreMenu({
                         {item.status}
                       </span>
                     ) : null}
-                    <ChevronRight size={17} className="shrink-0 text-[#8F733D]" aria-hidden="true" />
+                    <ChevronRight
+                      size={17}
+                      className="shrink-0 text-[#8F733D]"
+                      aria-hidden="true"
+                    />
                   </Link>
                 </div>
               );
@@ -301,13 +307,20 @@ export async function BasicStaffMoreMenu({
                         {item.description}
                       </div>
                     </div>
-                    <ChevronRight size={17} className="shrink-0 text-[#8F733D]" aria-hidden="true" />
+                    <ChevronRight
+                      size={17}
+                      className="shrink-0 text-[#8F733D]"
+                      aria-hidden="true"
+                    />
                   </Link>
                 </div>
               );
             })}
             <div className="ml-16 h-px bg-[#DEDFD5]/75" />
-            <StaffMorePreferencesRows noticesHref={noticesHref} role={staff?.system_role ?? "staff"} />
+            <StaffMorePreferencesRows
+              noticesHref={noticesHref}
+              role={staff?.system_role ?? "staff"}
+            />
           </div>
         </section>
 

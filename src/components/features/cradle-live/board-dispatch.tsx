@@ -85,8 +85,16 @@ const RoadMap = memo(function RoadMap({
                 { elementType: "labels.text.stroke", stylers: [{ color: "#faf8f3" }] },
                 { featureType: "water", elementType: "geometry", stylers: [{ color: "#d5e4df" }] },
                 { featureType: "road", elementType: "geometry", stylers: [{ color: "#ffffff" }] },
-                { featureType: "road.arterial", elementType: "geometry", stylers: [{ color: "#eae5d9" }] },
-                { featureType: "poi.park", elementType: "geometry", stylers: [{ color: "#dfece2" }] },
+                {
+                  featureType: "road.arterial",
+                  elementType: "geometry",
+                  stylers: [{ color: "#eae5d9" }],
+                },
+                {
+                  featureType: "poi.park",
+                  elementType: "geometry",
+                  stylers: [{ color: "#dfece2" }],
+                },
                 { featureType: "poi.business", stylers: [{ visibility: "off" }] },
               ],
             })
@@ -306,7 +314,7 @@ export function Dispatch({
       href="/crm/dispatch?view=map"
       detail={
         <>
-          <i className={s.dot} /> driver   
+          <i className={s.dot} /> driver  
           <b className={s.goldDot} /> destination
         </>
       }
@@ -376,5 +384,3 @@ export function Dispatch({
     </Panel>
   );
 }
-
-

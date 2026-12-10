@@ -1,7 +1,13 @@
-import type { RoomState, TherapistState, VerifiedPresence } from './status';
-import type { OperationalEvent } from '@/lib/notifications/operational-event-contract';
+import type { RoomState, TherapistState, VerifiedPresence } from "./status";
+import type { OperationalEvent } from "@/lib/notifications/operational-event-contract";
 
-export type LiveStage = 'upcoming' | 'waiting' | 'in_service' | 'ready_to_pay' | 'completed' | 'needs_attention';
+export type LiveStage =
+  | "upcoming"
+  | "waiting"
+  | "in_service"
+  | "ready_to_pay"
+  | "completed"
+  | "needs_attention";
 export type LiveBooking = {
   id: string;
   date: string;
@@ -70,13 +76,30 @@ export type LiveTrip = {
   lng: number | null;
   // Minimal map marker data; intentionally excludes customer name, phone, address, token.
 };
-export type LiveIssue = { id: string; title: string; severity: 'critical' | 'warning' | 'info'; href: string; category: string; at?: string };
+export type LiveIssue = {
+  id: string;
+  title: string;
+  severity: "critical" | "warning" | "info";
+  href: string;
+  category: string;
+  at?: string;
+};
 export type LiveEvent = { id: string; at: string; title: string; detail: string };
-export type LiveCashDrawer = { openCount: number; openedAt: string | null; custodian: string | null };
+export type LiveCashDrawer = {
+  openCount: number;
+  openedAt: string | null;
+  custodian: string | null;
+};
 export type LiveExpenses = { count: number; amount: number };
-export type LiveRosterSummary = { scheduledToday: number; present: number; freeNow: number; inService: number; notCheckedIn: number };
+export type LiveRosterSummary = {
+  scheduledToday: number;
+  present: number;
+  freeNow: number;
+  inService: number;
+  notCheckedIn: number;
+};
 export type LiveBoardData = {
-  scenario?: 'fixture';
+  scenario?: "fixture";
   branch: string;
   branchId?: string;
   outstanding?: number | null;

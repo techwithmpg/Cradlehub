@@ -1,4 +1,8 @@
-import { STAFF_TYPE_LABELS, canonicalizeSystemRole, getStaffManagementSystemRoleLabel } from "@/constants/staff";
+import {
+  STAFF_TYPE_LABELS,
+  canonicalizeSystemRole,
+  getStaffManagementSystemRoleLabel,
+} from "@/constants/staff";
 import { getStaffAdminName, getStaffKnownAsLabel } from "@/lib/staff/display-name";
 import {
   matchesStaffReadinessFilter,
@@ -85,13 +89,7 @@ const NON_TIER_ROLES = new Set([
 const TIER_ELIGIBLE_STAFF_TYPES = new Set(["therapist", "nail_tech", "aesthetician"]);
 const TIER_ELIGIBLE_SYSTEM_ROLES = new Set(["staff", "service_staff"]);
 
-const NON_TIER_STAFF_TYPES = new Set([
-  "csr",
-  "driver",
-  "utility",
-  "managerial",
-  "salon_head",
-]);
+const NON_TIER_STAFF_TYPES = new Set(["csr", "driver", "utility", "managerial", "salon_head"]);
 
 function titleCase(value: string): string {
   return value
@@ -133,7 +131,10 @@ export function getStaffStatus(member: StaffMember): StaffStatus {
   if (!member.auth_user_id || member.full_name.toLowerCase() === "pending invitation") {
     return "invited";
   }
-  if (member.onboarding_request_status === "submitted" || member.has_submitted_onboarding === true) {
+  if (
+    member.onboarding_request_status === "submitted" ||
+    member.has_submitted_onboarding === true
+  ) {
     return "awaiting";
   }
   return "inactive";
@@ -253,11 +254,7 @@ export function getStaffInternalName(member: StaffMember): string {
 }
 
 export function getInitials(name: string): string {
-  const parts = name
-    .replace(/\s+/g, " ")
-    .trim()
-    .split(" ")
-    .filter(Boolean);
+  const parts = name.replace(/\s+/g, " ").trim().split(" ").filter(Boolean);
 
   if (parts.length === 0) return "?";
   if (parts.length === 1) return parts[0]!.charAt(0).toUpperCase();

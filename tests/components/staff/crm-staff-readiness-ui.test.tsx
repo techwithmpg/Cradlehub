@@ -21,7 +21,8 @@ vi.mock("next/link", () => ({
 }));
 
 vi.mock("@/lib/actions/staff-readiness-actions", () => ({
-  sendTargetedStaffReadinessReminderAction: (...args: unknown[]) => mockSendTargetedReminder(...args),
+  sendTargetedStaffReadinessReminderAction: (...args: unknown[]) =>
+    mockSendTargetedReminder(...args),
 }));
 
 vi.mock("sonner", () => ({
@@ -150,7 +151,9 @@ describe("CRM / Management Staff Profile Completion & Readiness UI", () => {
       />
     );
 
-    expect(screen.getByText(`${readinessMap["stf-1"].evaluation.percentComplete}% profile`)).toBeTruthy();
+    expect(
+      screen.getByText(`${readinessMap["stf-1"].evaluation.percentComplete}% profile`)
+    ).toBeTruthy();
     expect(screen.getByText("100% profile")).toBeTruthy();
 
     // Filter to missing schedule -> hides Driver Two, keeps Maria Santos

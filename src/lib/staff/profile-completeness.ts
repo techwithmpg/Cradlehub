@@ -344,7 +344,9 @@ function resolveActionHrefs(inputs: StaffOperationalReadinessInputs, isDriver: b
   }
 
   const base = surface === "manager" ? "/manager" : "/owner";
-  const staffDetailHref = staffId ? `${base}/staff/${encodeURIComponent(staffId)}` : `${base}/staff`;
+  const staffDetailHref = staffId
+    ? `${base}/staff/${encodeURIComponent(staffId)}`
+    : `${base}/staff`;
   return {
     profileHref: staffDetailHref,
     servicesHref: staffDetailHref,
@@ -426,7 +428,7 @@ export function evaluateStaffOperationalProfileReadiness(
       : inputs.scheduleExists == null
         ? "Schedule availability could not be verified right now."
         : inputs.scheduleExists
-          ? inputs.scheduleDetail ?? "Active schedule or override verified."
+          ? (inputs.scheduleDetail ?? "Active schedule or override verified.")
           : "No active schedule configured. Ask your branch manager to set your schedule.";
 
   const deviceDetailText = !requiresShiftAndDevice
@@ -463,9 +465,7 @@ export function evaluateStaffOperationalProfileReadiness(
       status: hasName ? "complete" : "incomplete",
       requiredForRole: true,
       managementManaged: false,
-      detail: hasName
-        ? "Verified on staff profile."
-        : "Add full name in profile settings.",
+      detail: hasName ? "Verified on staff profile." : "Add full name in profile settings.",
       actionHref: hasName ? null : profileHref,
       actionLabel: hasName ? null : "Update name",
       priority: 4,
@@ -653,8 +653,7 @@ export function evaluateStaffOperationalProfileReadiness(
       status:
         notificationPermissionStatus === "granted"
           ? "complete"
-          : notificationPermissionStatus === "denied" ||
-              notificationPermissionStatus === "default"
+          : notificationPermissionStatus === "denied" || notificationPermissionStatus === "default"
             ? "incomplete"
             : "unavailable",
       requiredForRole: true,
@@ -788,7 +787,8 @@ export function evaluateStaffOperationalProfileReadiness(
     outstandingProfileItems.find((item) => !item.managementManaged && item.actionHref) ??
     outstandingProfileItems.find((item) => item.actionHref) ??
     operationalItems.find(
-      (item) => (item.status === "incomplete" || item.status === "requires_management") && item.actionHref
+      (item) =>
+        (item.status === "incomplete" || item.status === "requires_management") && item.actionHref
     ) ??
     null;
 
@@ -825,11 +825,14 @@ export function evaluateStaffOperationalProfileReadiness(
         realtimeVerifiedAt: inputs.realtimeVerifiedAt ?? null,
       },
       verifiedCounts: {
-        activeDevices: inputs.activeDeviceCount ?? (resolvedDeviceStatus === "trusted" || resolvedDeviceStatus === "pending_trust" ? 1 : 0),
+        activeDevices:
+          inputs.activeDeviceCount ??
+          (resolvedDeviceStatus === "trusted" || resolvedDeviceStatus === "pending_trust" ? 1 : 0),
         trustedDevices: inputs.trustedDeviceCount ?? (resolvedDeviceStatus === "trusted" ? 1 : 0),
         revokedDevices: inputs.revokedDeviceCount ?? (resolvedDeviceStatus === "revoked" ? 1 : 0),
         activePushSubscriptions:
-          inputs.pushSubscriptionCount ?? (resolvedPushStatus === "active" || resolvedPushStatus === "failing" ? 1 : 0),
+          inputs.pushSubscriptionCount ??
+          (resolvedPushStatus === "active" || resolvedPushStatus === "failing" ? 1 : 0),
       },
     },
     primaryActionHref: topActionable?.actionHref ?? profileHref,

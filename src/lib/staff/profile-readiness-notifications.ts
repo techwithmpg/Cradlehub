@@ -6,7 +6,10 @@ import { createOrUpdateNotification } from "@/lib/notifications/workflow-notific
 import { OPEN_NOTIFICATION_STATUSES } from "@/lib/notifications/workflow-dedupe";
 import { isWebPushConfigured } from "@/lib/notifications/push/config";
 import { getStaffAdminName } from "@/lib/staff/display-name";
-import type { ProfileChecklistItem, ProfileChecklistItemId } from "@/lib/staff/profile-completeness";
+import type {
+  ProfileChecklistItem,
+  ProfileChecklistItemId,
+} from "@/lib/staff/profile-completeness";
 import {
   buildStaffMemberReadinessOverview,
   type StaffDeviceTelemetryRow,
@@ -121,9 +124,7 @@ function warningCopy(
  *
  * Best-effort: logs failures without breaking core mutations.
  */
-export async function syncStaffReadinessNotificationsForStaff(
-  staffId: string
-): Promise<void> {
+export async function syncStaffReadinessNotificationsForStaff(staffId: string): Promise<void> {
   if (!staffId) return;
 
   try {
@@ -187,7 +188,9 @@ export async function syncStaffReadinessNotificationsForStaff(
         .eq("staff_id", staffId),
       admin
         .from("web_push_subscriptions")
-        .select("id, staff_id, is_active, device_label, last_success_at, last_failure_at, updated_at")
+        .select(
+          "id, staff_id, is_active, device_label, last_success_at, last_failure_at, updated_at"
+        )
         .eq("staff_id", staffId),
       admin
         .from("workspace_notifications")
@@ -212,7 +215,10 @@ export async function syncStaffReadinessNotificationsForStaff(
         for (const row of (branchServicesRes.value.data ?? []) as Array<{
           service_id: string;
           is_active: boolean;
-          services: { id: string; is_active: boolean } | Array<{ id: string; is_active: boolean }> | null;
+          services:
+            | { id: string; is_active: boolean }
+            | Array<{ id: string; is_active: boolean }>
+            | null;
         }>) {
           const svc = Array.isArray(row.services) ? row.services[0] : row.services;
           if (row.is_active && svc?.is_active) {

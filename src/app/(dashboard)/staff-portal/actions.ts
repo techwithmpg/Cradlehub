@@ -1,6 +1,6 @@
 "use server";
 
-import {confirmDriverCollectionReady} from "@/lib/driver/collection-ready";
+import { confirmDriverCollectionReady } from "@/lib/driver/collection-ready";
 import { cache } from "react";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -206,7 +206,11 @@ export async function resolvePortalClockOutEligibilityAction(): Promise<StaffPor
 
     // Borrowed staff clocked in at a non-home branch may clock out using their registered
     // home-branch device when backed by an active Priority 1 attendance assignment or Stage C assistance.
-    if (!registeredDevice && staff.branch_id && staff.branch_id !== openCheckinResult.data.branch_id) {
+    if (
+      !registeredDevice &&
+      staff.branch_id &&
+      staff.branch_id !== openCheckinResult.data.branch_id
+    ) {
       const [hasReceivingAssistance, branchAssignRes] = await Promise.all([
         hasActiveReceivingAssistanceAssignment({
           staffId: staff.id,
@@ -393,63 +397,65 @@ function getStaffBranchName(staff: StaffPortalStaff): string | null {
 }
 
 // ── Resolve authenticated staff record ────────────────────────────────────
-export const getMyStaffRecord = cache(async (allowDevBypass = true): Promise<StaffPortalStaff | null> => {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return null;
+export const getMyStaffRecord = cache(
+  async (allowDevBypass = true): Promise<StaffPortalStaff | null> => {
+    const supabase = await createClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) return null;
 
-  const primary = await supabase
-    .from("staff")
-    .select(
-      "id, full_name, nickname, phone, tier, system_role, staff_type, branch_id, is_active, avatar_url, avatar_path, branches(name)"
-    )
-    .eq("auth_user_id", user.id)
-    .eq("is_active", true)
-    .maybeSingle();
-
-  let me = primary.data as StaffPortalStaff | null;
-  let meError = primary.error;
-
-  if (primary.error && isMissingStaffProfileColumnError(primary.error.message)) {
-    const fallback = await supabase
+    const primary = await supabase
       .from("staff")
       .select(
-        "id, full_name, nickname, phone, tier, system_role, branch_id, is_active, branches(name)"
+        "id, full_name, nickname, phone, tier, system_role, staff_type, branch_id, is_active, avatar_url, avatar_path, branches(name)"
       )
       .eq("auth_user_id", user.id)
       .eq("is_active", true)
       .maybeSingle();
 
-    me = fallback.data
-      ? ({
-          ...fallback.data,
-          staff_type: null,
-          avatar_url: null,
-          avatar_path: null,
-        } as StaffPortalStaff)
-      : null;
-    meError = fallback.error;
+    let me = primary.data as StaffPortalStaff | null;
+    let meError = primary.error;
+
+    if (primary.error && isMissingStaffProfileColumnError(primary.error.message)) {
+      const fallback = await supabase
+        .from("staff")
+        .select(
+          "id, full_name, nickname, phone, tier, system_role, branch_id, is_active, branches(name)"
+        )
+        .eq("auth_user_id", user.id)
+        .eq("is_active", true)
+        .maybeSingle();
+
+      me = fallback.data
+        ? ({
+            ...fallback.data,
+            staff_type: null,
+            avatar_url: null,
+            avatar_path: null,
+          } as StaffPortalStaff)
+        : null;
+      meError = fallback.error;
+    }
+
+    if (meError) {
+      logError("staff_portal.staff_lookup_failed", {
+        userId: user.id,
+        error: meError,
+      });
+    }
+
+    // Dev bypass: return a mock staff record so the portal renders
+    // with empty data instead of crashing with "Unauthorized".
+    if (!me && allowDevBypass && isDevAuthBypassEnabled()) {
+      return getDevBypassStaffRecord();
+    }
+
+    if (!me) return null;
+
+    return me;
   }
-
-  if (meError) {
-    logError("staff_portal.staff_lookup_failed", {
-      userId: user.id,
-      error: meError,
-    });
-  }
-
-  // Dev bypass: return a mock staff record so the portal renders
-  // with empty data instead of crashing with "Unauthorized".
-  if (!me && allowDevBypass && isDevAuthBypassEnabled()) {
-    return getDevBypassStaffRecord();
-  }
-
-  if (!me) return null;
-
-  return me;
-});
+);
 
 // ── Update staff profile photo ──────────────────────────────────────────
 export async function updateStaffProfilePhotoAction(formData: FormData) {
@@ -973,7 +979,10 @@ export async function updateBookingProgressAction({
   // providers executing session start/complete under an authorized receiving-branch assignment.
   if (role !== "owner" && (!me.branch_id || booking.branch_id !== me.branch_id)) {
     const canCheckBorrowedProviderSession =
-      isAssignedProvider && isTherapistAction && Boolean(booking.branch_id) && Boolean(booking.booking_date);
+      isAssignedProvider &&
+      isTherapistAction &&
+      Boolean(booking.branch_id) &&
+      Boolean(booking.booking_date);
     let activeAssistance = canCheckBorrowedProviderSession
       ? await getActiveAssistanceAssignmentForStaffAtBranch({
           staffId: me.id,
@@ -1103,7 +1112,10 @@ export async function updateBookingProgressAction({
           ? "skipped"
           : "synced";
 
-      const collectionWarning=booking.delivery_type==="home_service"?await confirmDriverCollectionReady(supabase,bookingId):undefined;
+      const collectionWarning =
+        booking.delivery_type === "home_service"
+          ? await confirmDriverCollectionReady(supabase, bookingId)
+          : undefined;
       revalidateStaffAndOperationalSurfaces(booking.branch_id);
 
       return {
@@ -1112,7 +1124,7 @@ export async function updateBookingProgressAction({
         status: "completed",
         timestamp: new Date().toISOString(),
         turnoverSyncStatus,
-        ...(collectionWarning?{collectionWarning}:{}),
+        ...(collectionWarning ? { collectionWarning } : {}),
         ...(turnoverSyncStatus === "failed"
           ? {
               turnoverWarning:
@@ -1249,9 +1261,13 @@ export async function updateBookingProgressAction({
 
   if ((nextStatus === "session_started" || nextStatus === "completed") && !alreadyTransitioned) {
     await publishServiceTransition({
-      bookingId, branchId: booking.branch_id, actorStaffId: me.id,
+      bookingId,
+      branchId: booking.branch_id,
+      actorStaffId: me.id,
       transition: nextStatus === "session_started" ? "started" : "completed",
-    }).catch((error) => logError("staff_progress.transition_notification_failed", { bookingId, error }));
+    }).catch((error) =>
+      logError("staff_progress.transition_notification_failed", { bookingId, error })
+    );
   }
 
   if (requiresTimestampRead) {
@@ -1293,8 +1309,10 @@ export async function updateBookingProgressAction({
     }
   }
 
-  const collectionWarning=nextStatus==="completed"&&booking.delivery_type==="home_service"
-    ?await confirmDriverCollectionReady(supabase,bookingId):undefined;
+  const collectionWarning =
+    nextStatus === "completed" && booking.delivery_type === "home_service"
+      ? await confirmDriverCollectionReady(supabase, bookingId)
+      : undefined;
 
   logBusinessEvent("staff_progress.updated", {
     bookingId,
@@ -1315,7 +1333,7 @@ export async function updateBookingProgressAction({
     timestamp,
     ...(turnoverSyncStatus ? { turnoverSyncStatus } : {}),
     ...(turnoverWarning ? { turnoverWarning } : {}),
-    ...(collectionWarning?{collectionWarning}:{}),
+    ...(collectionWarning ? { collectionWarning } : {}),
   };
 }
 

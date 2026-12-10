@@ -79,7 +79,12 @@
 }
 
 .header {
-  background: linear-gradient(125deg, var(--forest) 0%, var(--forest-mid) 48%, var(--forest-deep) 100%);
+  background: linear-gradient(
+    125deg,
+    var(--forest) 0%,
+    var(--forest-mid) 48%,
+    var(--forest-deep) 100%
+  );
   color: #fdfbf7;
   min-height: 66px;
   padding: 9px 20px;
@@ -159,7 +164,9 @@
   border: 0;
   font-size: 12px;
   font-weight: 500;
-  transition: background-color 0.2s ease, color 0.2s ease;
+  transition:
+    background-color 0.2s ease,
+    color 0.2s ease;
 }
 
 .branches :is(span, [aria-pressed="true"]) {
@@ -229,7 +236,10 @@
   background: #ffffff10;
   border: 1px solid #ffffff36;
   border-radius: 9px;
-  transition: background-color 0.18s ease, transform 0.18s ease, border-color 0.18s ease;
+  transition:
+    background-color 0.18s ease,
+    transform 0.18s ease,
+    border-color 0.18s ease;
 }
 
 .tools button:hover {
@@ -298,7 +308,9 @@
   box-shadow:
     0 1px 2px rgba(24, 34, 29, 0.04),
     0 6px 16px rgba(24, 34, 29, 0.03);
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  transition:
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
   animation: panelEnter 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
@@ -454,7 +466,9 @@
 .treatment {
   padding: 8px 6px;
   border-radius: 10px;
-  transition: background-color 0.16s ease, transform 0.16s ease;
+  transition:
+    background-color 0.16s ease,
+    transform 0.16s ease;
 }
 
 .scroll > .person:hover,
@@ -521,7 +535,9 @@
   text-transform: uppercase;
   letter-spacing: 0.03em;
   color: var(--muted);
-  transition: background-color 0.16s ease, color 0.16s ease;
+  transition:
+    background-color 0.16s ease,
+    color 0.16s ease;
 }
 
 .filters button:hover {
@@ -585,7 +601,10 @@
   background: var(--inset);
   border: 1px solid var(--line);
   border-radius: 11px;
-  transition: border-color 0.16s ease, background-color 0.16s ease, transform 0.16s ease;
+  transition:
+    border-color 0.16s ease,
+    background-color 0.16s ease,
+    transform 0.16s ease;
 }
 
 .counters a:hover,
@@ -667,7 +686,9 @@
   background: rgba(255, 255, 255, 0.96);
   backdrop-filter: blur(8px);
   box-shadow: 0 4px 14px rgba(24, 34, 29, 0.08);
-  transition: border-color 0.18s ease, transform 0.18s ease;
+  transition:
+    border-color 0.18s ease,
+    transform 0.18s ease;
 }
 
 .trip[data-selected="true"] {
@@ -953,7 +974,10 @@
   margin: 3px 1px;
   padding: 8px 9px;
   box-shadow: 0 1px 2px rgba(24, 34, 29, 0.03);
-  transition: border-color 0.16s ease, transform 0.16s ease, box-shadow 0.16s ease;
+  transition:
+    border-color 0.16s ease,
+    transform 0.16s ease,
+    box-shadow 0.16s ease;
 }
 
 .booking:hover {
@@ -1329,5 +1353,3 @@
     transform: translateY(0);
   }
 }
-
-

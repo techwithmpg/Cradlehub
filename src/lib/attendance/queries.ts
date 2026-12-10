@@ -211,7 +211,11 @@ export async function getAttendanceActionContext(options?: {
     .is("merged_into_staff_id", null)
     .maybeSingle();
 
-  if (me && canAccessCrmWorkspace(me.system_role) && (me.branch_id || canonicalizeSystemRole(me.system_role) === "owner")) {
+  if (
+    me &&
+    canAccessCrmWorkspace(me.system_role) &&
+    (me.branch_id || canonicalizeSystemRole(me.system_role) === "owner")
+  ) {
     const role = canonicalizeSystemRole(me.system_role);
     const requestedBranchId = options?.branchId?.trim() || null;
 
@@ -221,10 +225,7 @@ export async function getAttendanceActionContext(options?: {
         : await resolveOwnerFrontDeskBranch(user.id, me.branch_id);
       const targetBranchId = requestedBranchId ?? selectedBranch?.id ?? me.branch_id;
       if (!targetBranchId) return null;
-      const branch = await requireBranch(
-        asAttendanceDb(createAdminClient()),
-        targetBranchId
-      );
+      const branch = await requireBranch(asAttendanceDb(createAdminClient()), targetBranchId);
       return {
         branchId: branch.id,
         branchName: branch.name ?? "Branch",
@@ -263,11 +264,7 @@ export async function getAttendanceActionContext(options?: {
 export async function getAttendanceSettings(branchId: string): Promise<AttendanceSettings> {
   const admin = asAttendanceDb(createAdminClient());
   const [{ data, error }, effectiveVersion] = await Promise.all([
-    admin
-      .from("attendance_settings")
-      .select("*")
-      .eq("branch_id", branchId)
-      .maybeSingle(),
+    admin.from("attendance_settings").select("*").eq("branch_id", branchId).maybeSingle(),
     admin
       .from("attendance_rule_versions")
       .select("rule_values")
@@ -331,65 +328,59 @@ export async function getAttendanceSettings(branchId: string): Promise<Attendanc
  *
  * Performs ZERO inserts, updates, deletes, upserts, or RPC mutations.
  */
-const getAttendanceSettingsReadOnlyCached = cache(async (
-  branchId: string
-): Promise<AttendanceSettings> => {
-  const admin = asAttendanceDb(createAdminClient());
-  const { data, error } = await admin
-    .from("attendance_settings")
-    .select("*")
-    .eq("branch_id", branchId)
-    .maybeSingle();
+const getAttendanceSettingsReadOnlyCached = cache(
+  async (branchId: string): Promise<AttendanceSettings> => {
+    const admin = asAttendanceDb(createAdminClient());
+    const { data, error } = await admin
+      .from("attendance_settings")
+      .select("*")
+      .eq("branch_id", branchId)
+      .maybeSingle();
 
-  if (error) {
-    throw createAttendanceDataError({
-      error,
-      fallback: "ATTENDANCE_TRANSACTION_FAILED",
-      stage: "get_attendance_settings_read_only",
-      details: { branchId },
-    });
+    if (error) {
+      throw createAttendanceDataError({
+        error,
+        fallback: "ATTENDANCE_TRANSACTION_FAILED",
+        stage: "get_attendance_settings_read_only",
+        details: { branchId },
+      });
+    }
+
+    const effectiveVersion = await admin
+      .from("attendance_rule_versions")
+      .select("rule_values")
+      .eq("branch_id", branchId)
+      .lte("effective_from", new Date().toISOString())
+      .order("effective_from", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (effectiveVersion.error) {
+      throw createAttendanceDataError({
+        error: effectiveVersion.error,
+        fallback: "ATTENDANCE_TRANSACTION_FAILED",
+        stage: "get_effective_attendance_rule_version_read_only",
+        details: { branchId },
+      });
+    }
+
+    const ruleValues = safeJsonRecord(effectiveVersion.data?.rule_values);
+
+    if (data) {
+      return normalizeAttendanceSettings({ ...data, ...ruleValues }, branchId);
+    }
+
+    // Missing row in database: return normalized default settings in memory with zero writes
+    const fallback = { branch_id: branchId, ...DEFAULT_SETTINGS, ...ruleValues };
+    return normalizeAttendanceSettings(fallback, branchId);
   }
+);
 
-  const effectiveVersion = await admin
-    .from("attendance_rule_versions")
-    .select("rule_values")
-    .eq("branch_id", branchId)
-    .lte("effective_from", new Date().toISOString())
-    .order("effective_from", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-
-  if (effectiveVersion.error) {
-    throw createAttendanceDataError({
-      error: effectiveVersion.error,
-      fallback: "ATTENDANCE_TRANSACTION_FAILED",
-      stage: "get_effective_attendance_rule_version_read_only",
-      details: { branchId },
-    });
-  }
-
-  const ruleValues = safeJsonRecord(effectiveVersion.data?.rule_values);
-
-  if (data) {
-    return normalizeAttendanceSettings(
-      { ...data, ...ruleValues },
-      branchId
-    );
-  }
-
-  // Missing row in database: return normalized default settings in memory with zero writes
-  const fallback = { branch_id: branchId, ...DEFAULT_SETTINGS, ...ruleValues };
-  return normalizeAttendanceSettings(fallback, branchId);
-});
-
-export async function getAttendanceSettingsReadOnly(
-  branchId: string
-): Promise<AttendanceSettings> {
+export async function getAttendanceSettingsReadOnly(branchId: string): Promise<AttendanceSettings> {
   return getAttendanceSettingsReadOnlyCached(branchId);
 }
 
 export const getAttendanceSettingsSnapshot = getAttendanceSettingsReadOnly;
-
 
 export async function ensureBranchAttendanceQrPoint(
   ctx: AttendanceActionContext
@@ -1493,4 +1484,3 @@ function mapSession(row: unknown): AttendanceSession {
       booking.session_duration_minutes_snapshot ?? service?.duration_minutes ?? null,
   };
 }
-

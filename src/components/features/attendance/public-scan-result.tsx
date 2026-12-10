@@ -187,12 +187,11 @@ export function PublicScanResultView({
   const attendance = result.attendance;
   const isClockIn = attendance?.action === "clock_in";
   const isEarlyArrival = Boolean(
-    attendance?.earlyArrival ||
-      (isClockIn && result.reasonCode === "early_clock_in")
+    attendance?.earlyArrival || (isClockIn && result.reasonCode === "early_clock_in")
   );
   const isStaleRecovered = Boolean(
     attendance?.staleRecovered ||
-      (isClockIn && result.reasonCode === "stale_checkin_recovered_and_clocked_in")
+    (isClockIn && result.reasonCode === "stale_checkin_recovered_and_clocked_in")
   );
   const isWrongBranch = result.reasonCode === "wrong_branch" && result.branchCorrection;
   const isReview = isReviewResult(result) && !isWrongBranch;
@@ -414,12 +413,18 @@ export function PublicScanResultView({
           <strong className="mt-3 block text-sm">Attendance changed: No</strong>
         ) : null}
         {!result.ok && result.reasonCode === "location_outside" ? (
-          <p>If you are already at your assigned branch, enable Precise Location, keep Wi-Fi on, and move to an area with better reception before trying again. Ask CRM for Attendance Recovery if you are still rejected.</p>
+          <p>
+            If you are already at your assigned branch, enable Precise Location, keep Wi-Fi on, and
+            move to an area with better reception before trying again. Ask CRM for Attendance
+            Recovery if you are still rejected.
+          </p>
         ) : null}
         {!result.ok ? <strong className="mt-3 block text-sm">Attendance changed: No</strong> : null}
       </div>
 
-      {isMidShiftNoop && result.midShiftCheck?.earlyDepartureAllowed && onIntentionalEarlyDeparture ? (
+      {isMidShiftNoop &&
+      result.midShiftCheck?.earlyDepartureAllowed &&
+      onIntentionalEarlyDeparture ? (
         <div className="w-full rounded-xl border border-stone-200 bg-white p-3 text-left text-sm">
           {!earlyDepartureOpen ? (
             <button
@@ -431,7 +436,10 @@ export function PublicScanResultView({
             </button>
           ) : (
             <div className="grid gap-2">
-              <label className="text-xs font-semibold text-stone-700" htmlFor="early-departure-reason">
+              <label
+                className="text-xs font-semibold text-stone-700"
+                htmlFor="early-departure-reason"
+              >
                 Reason for early departure
               </label>
               <input

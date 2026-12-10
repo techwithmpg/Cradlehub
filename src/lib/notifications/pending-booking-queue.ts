@@ -18,7 +18,7 @@ type Row = {
   services: Relation<{ name: string | null }>;
 };
 function first<T>(relation: Relation<T>): T | null {
-  return Array.isArray(relation) ? relation[0] ?? null : relation;
+  return Array.isArray(relation) ? (relation[0] ?? null) : relation;
 }
 
 /**
@@ -33,7 +33,9 @@ export async function readPendingCrmBookings(input: {
   const admin = input.admin ?? createAdminClient();
   const { data, count, error } = await admin
     .from("bookings")
-    .select("id, booking_date, start_time, created_at, customers(full_name), services(name)", { count: "exact" })
+    .select("id, booking_date, start_time, created_at, customers(full_name), services(name)", {
+      count: "exact",
+    })
     .eq("branch_id", input.branchId)
     .eq("status", PENDING_CRM_BOOKING_STATUS)
     .order("booking_date", { ascending: true })

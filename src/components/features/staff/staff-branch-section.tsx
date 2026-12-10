@@ -36,7 +36,9 @@ export function StaffBranchSection({
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--cs-border-soft)] px-4 py-3">
         <div>
           <h2 className="m-0 text-sm font-semibold text-[var(--cs-text)]">{group.branchName}</h2>
-          <p className="mt-1 text-xs text-[var(--cs-text-muted)]">{group.branchShortName} team roster</p>
+          <p className="mt-1 text-xs text-[var(--cs-text-muted)]">
+            {group.branchShortName} team roster
+          </p>
         </div>
         <span className="rounded-full border border-[var(--cs-border)] bg-[var(--cs-surface-warm)] px-2.5 py-1 text-xs font-medium text-[var(--cs-text-secondary)]">
           {group.staff.length} staff

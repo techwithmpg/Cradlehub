@@ -61,10 +61,7 @@ import {
 } from "@/lib/attendance/clock-in-authority";
 import { verifyAttendanceGeofence } from "@/lib/attendance/geofence-server";
 import { attendanceV2Enabled } from "@/lib/attendance/v2-server";
-import {
-  EARLY_ARRIVAL_LIMIT_MINUTES,
-  readAttendanceCredit,
-} from "@/lib/attendance/v2-policy";
+import { EARLY_ARRIVAL_LIMIT_MINUTES, readAttendanceCredit } from "@/lib/attendance/v2-policy";
 import type { AttendanceLocation, GeofenceFailure } from "@/lib/attendance/geofence";
 
 export type ScanRequestContext = {
@@ -2806,10 +2803,7 @@ async function processAttendanceScan(
       ctx,
       staffName,
       staffNickname,
-      intent: blockedClockInIntent(
-        scanIntent,
-        attendanceV2 ? EARLY_ARRIVAL_LIMIT_MINUTES : 60
-      ),
+      intent: blockedClockInIntent(scanIntent, attendanceV2 ? EARLY_ARRIVAL_LIMIT_MINUTES : 60),
       scannedAt: nowIso,
       branchLocalTime: branchNow.time,
       branchTimezone: branchNow.timezone,
@@ -2892,8 +2886,7 @@ async function processAttendanceScan(
             metadata: {
               staleCheckinId: activeCheckin.id,
               staleShiftDate: activeCheckin.shift_date,
-              staleBusinessDate:
-                activeCheckin.attendance_business_date ?? activeCheckin.shift_date,
+              staleBusinessDate: activeCheckin.attendance_business_date ?? activeCheckin.shift_date,
               shiftInstance,
               ...testMetadata,
             },
@@ -2908,8 +2901,7 @@ async function processAttendanceScan(
             metadata: {
               staleCheckinId: activeCheckin.id,
               staleShiftDate: activeCheckin.shift_date,
-              staleBusinessDate:
-                activeCheckin.attendance_business_date ?? activeCheckin.shift_date,
+              staleBusinessDate: activeCheckin.attendance_business_date ?? activeCheckin.shift_date,
               shiftInstance,
               ...testMetadata,
             },
@@ -2930,7 +2922,8 @@ async function processAttendanceScan(
       });
       const needsCurrentClockInReview =
         scanIntent.requiresRecovery ||
-        (scanIntent.type !== "clock_in" && !(attendanceV2 && scanIntent.type === "early_clock_in")) ||
+        (scanIntent.type !== "clock_in" &&
+          !(attendanceV2 && scanIntent.type === "early_clock_in")) ||
         currentMetrics.lateMinutes > 0;
       const earlyArrival = attendanceV2 && scanIntent.type === "early_clock_in";
       const greeting = buildAttendanceGreeting({
@@ -2965,10 +2958,7 @@ async function processAttendanceScan(
             ...(earlyArrival && attendanceSchedule.scheduledStartAt
               ? {
                   creditedStartAt: new Date(
-                    Math.max(
-                      Date.parse(nowIso),
-                      Date.parse(attendanceSchedule.scheduledStartAt)
-                    )
+                    Math.max(Date.parse(nowIso), Date.parse(attendanceSchedule.scheduledStartAt))
                   ).toISOString(),
                 }
               : {}),
@@ -3093,10 +3083,13 @@ async function processAttendanceScan(
           checkedInAt: activeCheckin.checked_in_at,
           scheduledStartAt: activeCheckin.scheduled_start_at ?? null,
           scheduledEndAt: activeCheckin.scheduled_end_at ?? null,
-          creditedStartAt: readAttendanceCredit(activeCheckin.attendance_policy_snapshot)?.creditedStartAt ?? null,
+          creditedStartAt:
+            readAttendanceCredit(activeCheckin.attendance_policy_snapshot)?.creditedStartAt ?? null,
           earliestNormalClockOutAt: earliestClockOutIso,
           branchTimezone: settings.timezone,
-          earlyDepartureAllowed: !dynamicPolicy.hasActiveAssignment && dynamicPolicy.snapshot?.hasOpenCashSession !== true,
+          earlyDepartureAllowed:
+            !dynamicPolicy.hasActiveAssignment &&
+            dynamicPolicy.snapshot?.hasOpenCashSession !== true,
         },
       });
       const committed = await commit(admin, {
@@ -3215,7 +3208,7 @@ async function processAttendanceScan(
       requestId: ctx.requestId,
       businessDate: branchNow.businessDate,
     });
-      const result = success(greeting.title, greeting.message, {
+    const result = success(greeting.title, greeting.message, {
       reasonCode: clockOutReasonCode,
       severity: needsClockOutReview ? "warning" : "success",
       reviewLabel: attendanceReviewLabel(clockOutReviewReason, needsClockOutReview),
@@ -4553,7 +4546,8 @@ async function processQrScanFresh(
         {
           reasonCode: "assistance_home_clock_out_required",
           severity: "warning",
-          securityNote: "No receiving-branch clock-in was created while your home shift remains open.",
+          securityNote:
+            "No receiving-branch clock-in was created while your home shift remains open.",
         }
       );
       const eventId = await recordScanEvent(admin, {
@@ -5068,6 +5062,3 @@ export async function activateDeviceWithToken(
     rawDeviceCredential,
   };
 }
-
-
-

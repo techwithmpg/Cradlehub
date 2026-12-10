@@ -123,7 +123,9 @@ export async function getCrmBookingsOperationalData({
   // In Upcoming, preserve the existing complete-order hydration as well.
   const relatedOrderIds = upcoming
     ? bookings.flatMap((row) => (row.order_id ? [row.order_id] : []))
-    : (selectedOrderId ? [selectedOrderId] : []);
+    : selectedOrderId
+      ? [selectedOrderId]
+      : [];
   const hydrationOrderIds = [...new Set(relatedOrderIds)];
   if (hydrationOrderIds.length > 0) {
     const lines = client
@@ -209,4 +211,3 @@ export async function getCrmBookingsOperationalData({
     cashSummary,
   };
 }
-

@@ -36,9 +36,7 @@ type GeocodeResult = {
   mapUrl: string;
 };
 
-export async function geocodeAddress(
-  address: string
-): Promise<GeocodeResult | null> {
+export async function geocodeAddress(address: string): Promise<GeocodeResult | null> {
   const apiKey = process.env.GOOGLE_MAPS_SERVER_API_KEY;
   if (!apiKey) return null;
 
@@ -84,26 +82,23 @@ export async function estimateTravelTime(
   if (!apiKey) return null;
 
   try {
-    const res = await fetch(
-      "https://routes.googleapis.com/directions/v2:computeRoutes",
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-Goog-Api-Key": apiKey,
-          "X-Goog-FieldMask": "routes.duration",
+    const res = await fetch("https://routes.googleapis.com/directions/v2:computeRoutes", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Goog-Api-Key": apiKey,
+        "X-Goog-FieldMask": "routes.duration",
+      },
+      body: JSON.stringify({
+        origin: {
+          location: { latLng: { latitude: originLat, longitude: originLng } },
         },
-        body: JSON.stringify({
-          origin: {
-            location: { latLng: { latitude: originLat, longitude: originLng } },
-          },
-          destination: {
-            location: { latLng: { latitude: destLat, longitude: destLng } },
-          },
-          travelMode: "DRIVE",
-        }),
-      }
-    );
+        destination: {
+          location: { latLng: { latitude: destLat, longitude: destLng } },
+        },
+        travelMode: "DRIVE",
+      }),
+    });
     if (!res.ok) return null;
 
     const data = (await res.json()) as {
@@ -134,26 +129,23 @@ export async function calculateDrivingDistanceKm(
   if (!apiKey) return null;
 
   try {
-    const res = await fetch(
-      "https://routes.googleapis.com/directions/v2:computeRoutes",
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-Goog-Api-Key": apiKey,
-          "X-Goog-FieldMask": "routes.distanceMeters",
+    const res = await fetch("https://routes.googleapis.com/directions/v2:computeRoutes", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Goog-Api-Key": apiKey,
+        "X-Goog-FieldMask": "routes.distanceMeters",
+      },
+      body: JSON.stringify({
+        origin: {
+          location: { latLng: { latitude: originLat, longitude: originLng } },
         },
-        body: JSON.stringify({
-          origin: {
-            location: { latLng: { latitude: originLat, longitude: originLng } },
-          },
-          destination: {
-            location: { latLng: { latitude: destLat, longitude: destLng } },
-          },
-          travelMode: "DRIVE",
-        }),
-      }
-    );
+        destination: {
+          location: { latLng: { latitude: destLat, longitude: destLng } },
+        },
+        travelMode: "DRIVE",
+      }),
+    });
     if (!res.ok) return null;
 
     const data = (await res.json()) as {
@@ -197,34 +189,31 @@ export async function computeDrivingRouteWithPolyline(input: {
   });
 
   try {
-    const res = await fetch(
-      "https://routes.googleapis.com/directions/v2:computeRoutes",
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-Goog-Api-Key": apiKey,
-          "X-Goog-FieldMask":
-            "routes.polyline.encodedPolyline,routes.duration,routes.staticDuration,routes.distanceMeters",
-        },
-        body: JSON.stringify({
-          origin: toWaypoint(input.originLat, input.originLng),
-          destination: toWaypoint(input.destinationLat, input.destinationLng),
-          ...(input.intermediates && input.intermediates.length > 0
-            ? {
-                intermediates: input.intermediates
-                  .slice(0, 8)
-                  .map((point) => toWaypoint(point.lat, point.lng)),
-              }
-            : {}),
-          travelMode: "DRIVE",
-          routingPreference: "TRAFFIC_AWARE",
-          polylineQuality: "OVERVIEW",
-        }),
-        cache: "no-store",
-        signal: AbortSignal.timeout(10_000),
-      }
-    );
+    const res = await fetch("https://routes.googleapis.com/directions/v2:computeRoutes", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Goog-Api-Key": apiKey,
+        "X-Goog-FieldMask":
+          "routes.polyline.encodedPolyline,routes.duration,routes.staticDuration,routes.distanceMeters",
+      },
+      body: JSON.stringify({
+        origin: toWaypoint(input.originLat, input.originLng),
+        destination: toWaypoint(input.destinationLat, input.destinationLng),
+        ...(input.intermediates && input.intermediates.length > 0
+          ? {
+              intermediates: input.intermediates
+                .slice(0, 8)
+                .map((point) => toWaypoint(point.lat, point.lng)),
+            }
+          : {}),
+        travelMode: "DRIVE",
+        routingPreference: "TRAFFIC_AWARE",
+        polylineQuality: "OVERVIEW",
+      }),
+      cache: "no-store",
+      signal: AbortSignal.timeout(10_000),
+    });
     if (!res.ok) return null;
 
     const data = (await res.json()) as {

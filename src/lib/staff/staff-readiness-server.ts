@@ -72,46 +72,42 @@ export async function loadStaffReadinessMapForAuthorizedScope(params: {
   const admin = createAdminClient();
   const attendanceAdmin = asAttendanceDb(admin);
 
-  const [
-    branchServicesRes,
-    staffServicesRes,
-    schedulesRes,
-    overridesRes,
-    devicesRes,
-    pushSubsRes,
-  ] = await Promise.allSettled([
-    branchIds.length > 0
-      ? supabase
-          .from("branch_services")
-          .select("branch_id, service_id, is_active, services(id, is_active)")
-          .in("branch_id", branchIds)
-          .eq("is_active", true)
-      : Promise.resolve({ data: [] as BranchServiceRow[], error: null }),
-    supabase.from("staff_services").select("staff_id, service_id").in("staff_id", staffIds),
-    supabase
-      .from("staff_schedules")
-      .select(
-        "staff_id, day_of_week, shift_type, start_time, end_time, is_active, window_order, ends_next_day"
-      )
-      .in("staff_id", staffIds),
-    supabase
-      .from("schedule_overrides")
-      .select("staff_id, override_date, shift_type, is_day_off, start_time, end_time")
-      .in("staff_id", staffIds)
-      .gte("override_date", businessDate)
-      .lte("override_date", addDaysToYmd(windowEndDate, 14)),
-    attendanceAdmin
-      .from("staff_devices")
-      .select(
-        "id, staff_id, status, security_state, device_label, trusted_after, last_seen_at, last_attendance_scan_at, last_service_scan_at, revoked_at"
-      )
-      .in("staff_id", staffIds),
-    // Admin client selects strictly non-secret readiness telemetry columns scoped to already-authorized staffIds.
-    admin
-      .from("web_push_subscriptions")
-      .select("id, staff_id, is_active, device_label, last_success_at, last_failure_at, updated_at")
-      .in("staff_id", staffIds),
-  ]);
+  const [branchServicesRes, staffServicesRes, schedulesRes, overridesRes, devicesRes, pushSubsRes] =
+    await Promise.allSettled([
+      branchIds.length > 0
+        ? supabase
+            .from("branch_services")
+            .select("branch_id, service_id, is_active, services(id, is_active)")
+            .in("branch_id", branchIds)
+            .eq("is_active", true)
+        : Promise.resolve({ data: [] as BranchServiceRow[], error: null }),
+      supabase.from("staff_services").select("staff_id, service_id").in("staff_id", staffIds),
+      supabase
+        .from("staff_schedules")
+        .select(
+          "staff_id, day_of_week, shift_type, start_time, end_time, is_active, window_order, ends_next_day"
+        )
+        .in("staff_id", staffIds),
+      supabase
+        .from("schedule_overrides")
+        .select("staff_id, override_date, shift_type, is_day_off, start_time, end_time")
+        .in("staff_id", staffIds)
+        .gte("override_date", businessDate)
+        .lte("override_date", addDaysToYmd(windowEndDate, 14)),
+      attendanceAdmin
+        .from("staff_devices")
+        .select(
+          "id, staff_id, status, security_state, device_label, trusted_after, last_seen_at, last_attendance_scan_at, last_service_scan_at, revoked_at"
+        )
+        .in("staff_id", staffIds),
+      // Admin client selects strictly non-secret readiness telemetry columns scoped to already-authorized staffIds.
+      admin
+        .from("web_push_subscriptions")
+        .select(
+          "id, staff_id, is_active, device_label, last_success_at, last_failure_at, updated_at"
+        )
+        .in("staff_id", staffIds),
+    ]);
 
   const authorizedServicesByBranch = new Map<string, Set<string>>();
   const branchServicesVerified =

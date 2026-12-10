@@ -46,10 +46,7 @@ export function classifyRouteEtaDelay(input: {
   thresholdMinutes?: number;
 }): RouteDelayClassification | null {
   const threshold = input.thresholdMinutes ?? 5;
-  if (
-    typeof input.durationMinutes !== "number" ||
-    !Number.isFinite(input.durationMinutes)
-  ) {
+  if (typeof input.durationMinutes !== "number" || !Number.isFinite(input.durationMinutes)) {
     return null;
   }
 
@@ -200,7 +197,11 @@ export function decodeEncodedPolyline(encoded: string): GeoPoint[] {
 }
 
 export function formatDistanceRemaining(distanceMeters: number | null | undefined): string {
-  if (typeof distanceMeters !== "number" || !Number.isFinite(distanceMeters) || distanceMeters < 0) {
+  if (
+    typeof distanceMeters !== "number" ||
+    !Number.isFinite(distanceMeters) ||
+    distanceMeters < 0
+  ) {
     return "Distance unavailable";
   }
   if (distanceMeters < 1_000) {

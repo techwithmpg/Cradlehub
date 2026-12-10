@@ -29,13 +29,7 @@ const sendTargetedReminderSchema = z.object({
   requirementId: z.enum(REMINDABLE_REQUIREMENTS),
 });
 
-const AUTHORIZED_ROLES = new Set([
-  "owner",
-  "manager",
-  "assistant_manager",
-  "store_manager",
-  "crm",
-]);
+const AUTHORIZED_ROLES = new Set(["owner", "manager", "assistant_manager", "store_manager", "crm"]);
 
 function buildReminderContent(params: {
   staffName: string;
@@ -138,7 +132,10 @@ export async function sendTargetedStaffReadinessReminderAction(rawInput: unknown
   const isOwner = actor.system_role === "owner";
   if (!isOwner) {
     if (!actor.branch_id || targetStaff.branch_id !== actor.branch_id) {
-      return { ok: false, message: "You can only send reminders to staff in your assigned branch." };
+      return {
+        ok: false,
+        message: "You can only send reminders to staff in your assigned branch.",
+      };
     }
     if (isSensitiveSystemRole(targetStaff.system_role)) {
       return { ok: false, message: "Privileged profiles require owner review." };

@@ -7,8 +7,9 @@ function minute(value: string): number {
 
 export function isFreshStationCheckin(checkedInAt: string | null, nowMs: number): boolean {
   const checkedInMs = Date.parse(checkedInAt ?? "");
-  return Number.isFinite(checkedInMs) && checkedInMs <= nowMs &&
-    checkedInMs >= nowMs - 18 * 60 * 60_000;
+  return (
+    Number.isFinite(checkedInMs) && checkedInMs <= nowMs && checkedInMs >= nowMs - 18 * 60 * 60_000
+  );
 }
 
 export function dutyWindowAt(
@@ -25,7 +26,9 @@ export function dutyWindowAt(
       if (start < 0 || end < 0) return false;
       const effectiveStart = Math.max(0, start - preWindowMinutes);
       return end <= start
-        ? fromPreviousDay ? nowMinute < end : nowMinute >= effectiveStart
+        ? fromPreviousDay
+          ? nowMinute < end
+          : nowMinute >= effectiveStart
         : !fromPreviousDay && nowMinute >= effectiveStart && nowMinute < end;
     }) ?? null
   );
@@ -80,20 +83,15 @@ export type LiveHandoverSignal = {
   } | null;
   outgoingShiftEndedWithDrawer: boolean;
   historicalUnresolvedCashSession?: boolean;
-  recommendedAlert:
-    | {
-        kind:
-          | "incoming_clocked_in"
-          | "incoming_late"
-          | "shift_ended_open_drawer";
-        staffId?: string;
-        fullName?: string;
-        checkedInAt?: string | null;
-        message: string;
-        severity: "info" | "warning";
-        requiresManualHandover: true;
-      }
-    | null;
+  recommendedAlert: {
+    kind: "incoming_clocked_in" | "incoming_late" | "shift_ended_open_drawer";
+    staffId?: string;
+    fullName?: string;
+    checkedInAt?: string | null;
+    message: string;
+    severity: "info" | "warning";
+    requiresManualHandover: true;
+  } | null;
 };
 
 function hasShiftEndedAt(
@@ -102,12 +100,16 @@ function hasShiftEndedAt(
   previousDaySchedule?: ResolvedStaffSchedule
 ): boolean {
   if (dutyWindowAt(previousDaySchedule, nowMinute, 0, true)) return false;
-  if (nowMinute < 12 * 60 && previousDaySchedule?.status === "resolved" &&
-      previousDaySchedule.windows.some((w) => {
-        const start = minute(w.startTime);
-        const end = minute(w.endTime);
-        return start >= 0 && end >= 0 && end <= start && nowMinute >= end;
-      })) return true;
+  if (
+    nowMinute < 12 * 60 &&
+    previousDaySchedule?.status === "resolved" &&
+    previousDaySchedule.windows.some((w) => {
+      const start = minute(w.startTime);
+      const end = minute(w.endTime);
+      return start >= 0 && end >= 0 && end <= start && nowMinute >= end;
+    })
+  )
+    return true;
   if (schedule?.status !== "resolved" || schedule.windows.length === 0) {
     return false;
   }
@@ -172,8 +174,8 @@ export function evaluateLiveHandoverSignal(input: {
 
   const isHistoricalSession = Boolean(
     activeCashSession?.businessDate &&
-      input.currentBusinessDate &&
-      activeCashSession.businessDate < input.currentBusinessDate
+    input.currentBusinessDate &&
+    activeCashSession.businessDate < input.currentBusinessDate
   );
   const effectiveSession = isHistoricalSession ? null : activeCashSession;
   const historicalUnresolvedCashSession =
@@ -181,7 +183,7 @@ export function evaluateLiveHandoverSignal(input: {
 
   const isSameBranchDrawer =
     Boolean(effectiveSession) && effectiveSession?.branchId === viewedBranchId;
-  const custodianId = isSameBranchDrawer ? effectiveSession?.custodianId ?? null : null;
+  const custodianId = isSameBranchDrawer ? (effectiveSession?.custodianId ?? null) : null;
 
   const otherOperators = crmOperators.filter((op) =>
     currentStaffId ? op.staffId !== currentStaffId : true
@@ -191,25 +193,22 @@ export function evaluateLiveHandoverSignal(input: {
     : undefined;
   const outgoingShiftEndedWithDrawer = Boolean(
     isSameBranchDrawer &&
-      currentStaffId &&
-      custodianId === currentStaffId &&
-      hasShiftEndedAt(currentOp?.schedule, nowMinute, currentOp?.previousDaySchedule)
+    currentStaffId &&
+    custodianId === currentStaffId &&
+    hasShiftEndedAt(currentOp?.schedule, nowMinute, currentOp?.previousDaySchedule)
   );
   const custodianOp = custodianId
     ? crmOperators.find((op) => op.staffId === custodianId)
     : undefined;
   const custodianTransitioning =
-    isSameBranchDrawer &&
-    isOperatorTransitioningOrOffShift(custodianOp, nowMinute);
+    isSameBranchDrawer && isOperatorTransitioningOrOffShift(custodianOp, nowMinute);
 
   // 1. Incoming checked-in CRM operator (only when a current-day drawer exists and custodian is transitioning/off-shift)
   const clockedInIncoming =
     isSameBranchDrawer && custodianTransitioning
       ? otherOperators
           .filter((op) => op.isCheckedIn && op.staffId !== custodianId)
-          .sort((a, b) =>
-            String(b.checkedInAt ?? "").localeCompare(String(a.checkedInAt ?? ""))
-          )[0]
+          .sort((a, b) => String(b.checkedInAt ?? "").localeCompare(String(a.checkedInAt ?? "")))[0]
       : undefined;
 
   const incomingClockedInCandidate = clockedInIncoming
