@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
@@ -13,7 +13,7 @@ const mocks = vi.hoisted(() => ({
   getActionRequiredNotificationsAction: vi.fn(),
   getCrmReadinessCached: vi.fn(),
   createAdminClient: vi.fn(),
-  getBranchBookingDriverIds: vi.fn(),
+  readDispatchJourneys: vi.fn(),
   getDriverNamesByIds: vi.fn(),
   getLatestLocationsForActiveHomeServiceTrips: vi.fn(),
   getActiveTrackingTokensForBookings: vi.fn(),
@@ -45,8 +45,11 @@ vi.mock("@/lib/notifications/queries", () => ({
 vi.mock("@/lib/queries/crm-readiness", () => ({
   getCrmReadinessCached: mocks.getCrmReadinessCached,
 }));
+vi.mock("@/lib/driver/dispatch", () => ({
+  readDispatchJourneys: mocks.readDispatchJourneys,
+}));
 vi.mock("@/lib/actions/driver-actions", () => ({
-  getBranchBookingDriverIds: mocks.getBranchBookingDriverIds,
+  getBranchBookingDriverIds: vi.fn().mockResolvedValue({}),
   getDriverNamesByIds: mocks.getDriverNamesByIds,
 }));
 vi.mock("@/lib/actions/location-actions", () => ({
@@ -80,7 +83,85 @@ import {
 } from "@/lib/queries/crm-today-operational";
 import { refreshCrmTodayOperationalDataAction } from "@/app/(dashboard)/crm/today/actions";
 
+const BASE_CANONICAL_KEYS = [
+  "id",
+  "order_id",
+  "attendee_id",
+  "booking_attendees",
+  "booking_orders",
+  "order_payment_status",
+  "order_amount_paid",
+  "order_total_amount",
+  "branch_id",
+  "booking_date",
+  "start_time",
+  "end_time",
+  "status",
+  "type",
+  "travel_buffer_mins",
+  "payment_status",
+  "payment_method",
+  "amount_paid",
+  "price_paid",
+  "payment_reference",
+  "customer_name",
+  "customer_phone",
+  "service_name",
+  "service_duration",
+  "staff_name",
+  "staff_id",
+  "requested_staff_id",
+  "therapist_selection_source",
+  "resource_name",
+  "booking_progress_status",
+  "checked_in_at",
+  "session_started_at",
+  "session_due_at",
+  "session_completed_at",
+  "created_at",
+  "resource_id",
+  "delivery_type",
+  "metadata",
+  "hs_zone",
+  "hs_address",
+  "hs_city",
+  "hs_map_url",
+  "dispatch_warning",
+  "needs_location_review",
+  "needs_staff_schedule_review",
+  "staff_schedule_exception_label",
+  "staff_schedule_exception_reason",
+  "driver_id",
+  "driver_name",
+  "no_driver_warning",
+  "last_location_at",
+  "tracking_token",
+  "tracking_url",
+  "tracking_message",
+  "dest_lat",
+  "dest_lng",
+  "live_eta",
+] as const;
+
+const HOME_SERVICE_JOURNEY_KEYS = [
+  "journey_stage",
+  "journey_locked",
+  "journey_lock_reason",
+  "vehicle_journey_id",
+  "collection_decision",
+] as const;
+
 describe("CRM Today canonical operational builder & server action", () => {
+  const prevJourneysEnv = process.env.CRADLEHUB_DRIVER_JOURNEYS_ENABLED;
+
+  afterEach(() => {
+    if (prevJourneysEnv === undefined) {
+      delete process.env.CRADLEHUB_DRIVER_JOURNEYS_ENABLED;
+    } else {
+      process.env.CRADLEHUB_DRIVER_JOURNEYS_ENABLED = prevJourneysEnv;
+    }
+  });
+
   it("derives branch strictly from server Front Desk context and ignores client-provided branch override", async () => {
     mocks.getFrontDeskContext.mockResolvedValue({
       userId: "user-123",
@@ -94,7 +175,7 @@ describe("CRM Today canonical operational builder & server action", () => {
     mocks.getCrmTodaySnapshot.mockResolvedValue({ date: "2026-10-17", branchId: "authoritative-branch-456" });
     mocks.getActionRequiredNotificationsAction.mockResolvedValue([]);
     mocks.getCrmReadinessCached.mockResolvedValue(null);
-    mocks.getBranchBookingDriverIds.mockResolvedValue({});
+    mocks.readDispatchJourneys.mockResolvedValue([]);
     mocks.getLatestLocationsForActiveHomeServiceTrips.mockResolvedValue({});
     mocks.getActiveTrackingTokensForBookings.mockResolvedValue({});
     mocks.getDriverNamesByIds.mockResolvedValue({});
@@ -116,8 +197,10 @@ describe("CRM Today canonical operational builder & server action", () => {
     expect(result.queueData).toEqual([]);
   });
 
-  it("faithfully preserves booking fields, therapist provenance, driver/tracking, and order financial status", async () => {
-    const rawBooking = {
+  it("preserves exact 57 base keys for in-spa bookings and attaches typed/nullable journey fields exclusively for home-service bookings", async () => {
+    process.env.CRADLEHUB_DRIVER_JOURNEYS_ENABLED = "true";
+
+    const homeServiceBooking = {
       id: "b-1",
       order_id: "order-1",
       attendee_id: "att-1",
@@ -130,6 +213,8 @@ describe("CRM Today canonical operational builder & server action", () => {
       status: "confirmed",
       type: "home_service",
       delivery_type: "home_service",
+      driver_id: "driver-1",
+      driver: { id: "driver-1", full_name: "Kuya John" },
       resource_id: "res-1",
       travel_buffer_mins: 30,
       payment_status: "paid",
@@ -147,7 +232,7 @@ describe("CRM Today canonical operational builder & server action", () => {
       customers: { full_name: "Maria Santos", phone: "09181234567" },
       services: { name: "Signature Massage", duration_minutes: 60 },
       staff: { id: "staff-99", full_name: "Therapist Elena" },
-      branch_resources: { name: "Van 1" },
+      branch_resources: { name: "Van 1 Alpha" },
       metadata: {
         price_paid: 1500,
         home_service_address: {
@@ -166,22 +251,59 @@ describe("CRM Today canonical operational builder & server action", () => {
       },
     };
 
-    mocks.getTodaysSchedule.mockResolvedValue([rawBooking]);
+    const unassignedHsBooking = {
+      ...homeServiceBooking,
+      id: "b-hs-unassigned",
+      driver_id: null,
+      driver: null,
+      start_time: "16:00",
+      end_time: "17:00",
+    };
+
+    const inSpaBooking = {
+      ...homeServiceBooking,
+      id: "b-inspa-1",
+      order_id: null,
+      attendee_id: null,
+      booking_attendees: null,
+      booking_orders: null,
+      type: "walkin",
+      delivery_type: "in_spa",
+      start_time: "18:00",
+      end_time: "19:00",
+      driver_id: null,
+      driver: null,
+      resource_id: "res-inspa",
+      branch_resources: null,
+      travel_buffer_mins: 0,
+      metadata: { price_paid: 1200 },
+    };
+
+    mocks.getTodaysSchedule.mockResolvedValue([homeServiceBooking, unassignedHsBooking, inSpaBooking]);
     mocks.getCrmPendingBookingQueue.mockResolvedValue([]);
     mocks.getCrmUpcomingBookings.mockResolvedValue([]);
     mocks.getCrmTodaySnapshot.mockResolvedValue({ date: "2026-10-17", branchId: "branch-a" });
     mocks.getActionRequiredNotificationsAction.mockResolvedValue([{ id: "notif-1", title: "Action Required" }]);
     mocks.getCrmReadinessCached.mockResolvedValue({ issues: [{ id: "iss-1", message: "Low towels" }], status: "warning" });
-    mocks.getBranchBookingDriverIds.mockResolvedValue({ "b-1": "driver-1" });
-    mocks.getDriverNamesByIds.mockResolvedValue({ "driver-1": "Kuya John" });
+    mocks.getDriverNamesByIds.mockResolvedValue({});
     mocks.getLatestLocationsForActiveHomeServiceTrips.mockResolvedValue({
       "b-1": { recorded_at: "2026-10-17T13:30:00Z" },
     });
     mocks.getActiveTrackingTokensForBookings.mockResolvedValue({
       "b-1": { token: "trk-token-abc", url: "https://track/abc", message: "Driver on the way" },
     });
+    mocks.readDispatchJourneys.mockResolvedValue([
+      {
+        journey: {
+          bookingId: "b-1",
+          stage: "delivery_enroute",
+          vehicleJourneyId: "vj-1",
+          collectionDecision: "required",
+        },
+        driverName: "Kuya John",
+      },
+    ]);
 
-    // Mock admin client queries for orders and resources
     const mockAdmin = {
       from: vi.fn((table: string) => {
         if (table === "v_booking_order_financial_summaries") {
@@ -200,20 +322,11 @@ describe("CRM Today canonical operational builder & server action", () => {
             }),
           };
         }
-        if (table === "booking_orders") {
-          return {
-            select: vi.fn().mockReturnThis(),
-            in: vi.fn().mockResolvedValue({
-              data: [{ id: "order-1", metadata: { total_amount: 1500 } }],
-              error: null,
-            }),
-          };
-        }
         if (table === "branch_resources") {
           return {
             select: vi.fn().mockReturnThis(),
             in: vi.fn().mockResolvedValue({
-              data: [{ id: "res-1", name: "Van 1 Alpha" }],
+              data: [{ id: "res-inspa", name: "Room 2 Beta" }],
               error: null,
             }),
           };
@@ -225,18 +338,24 @@ describe("CRM Today canonical operational builder & server action", () => {
 
     const data = await getCrmTodayOperationalData({ branchId: "branch-a", date: "2026-10-17" });
 
-    expect(data.queueData).toHaveLength(1);
-    const item = data.queueData[0]!;
+    expect(data.queueData).toHaveLength(3);
+    const item = data.queueData.find((row) => row.id === "b-1")!;
+    const unassignedHs = data.queueData.find((row) => row.id === "b-hs-unassigned")!;
+    const inSpaItem = data.queueData.find((row) => row.id === "b-inspa-1")!;
 
-    // Verify exact 57 canonical fields in projection
-    expect(Object.keys(item)).toHaveLength(57);
+    // Verify exact canonical keys: 62 for home-service, 57 for in-spa (no journey key leakage)
+    expect(Object.keys(item).sort()).toEqual([...BASE_CANONICAL_KEYS, ...HOME_SERVICE_JOURNEY_KEYS].sort());
+    expect(Object.keys(inSpaItem).sort()).toEqual([...BASE_CANONICAL_KEYS].sort());
+    for (const key of HOME_SERVICE_JOURNEY_KEYS) {
+      expect(key in inSpaItem).toBe(false);
+    }
 
     // 1-5: Identity & Grouping
     expect(item.id).toBe("b-1");
     expect(item.order_id).toBe("order-1");
     expect(item.attendee_id).toBe("att-1");
-    expect(item.booking_attendees).toEqual(rawBooking.booking_attendees);
-    expect(item.booking_orders).toEqual(rawBooking.booking_orders);
+    expect(item.booking_attendees).toEqual(homeServiceBooking.booking_attendees);
+    expect(item.booking_orders).toEqual(homeServiceBooking.booking_orders);
 
     // 6-8: Order financials
     expect(item.order_payment_status).toBe("paid");
@@ -259,18 +378,17 @@ describe("CRM Today canonical operational builder & server action", () => {
     expect(item.price_paid).toBe(1500);
     expect(item.payment_reference).toBe("REF-12345");
 
-    // 21-26: Customer & Service & Staff
+    // 21-29: Customer, Service, Staff & Resources
     expect(item.customer_name).toBe("Maria Santos");
     expect(item.customer_phone).toBe("09181234567");
     expect(item.service_name).toBe("Signature Massage");
     expect(item.service_duration).toBe(60);
     expect(item.staff_name).toBe("Therapist Elena");
     expect(item.staff_id).toBe("staff-99");
-
-    // 27-29: Provenance & Resource
     expect(item.requested_staff_id).toBe("staff-99");
     expect(item.therapist_selection_source).toBe("customer_selected");
     expect(item.resource_name).toBe("Van 1 Alpha");
+    expect(inSpaItem.resource_name).toBe("Room 2 Beta");
 
     // 30-36: Progress Timestamps & Lifecycle
     expect(item.booking_progress_status).toBe("waiting");
@@ -283,7 +401,7 @@ describe("CRM Today canonical operational builder & server action", () => {
 
     // 37-38: Delivery & Metadata
     expect(item.delivery_type).toBe("home_service");
-    expect(item.metadata).toEqual(rawBooking.metadata);
+    expect(item.metadata).toEqual(homeServiceBooking.metadata);
 
     // 39-44: Home Service Destination & Dispatch
     expect(item.hs_zone).toBe("Zone 1");
@@ -302,6 +420,8 @@ describe("CRM Today canonical operational builder & server action", () => {
     expect(item.driver_id).toBe("driver-1");
     expect(item.driver_name).toBe("Kuya John");
     expect(item.no_driver_warning).toBe(false);
+    expect(unassignedHs.no_driver_warning).toBe(true);
+    expect(inSpaItem.no_driver_warning).toBe(false);
     expect(item.last_location_at).toBe("2026-10-17T13:30:00Z");
 
     // 52-54: Customer Tracking Links
@@ -313,6 +433,20 @@ describe("CRM Today canonical operational builder & server action", () => {
     expect(item.dest_lat).toBe(14.58);
     expect(item.dest_lng).toBe(121.06);
     expect(item.live_eta).toBe("13:45");
+
+    // 58-62: Home-Service Journey Fields (types, nullability & active lock semantics)
+    expect(item.journey_stage).toBe("delivery_enroute");
+    expect(item.journey_locked).toBe(true);
+    expect(typeof item.journey_lock_reason).toBe("string");
+    expect(item.journey_lock_reason).toBeTruthy();
+    expect(item.vehicle_journey_id).toBe("vj-1");
+    expect(item.collection_decision).toBe("required");
+
+    expect(unassignedHs.journey_stage).toBeNull();
+    expect(unassignedHs.journey_locked).toBe(false);
+    expect(unassignedHs.journey_lock_reason).toBeNull();
+    expect(unassignedHs.vehicle_journey_id).toBeNull();
+    expect(unassignedHs.collection_decision).toBeNull();
 
     // Notifications & readiness
     expect(data.actionNotifications).toHaveLength(1);
