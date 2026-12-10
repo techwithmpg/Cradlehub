@@ -37,7 +37,10 @@ vi.mock("@/lib/engine/slot-time", async (importOriginal) => {
 });
 
 import { assignHomeServiceDriver } from "@/lib/home-service/dispatch-operations";
-import { scoreDriverCandidates, type RecommendationContext } from "@/lib/assignments/recommendation-engine";
+import {
+  scoreDriverCandidates,
+  type RecommendationContext,
+} from "@/lib/assignments/recommendation-engine";
 import { evaluateDriverEligibilityForWindow } from "@/lib/home-service/driver-eligibility";
 
 const BRANCH_ID = "c1000000-0000-0000-0000-000000000001";
@@ -133,7 +136,12 @@ describe("Home-Service Driver Assignment Integrity", () => {
     const db = fakeDatabase({
       bookings: [
         baseBooking({ id: BOOKING_1, order_id: ORDER_ID }),
-        baseBooking({ id: BOOKING_2, order_id: ORDER_ID, start_time: "14:15:00", end_time: "15:15:00" }),
+        baseBooking({
+          id: BOOKING_2,
+          order_id: ORDER_ID,
+          start_time: "14:15:00",
+          end_time: "15:15:00",
+        }),
       ],
       staff: [mvDriver()],
       staff_schedules: [mvSchedule(6)], // Saturday 2026-12-12
@@ -202,7 +210,12 @@ describe("Home-Service Driver Assignment Integrity", () => {
         ],
       },
     });
-    expect(mocks.resolve).toHaveBeenCalledWith("booking", BOOKING_1, "crm", "home_service_dispatch_conflict");
+    expect(mocks.resolve).toHaveBeenCalledWith(
+      "booking",
+      BOOKING_1,
+      "crm",
+      "home_service_dispatch_conflict"
+    );
     expect(mocks.notify).toHaveBeenCalledWith(
       expect.objectContaining({
         recipientStaffId: DRIVER_MV,

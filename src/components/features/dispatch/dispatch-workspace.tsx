@@ -1,6 +1,6 @@
 "use client";
 
-import {DriverTransportJourneys} from "./driver-transport-journeys";
+import { DriverTransportJourneys } from "./driver-transport-journeys";
 import { useEffect, useMemo, useState } from "react";
 import useSWR from "swr";
 import Link from "next/link";
@@ -19,7 +19,10 @@ import {
   type CrmModuleTabItem,
 } from "@/components/features/crm/shared/crm-module-tabs";
 import { CrmStatCard, type CrmCardTone } from "@/components/features/crm/shared/crm-cards";
-import { ContextChip, CrmTabPanel } from "@/components/features/crm/shared/crm-workspace-primitives";
+import {
+  ContextChip,
+  CrmTabPanel,
+} from "@/components/features/crm/shared/crm-workspace-primitives";
 import type { DispatchData } from "@/lib/queries/dispatch-queries";
 import { refreshDispatchDataAction } from "@/lib/actions/dispatch-data-actions";
 import { BOOKINGS_CHANGED_EVENT } from "@/lib/bookings/bookings-client-events";
@@ -34,7 +37,12 @@ import { useLiveCrmDispatchData } from "./use-live-crm-dispatch-data";
 type TabId = "flow" | "map";
 
 const TABS: CrmModuleTabItem<TabId>[] = [
-  { key: "flow", label: "Live Operations", id: "dispatch-tab-flow", controls: "dispatch-panel-flow" },
+  {
+    key: "flow",
+    label: "Live Operations",
+    id: "dispatch-tab-flow",
+    controls: "dispatch-panel-flow",
+  },
   { key: "map", label: "Full Map", id: "dispatch-tab-map", controls: "dispatch-panel-map" },
 ];
 
@@ -66,15 +74,7 @@ function DispatchMetric({
   tone?: "neutral" | "warning" | "success" | "info" | "purple" | "danger";
 }) {
   const mappedTone: CrmCardTone = tone === "purple" ? "info" : tone;
-  return (
-    <CrmStatCard
-      title={label}
-      value={value}
-      icon={icon}
-      tone={mappedTone}
-      compact
-    />
-  );
+  return <CrmStatCard title={label} value={value} icon={icon} tone={mappedTone} compact />;
 }
 
 export function HomeServiceDispatchWorkspace({
@@ -89,7 +89,12 @@ export function HomeServiceDispatchWorkspace({
   initialView = "flow",
 }: HomeServiceDispatchWorkspaceProps) {
   const isCrmRetainedDispatch = !ownerBranchId;
-  const ownerKey = useWorkspaceSWRKey(["owner-dispatch", ownerBranchId, initialData.today, upcoming]);
+  const ownerKey = useWorkspaceSWRKey([
+    "owner-dispatch",
+    ownerBranchId,
+    initialData.today,
+    upcoming,
+  ]);
   const ownerMapKey = useWorkspaceSWRKey(["owner-dispatch-map", ownerBranchId, initialData.today]);
   const crmMapKey = useWorkspaceSWRKey(["crm-dispatch-map", initialData.today]);
   const ownerScope = ownerBranchId ? { expectedOwnerBranchId: ownerBranchId } : {};
@@ -106,7 +111,10 @@ export function HomeServiceDispatchWorkspace({
         ? ownerKey
         : ["dispatch-workspace", initialData.today, upcoming],
     async () => {
-      const result = await refreshDispatchDataAction(initialData.today, { upcoming, ...ownerScope });
+      const result = await refreshDispatchDataAction(initialData.today, {
+        upcoming,
+        ...ownerScope,
+      });
       if (!result.success) throw new Error(result.error);
       if (selectedBookingId && !result.data.items.some((item) => item.id === selectedBookingId)) {
         const exact = await refreshDispatchDataAction(initialData.today, {
@@ -146,7 +154,10 @@ export function HomeServiceDispatchWorkspace({
           : ["dispatch-active-map", initialData.today]
       : null,
     async () => {
-      const result = await refreshDispatchDataAction(initialData.today, { scope: "active_map", ...ownerScope });
+      const result = await refreshDispatchDataAction(initialData.today, {
+        scope: "active_map",
+        ...ownerScope,
+      });
       if (!result.success) throw new Error(result.error);
       return result.data;
     },
@@ -204,7 +215,7 @@ export function HomeServiceDispatchWorkspace({
 
   return (
     <section className="space-y-5 p-4 md:p-0">
-      <DriverTransportJourneys journeys={data.transportJourneys} error={data.transportError}/>
+      <DriverTransportJourneys journeys={data.transportJourneys} error={data.transportError} />
       <nav aria-label="Home Service booking dates" className="flex gap-2">
         <Link
           href="/crm/dispatch?tab=today"
@@ -350,10 +361,14 @@ export function HomeServiceDispatchWorkspace({
         ) : null}
       </CrmTabPanel>
       {role === "crm" && !upcoming ? (
-        <FloatingOperationsAssistant context="dispatch" initialSummary={initialOptimizationSummary} branchId={branchId} date={data.today} selectedBookingId={selectedBookingId} />
+        <FloatingOperationsAssistant
+          context="dispatch"
+          initialSummary={initialOptimizationSummary}
+          branchId={branchId}
+          date={data.today}
+          selectedBookingId={selectedBookingId}
+        />
       ) : null}
     </section>
   );
 }
-
-

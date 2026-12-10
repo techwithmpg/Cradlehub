@@ -67,11 +67,11 @@ function presentArrivalToast(
     duration: 8_000,
     ...(onSelectBooking
       ? {
-        action: {
-          label: "Focus",
-          onClick: () => onSelectBooking(record.event.bookingId),
-        },
-      }
+          action: {
+            label: "Focus",
+            onClick: () => onSelectBooking(record.event.bookingId),
+          },
+        }
       : {}),
   });
 }
@@ -382,7 +382,7 @@ export function useLiveCrmMapSync(input: {
   useEffect(() => {
     const refreshIfVisible = () => {
       if (document.visibilityState === "visible") {
-        void Promise.resolve(refreshRef.current?.()).catch(() => { });
+        void Promise.resolve(refreshRef.current?.()).catch(() => {});
       }
     };
 
@@ -482,7 +482,11 @@ export function useLiveCrmMapSync(input: {
                 hadDisconnect = false;
                 refreshIfVisible();
               }
-            } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
+            } else if (
+              status === "CHANNEL_ERROR" ||
+              status === "TIMED_OUT" ||
+              status === "CLOSED"
+            ) {
               hadDisconnect = true;
               setConnectionState("reconnecting");
             }
@@ -577,7 +581,14 @@ export function useLiveCrmMapSync(input: {
         connectionState,
         nowMs,
       }),
-    [data.items, data.transportJourneys, viewModel.drivers, arrivalsByBooking, connectionState, nowMs]
+    [
+      data.items,
+      data.transportJourneys,
+      viewModel.drivers,
+      arrivalsByBooking,
+      connectionState,
+      nowMs,
+    ]
   );
 
   // Only expose routes that still match active driver routeKeys (auto-invalidates cancelled/reassigned trips)
@@ -612,11 +623,7 @@ export function useLiveCrmMapSync(input: {
 
       if (inFlightRoutesRef.current.has(flightKey)) continue;
       if (
-        !shouldRecomputeDriverRoute(
-          existing,
-          { routeKey: driver.routeKey, origin },
-          currentNow
-        )
+        !shouldRecomputeDriverRoute(existing, { routeKey: driver.routeKey, origin }, currentNow)
       ) {
         continue;
       }
@@ -648,7 +655,7 @@ export function useLiveCrmMapSync(input: {
             return next;
           });
         })
-        .catch(() => { })
+        .catch(() => {})
         .finally(() => {
           inFlightRoutesRef.current.delete(flightKey);
         });

@@ -101,7 +101,9 @@ function canAccessBranch(actor: HomeServiceMutationActor, bookingBranchId: strin
   return actor.allowOwnerCrossBranch === true && canonicalizeSystemRole(actor.role) === "owner";
 }
 
-function isMissingRpcFunctionError(error: { code?: string | null; message?: string | null } | null | undefined): boolean {
+function isMissingRpcFunctionError(
+  error: { code?: string | null; message?: string | null } | null | undefined
+): boolean {
   if (!error) return false;
   const code = (error.code ?? "").toUpperCase();
   const message = (error.message ?? "").toLowerCase();
@@ -119,7 +121,8 @@ function mapRpcErrorToFailure(message: string | null | undefined): HomeServiceOp
     return {
       ok: false,
       code: "CONCURRENT_MODIFICATION",
-      message: "Another staff member changed this driver assignment. Refresh and review before retrying.",
+      message:
+        "Another staff member changed this driver assignment. Refresh and review before retrying.",
     };
   }
   if (
@@ -132,7 +135,8 @@ function mapRpcErrorToFailure(message: string | null | undefined): HomeServiceOp
     return {
       ok: false,
       code: "JOURNEY_LOCKED",
-      message: "This home-service journey leg is already active or completed and cannot be reassigned.",
+      message:
+        "This home-service journey leg is already active or completed and cannot be reassigned.",
     };
   }
   if (lower.includes("driver_pool_capacity_exceeded") || lower.includes("pool_capacity_exceeded")) {
@@ -149,7 +153,11 @@ function mapRpcErrorToFailure(message: string | null | undefined): HomeServiceOp
       message: "Driver already has an overlapping home-service transport commitment.",
     };
   }
-  if (lower.includes("schedule_day_off") || lower.includes("not_scheduled") || lower.includes("blocked")) {
+  if (
+    lower.includes("schedule_day_off") ||
+    lower.includes("not_scheduled") ||
+    lower.includes("blocked")
+  ) {
     return {
       ok: false,
       code: lower.includes("blocked") ? "BLOCKED_TIME" : "SCHEDULE_CONFLICT",
@@ -158,7 +166,11 @@ function mapRpcErrorToFailure(message: string | null | undefined): HomeServiceOp
         : "Driver is not scheduled for duty during this booking window.",
     };
   }
-  if (lower.includes("driver_ineligible") || lower.includes("wrong_branch") || lower.includes("branch_scope_mismatch")) {
+  if (
+    lower.includes("driver_ineligible") ||
+    lower.includes("wrong_branch") ||
+    lower.includes("branch_scope_mismatch")
+  ) {
     return {
       ok: false,
       code: lower.includes("branch_scope_mismatch") ? "BRANCH_FORBIDDEN" : "DRIVER_WRONG_BRANCH",
@@ -182,15 +194,18 @@ function extractDriverAssignmentRequestId(metadata: unknown): string | null {
   return typeof reqId === "string" && reqId.trim().length > 0 ? reqId.trim() : null;
 }
 
-function extractDriverCollectionMeta(
-  metadata: unknown
-): { decision?: "required" | "not_required" | "undecided"; meta?: Record<string, unknown> } {
+function extractDriverCollectionMeta(metadata: unknown): {
+  decision?: "required" | "not_required" | "undecided";
+  meta?: Record<string, unknown>;
+} {
   if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) return {};
   const dc = (metadata as Record<string, unknown>).driver_collection;
   if (!dc || typeof dc !== "object" || Array.isArray(dc)) return {};
   const dcObj = dc as Record<string, unknown>;
   const decision =
-    dcObj.decision === "required" || dcObj.decision === "not_required" || dcObj.decision === "undecided"
+    dcObj.decision === "required" ||
+    dcObj.decision === "not_required" ||
+    dcObj.decision === "undecided"
       ? dcObj.decision
       : undefined;
   return { decision, meta: dcObj };
@@ -319,7 +334,8 @@ export async function assignHomeServiceDriver(
       if (row.id === booking.id) return false;
       if (row.delivery_type !== "home_service" && row.type !== "home_service") return false;
       if (row.booking_date !== booking.booking_date) return false;
-      if (["cancelled", "no_show", "expired"].includes((row.status ?? "").toLowerCase())) return false;
+      if (["cancelled", "no_show", "expired"].includes((row.status ?? "").toLowerCase()))
+        return false;
       if ((row.booking_progress_status ?? "").toLowerCase() === "no_show") return false;
       if (!primaryWin || !row.end_time) return true;
       const sibWin = computeTransportCommitmentWindow({
@@ -327,7 +343,15 @@ export async function assignHomeServiceDriver(
         endTime: row.end_time,
         travelBufferMins: row.travel_buffer_mins,
       });
-      return !sibWin || rangesOverlap(primaryWin.startMinute, primaryWin.endMinute, sibWin.startMinute, sibWin.endMinute);
+      return (
+        !sibWin ||
+        rangesOverlap(
+          primaryWin.startMinute,
+          primaryWin.endMinute,
+          sibWin.startMinute,
+          sibWin.endMinute
+        )
+      );
     });
     candidateBookings = [booking, ...compatibleSiblings];
   }
@@ -391,7 +415,8 @@ export async function assignHomeServiceDriver(
       return {
         ok: false,
         code: "CONCURRENT_MODIFICATION",
-        message: "Another staff member modified this booking's driver assignment. Refresh and review before retrying.",
+        message:
+          "Another staff member modified this booking's driver assignment. Refresh and review before retrying.",
       };
     }
   }
@@ -405,7 +430,8 @@ export async function assignHomeServiceDriver(
       return {
         ok: false,
         code: "CONCURRENT_MODIFICATION",
-        message: "This journey was updated concurrently. Refresh and verify the latest driver state.",
+        message:
+          "This journey was updated concurrently. Refresh and verify the latest driver state.",
       };
     }
   }
@@ -435,7 +461,9 @@ export async function assignHomeServiceDriver(
   if (driverId !== null) {
     const { data: driverRaw, error: driverError } = await client
       .from("staff")
-      .select("id, branch_id, system_role, staff_type, is_active, archived_at, merged_into_staff_id, metadata")
+      .select(
+        "id, branch_id, system_role, staff_type, is_active, archived_at, merged_into_staff_id, metadata"
+      )
       .eq("id", driverId)
       .maybeSingle();
 
@@ -488,11 +516,15 @@ export async function assignHomeServiceDriver(
     const [schedulesRes, overridesRes, blockedRes, sameDayTripsRes] = await Promise.all([
       client
         .from("staff_schedules")
-        .select("id, staff_id, day_of_week, shift_type, start_time, end_time, is_active, window_order, ends_next_day")
+        .select(
+          "id, staff_id, day_of_week, shift_type, start_time, end_time, is_active, window_order, ends_next_day"
+        )
         .eq("staff_id", driverId),
       client
         .from("schedule_overrides")
-        .select("id, staff_id, override_date, shift_type, is_day_off, start_time, end_time, ends_next_day")
+        .select(
+          "id, staff_id, override_date, shift_type, is_day_off, start_time, end_time, ends_next_day"
+        )
         .eq("staff_id", driverId)
         .eq("override_date", booking.booking_date),
       client
@@ -502,16 +534,16 @@ export async function assignHomeServiceDriver(
         .eq("block_date", booking.booking_date),
       client
         .from("bookings")
-        .select("id, order_id, attendee_id, customer_id, driver_id, booking_date, start_time, end_time, travel_buffer_mins, status, booking_progress_status, metadata")
+        .select(
+          "id, order_id, attendee_id, customer_id, driver_id, booking_date, start_time, end_time, travel_buffer_mins, status, booking_progress_status, metadata"
+        )
         .eq("branch_id", booking.branch_id)
         .eq("booking_date", booking.booking_date)
         .eq("driver_id", driverId),
     ]);
 
     const sortedStarts = targetBookings.map((b) => b.start_time).sort();
-    const sortedEnds = targetBookings
-      .map((b) => b.end_time ?? b.start_time)
-      .sort();
+    const sortedEnds = targetBookings.map((b) => b.end_time ?? b.start_time).sort();
     const windowStart = sortedStarts[0] ?? booking.start_time;
     const windowEnd = sortedEnds[sortedEnds.length - 1] ?? booking.end_time ?? booking.start_time;
 
@@ -575,7 +607,8 @@ export async function assignHomeServiceDriver(
         businessDate: getBranchBusinessDate(),
         startTime: windowStart,
         endTime: windowEnd,
-        travelBufferMins: Math.max(...targetBookings.map((tb) => tb.travel_buffer_mins ?? 0), 0) || null,
+        travelBufferMins:
+          Math.max(...targetBookings.map((tb) => tb.travel_buffer_mins ?? 0), 0) || null,
         collectionRequired,
         targetBookingIds,
         targetOrderId: booking.order_id ?? null,
@@ -624,9 +657,16 @@ export async function assignHomeServiceDriver(
 
   // Prefer the transactional advisory-locked RPC when installed.
   try {
-    const rpcCall = await (client as unknown as {
-      rpc: (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { code?: string; message?: string } | null } | undefined>;
-    }).rpc("assign_home_service_driver_atomic", {
+    const rpcCall = await (
+      client as unknown as {
+        rpc: (
+          fn: string,
+          args: Record<string, unknown>
+        ) => Promise<
+          { data: unknown; error: { code?: string; message?: string } | null } | undefined
+        >;
+      }
+    ).rpc("assign_home_service_driver_atomic", {
       p_branch_id: booking.branch_id,
       p_booking_ids: targetBookingIds,
       p_driver_id: driverId,
@@ -684,7 +724,8 @@ export async function assignHomeServiceDriver(
     const bookingUpdates = orderedTargets.map((tb, index) => {
       const existingJourney = journeyByBookingId.get(tb.id)?.journey ?? null;
       const metaCol = extractDriverCollectionMeta(tb.metadata);
-      const collectionDecision = existingJourney?.collectionDecision ?? metaCol.decision ?? "undecided";
+      const collectionDecision =
+        existingJourney?.collectionDecision ?? metaCol.decision ?? "undecided";
       return {
         bookingId: tb.id,
         vehicleJourneyId: existingJourney?.vehicleJourneyId ?? sharedVehicleJourneyId,
@@ -698,9 +739,16 @@ export async function assignHomeServiceDriver(
       };
     });
 
-    const o4Res = await (client as unknown as {
-      rpc: (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { code?: string; message?: string } | null } | undefined>;
-    }).rpc("driver_o4_commit_plan", {
+    const o4Res = await (
+      client as unknown as {
+        rpc: (
+          fn: string,
+          args: Record<string, unknown>
+        ) => Promise<
+          { data: unknown; error: { code?: string; message?: string } | null } | undefined
+        >;
+      }
+    ).rpc("driver_o4_commit_plan", {
       p_branch_id: booking.branch_id,
       p_plan: {
         snapshotId: `crm-direct:${crypto.randomUUID()}`,
@@ -776,7 +824,10 @@ export async function assignHomeServiceDriver(
 
       return {
         ok: false,
-        code: expectedDriverId !== undefined && !updateError ? "CONCURRENT_MODIFICATION" : "SAVE_FAILED",
+        code:
+          expectedDriverId !== undefined && !updateError
+            ? "CONCURRENT_MODIFICATION"
+            : "SAVE_FAILED",
         message:
           expectedDriverId !== undefined && !updateError
             ? "Another staff member modified this booking's driver assignment. Refresh before retrying."

@@ -849,7 +849,9 @@ export function scoreDriverCandidates(ctx: RecommendationContext): ScoredStaff[]
           const cleanedWarnings = scored.warnings.filter(
             (w) => w !== "Has active trip/dispatch" && w !== "Has overlapping booking"
           );
-          const nextScore = hadActiveTripWarning ? Math.max(40, scored.score + 95) : scored.score + 15;
+          const nextScore = hadActiveTripWarning
+            ? Math.max(40, scored.score + 95)
+            : scored.score + 15;
           const nextStatus: ScoredStaff["status"] =
             scored.status === "unavailable" && hadActiveTripWarning
               ? nextScore >= 60
@@ -895,4 +897,3 @@ export function scoreDriverCandidates(ctx: RecommendationContext): ScoredStaff[]
 
   return candidates.sort((a, b) => b.score - a.score);
 }
-

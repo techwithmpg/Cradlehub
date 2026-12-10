@@ -489,7 +489,8 @@ async function buildContextFromBooking(
     isHomeService,
     targetBookingIds: [booking.id],
     targetOrderId: (booking as { order_id?: string | null }).order_id ?? null,
-    travelBufferMins: (booking as { travel_buffer_mins?: number | null }).travel_buffer_mins ?? null,
+    travelBufferMins:
+      (booking as { travel_buffer_mins?: number | null }).travel_buffer_mins ?? null,
     service: service
       ? {
           id: service.id,
@@ -576,7 +577,8 @@ export async function buildProspectiveDriverRecommendationContext(
     targetOrderId: input.orderId ?? null,
     targetVehicleJourneyId: input.vehicleJourneyId ?? null,
     travelBufferMins: input.travelBufferMins ?? null,
-    requestedPassengerCount: input.attendeeCount && input.attendeeCount > 0 ? input.attendeeCount : 1,
+    requestedPassengerCount:
+      input.attendeeCount && input.attendeeCount > 0 ? input.attendeeCount : 1,
     service: null,
     staffList,
     staffServices: [],

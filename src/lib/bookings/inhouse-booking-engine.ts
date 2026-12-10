@@ -23,11 +23,16 @@ import {
   type HomeServiceDistanceQuote,
 } from "@/lib/home-service/distance-service";
 import { buildGoogleMapsSearchUrl } from "@/lib/maps/google-maps";
-import { isResourceAvailable, autoAssignBookingResource, allocateResourcesForAttendees } from "@/lib/engine/resource-availability";
-import { getServiceResourceEligibility, isEligibleTreatmentResource } from "@/lib/engine/service-resource-eligibility";
 import {
-  assignTherapistsForOrder,
-} from "@/lib/engine/availability";
+  isResourceAvailable,
+  autoAssignBookingResource,
+  allocateResourcesForAttendees,
+} from "@/lib/engine/resource-availability";
+import {
+  getServiceResourceEligibility,
+  isEligibleTreatmentResource,
+} from "@/lib/engine/service-resource-eligibility";
+import { assignTherapistsForOrder } from "@/lib/engine/availability";
 import { AppError, GroupTherapistAllocationError, SlotUnavailableError } from "@/types/errors";
 import { createNotification } from "@/lib/notifications/create";
 import { logError, logBusinessEvent } from "@/lib/logger";
@@ -38,7 +43,10 @@ import { isConsultationOnlyService } from "@/lib/bookings/consultation-only-serv
 import { bookingCreationProvenance } from "@/lib/bookings/therapist-provenance";
 import { validateBranchServiceEligibility } from "@/lib/services/service-catalog";
 import { resolveBookingLineQuotes } from "@/lib/services/resolve-booking-line-quotes";
-import { ServiceLineQuoteError, toServiceLineCommercialSnapshot } from "@/lib/services/service-line-quote";
+import {
+  ServiceLineQuoteError,
+  toServiceLineCommercialSnapshot,
+} from "@/lib/services/service-line-quote";
 import { assignHomeServiceDriver } from "@/lib/home-service/dispatch-operations";
 import {
   evaluateDriverEligibilityForWindow,
@@ -181,7 +189,8 @@ export async function executeInhouseBookingCreation(
     else if (fieldName === "staffId") field = "staffId";
     else if (fieldName === "resourceId") field = "resourceId";
     else if (fieldName === "paymentMethod") field = "paymentMethod";
-    else if (typeof fieldName === "string" && fieldName.startsWith("homeService")) field = "homeServiceAddress";
+    else if (typeof fieldName === "string" && fieldName.startsWith("homeService"))
+      field = "homeServiceAddress";
 
     console.error("[CRM_BOOKING] validation failed", parsed.error.flatten());
     return {
@@ -208,9 +217,14 @@ export async function executeInhouseBookingCreation(
       retrySafety: "safe",
     };
   }
-  const attendees = d.attendees ?? [{
-    id: crypto.randomUUID(), name: d.fullName, isOrganizer: true, serviceIds: d.serviceIds,
-  }];
+  const attendees = d.attendees ?? [
+    {
+      id: crypto.randomUUID(),
+      name: d.fullName,
+      isOrganizer: true,
+      serviceIds: d.serviceIds,
+    },
+  ];
   const groupBooking = attendees.length > 1;
   if (groupBooking && d.customerRequestedTherapist) {
     return {
@@ -220,11 +234,14 @@ export async function executeInhouseBookingCreation(
       message:
         "Exact therapist allocation is unsupported for group bookings. Proceed with a non-guaranteed preference after customer agreement, or return to single booking.",
       field: "staffId",
-      correctiveAction: "Proceed with a non-guaranteed preference after customer agreement, or return to single booking.",
+      correctiveAction:
+        "Proceed with a non-guaranteed preference after customer agreement, or return to single booking.",
       retrySafety: "safe",
     };
   }
-  const groupInputHash = groupBooking ? createHash("sha256").update(JSON.stringify(d)).digest("hex") : null;
+  const groupInputHash = groupBooking
+    ? createHash("sha256").update(JSON.stringify(d)).digest("hex")
+    : null;
   const allServiceIds = [...new Set(attendees.flatMap((attendee) => attendee.serviceIds))];
   const orderedServiceIds = attendees.flatMap((attendee) => attendee.serviceIds);
   const deliveryType = d.deliveryType ?? (d.type === "home_service" ? "home_service" : "in_spa");
@@ -357,26 +374,42 @@ export async function executeInhouseBookingCreation(
             title: "Conflicting booking submission",
             message: "This booking request key was already used for different details.",
             field: "general",
-            correctiveAction: "Check existing bookings to confirm whether the order was already saved.",
+            correctiveAction:
+              "Check existing bookings to confirm whether the order was already saved.",
             retrySafety: "verify_first",
           };
         }
         const [attendeeRows, bookingRows] = await Promise.all([
-          replayClient.from("booking_attendees").select("id, sequence").eq("booking_order_id", existingOrder.id),
-          replayClient.from("bookings").select("id, attendee_id, line_sequence, driver_id").eq("order_id", existingOrder.id),
+          replayClient
+            .from("booking_attendees")
+            .select("id, sequence")
+            .eq("booking_order_id", existingOrder.id),
+          replayClient
+            .from("bookings")
+            .select("id, attendee_id, line_sequence, driver_id")
+            .eq("order_id", existingOrder.id),
         ]);
         if (attendeeRows.error || bookingRows.error) throw attendeeRows.error ?? bookingRows.error;
-        const sortedAttendees = [...(attendeeRows.data ?? [])].sort((a, b) => a.sequence - b.sequence);
+        const sortedAttendees = [...(attendeeRows.data ?? [])].sort(
+          (a, b) => a.sequence - b.sequence
+        );
         const sequenceById = new Map(sortedAttendees.map((row) => [row.id, row.sequence]));
-        const sortedBookings = [...(bookingRows.data ?? [])].sort((a, b) =>
-          (sequenceById.get(a.attendee_id ?? "") ?? 0) - (sequenceById.get(b.attendee_id ?? "") ?? 0) ||
-          (a.line_sequence ?? 0) - (b.line_sequence ?? 0)
+        const sortedBookings = [...(bookingRows.data ?? [])].sort(
+          (a, b) =>
+            (sequenceById.get(a.attendee_id ?? "") ?? 0) -
+              (sequenceById.get(b.attendee_id ?? "") ?? 0) ||
+            (a.line_sequence ?? 0) - (b.line_sequence ?? 0)
         );
         const serviceLineIds = sortedBookings.map((row) => row.id);
-        if (serviceLineIds.length !== orderedServiceIds.length || sortedAttendees.length !== attendees.length) {
+        if (
+          serviceLineIds.length !== orderedServiceIds.length ||
+          sortedAttendees.length !== attendees.length
+        ) {
           throw new Error("Group booking replay rows are incomplete");
         }
-        const replayDriverIds = sortedBookings.map((row) => row.driver_id).filter((id): id is string => Boolean(id));
+        const replayDriverIds = sortedBookings
+          .map((row) => row.driver_id)
+          .filter((id): id is string => Boolean(id));
         const allLinesHaveDriver =
           sortedBookings.length > 0 && sortedBookings.every((row) => Boolean(row.driver_id));
         const replayDriverId: string | null = replayDriverIds[0] ?? null;
@@ -393,13 +426,19 @@ export async function executeInhouseBookingCreation(
             ? "Booking already exists without a confirmed driver. Retry driver assignment separately without recreating the booking."
             : null;
 
-        return { ok: true, bookingId: serviceLineIds[0]!, orderId: existingOrder.id,
-          orderNumber: existingOrder.order_number, serviceLineIds,
+        return {
+          ok: true,
+          bookingId: serviceLineIds[0]!,
+          orderId: existingOrder.id,
+          orderNumber: existingOrder.order_number,
+          serviceLineIds,
           attendeeIds: sortedAttendees.map((row) => row.id),
-          serviceCount: serviceLineIds.length, attendeeCount: sortedAttendees.length,
+          serviceCount: serviceLineIds.length,
+          attendeeCount: sortedAttendees.length,
           driverId: replayDriverId,
           driverAssignmentStatus: replayDriverStatus,
-          driverAssignmentError: replayDriverError };
+          driverAssignmentError: replayDriverError,
+        };
       }
     }
     const admin = createAdminClient();
@@ -427,7 +466,9 @@ export async function executeInhouseBookingCreation(
       }),
       admin
         .from("services")
-        .select("id, name, price, duration_minutes, buffer_before, buffer_after, metadata, is_active, service_categories(name)")
+        .select(
+          "id, name, price, duration_minutes, buffer_before, buffer_after, metadata, is_active, service_categories(name)"
+        )
         .in("id", allServiceIds),
       admin
         .from("branch_services")
@@ -457,8 +498,11 @@ export async function executeInhouseBookingCreation(
         code: rulesCheck.code ?? "BOOKING_RULES_ERROR",
         title: isPast ? "Selected date has passed" : "Branch booking rule limit",
         message: rulesCheck.message,
-        field: rulesCheck.field ?? (isPast || rulesCheck.message.includes("advance") ? "date" : "time"),
-        correctiveAction: rulesCheck.correctiveAction ?? "Select a valid booking date and time within branch hours.",
+        field:
+          rulesCheck.field ?? (isPast || rulesCheck.message.includes("advance") ? "date" : "time"),
+        correctiveAction:
+          rulesCheck.correctiveAction ??
+          "Select a valid booking date and time within branch hours.",
         retrySafety: "safe",
       };
     }
@@ -471,7 +515,8 @@ export async function executeInhouseBookingCreation(
         message:
           "One or more selected services are not available for this booking type at this branch.",
         field: "service",
-        correctiveAction: "Review the selected services and choose services offered at this branch.",
+        correctiveAction:
+          "Review the selected services and choose services offered at this branch.",
         retrySafety: "safe",
       };
     }
@@ -495,19 +540,27 @@ export async function executeInhouseBookingCreation(
         message:
           "Select a coordinating provider and confirm the full participant and staffing arrangement manually.",
         field: "staffId",
-        correctiveAction: "Select an available staff member to coordinate this consultation package.",
+        correctiveAction:
+          "Select an available staff member to coordinate this consultation package.",
         retrySafety: "safe",
       };
     }
 
     let attendeeStaffIds: string[];
-    let selectedExactProvider: Awaited<ReturnType<typeof resolveExactCrmBookingTime>>["providers"][number] | undefined;
+    let selectedExactProvider:
+      | Awaited<ReturnType<typeof resolveExactCrmBookingTime>>["providers"][number]
+      | undefined;
     let availabilityWarning: string | undefined;
     if (groupBooking) {
       const assignments = await assignTherapistsForOrder({
         branchId: resolvedBranchId,
-        attendees: attendees.map((attendee, index) => ({ id: attendee.id, serviceIds: attendee.serviceIds,
-          selectedDurationMinutes: attendeeQuotes[index]!.map((quote) => quote.selectedDurationMinutes) })),
+        attendees: attendees.map((attendee, index) => ({
+          id: attendee.id,
+          serviceIds: attendee.serviceIds,
+          selectedDurationMinutes: attendeeQuotes[index]!.map(
+            (quote) => quote.selectedDurationMinutes
+          ),
+        })),
         date: d.date,
         startTime,
         deliveryMode: deliveryType,
@@ -570,7 +623,8 @@ export async function executeInhouseBookingCreation(
           code = "THERAPIST_CLOCK_IN_REQUIRED";
           title = "Therapist not clocked in";
           field = "staffId";
-          correctiveAction = "Ask a qualified scheduled therapist to clock in, then retry the immediate walk-in.";
+          correctiveAction =
+            "Ask a qualified scheduled therapist to clock in, then retry the immediate walk-in.";
         } else if (exactAvailability.reasonCode === "no_schedule_for_time") {
           code = "NO_SCHEDULE_AT_START";
           title = "Therapist not scheduled";
@@ -581,14 +635,18 @@ export async function executeInhouseBookingCreation(
           ok: false,
           code,
           title,
-          message: exactAvailability.message ?? "No qualified therapist can start at the selected exact time.",
+          message:
+            exactAvailability.message ??
+            "No qualified therapist can start at the selected exact time.",
           field,
           correctiveAction,
           retrySafety: "safe",
         };
       }
       selectedExactProvider = d.staffId
-        ? exactAvailability.providers.find((provider) => provider.staffId === d.staffId && provider.selectable)
+        ? exactAvailability.providers.find(
+            (provider) => provider.staffId === d.staffId && provider.selectable
+          )
         : exactAvailability.providers.find((provider) => provider.selectable);
       if (!selectedExactProvider) {
         return {
@@ -602,13 +660,18 @@ export async function executeInhouseBookingCreation(
         };
       }
       attendeeStaffIds = [selectedExactProvider.staffId];
-      availabilityWarning = Array.from(new Set([
-        requiresManualArrangement
-          ? "Manual arrangement required: the selected provider is only the coordinator; confirm every participant, provider, room, and time before finalizing."
-          : null,
-        exactAvailability.warning,
-        selectedExactProvider.warning,
-      ].filter((warning): warning is string => Boolean(warning)))).join(" ") || undefined;
+      availabilityWarning =
+        Array.from(
+          new Set(
+            [
+              requiresManualArrangement
+                ? "Manual arrangement required: the selected provider is only the coordinator; confirm every participant, provider, room, and time before finalizing."
+                : null,
+              exactAvailability.warning,
+              selectedExactProvider.warning,
+            ].filter((warning): warning is string => Boolean(warning))
+          )
+        ).join(" ") || undefined;
     }
     const resolvedStaffId = attendeeStaffIds[0]!;
 
@@ -630,15 +693,26 @@ export async function executeInhouseBookingCreation(
       };
     }
 
-    const durationServiceById = new Map((combinedServicesResult.data ?? []).map((service) => [service.id, service]));
-    const attendeeDurations = attendees.map((attendee, attendeeIndex) => attendee.serviceIds.reduce((sum, id, lineIndex) => {
-      const service = durationServiceById.get(id);
-      return sum + (service
-        ? attendeeQuotes[attendeeIndex]![lineIndex]!.selectedDurationMinutes + Number(service.buffer_before) + Number(service.buffer_after)
-        : 0);
-    }, 0));
+    const durationServiceById = new Map(
+      (combinedServicesResult.data ?? []).map((service) => [service.id, service])
+    );
+    const attendeeDurations = attendees.map((attendee, attendeeIndex) =>
+      attendee.serviceIds.reduce((sum, id, lineIndex) => {
+        const service = durationServiceById.get(id);
+        return (
+          sum +
+          (service
+            ? attendeeQuotes[attendeeIndex]![lineIndex]!.selectedDurationMinutes +
+              Number(service.buffer_before) +
+              Number(service.buffer_after)
+            : 0)
+        );
+      }, 0)
+    );
     const combinedEndTime = computeEndTimeLocal(startTime, Math.max(...attendeeDurations));
-    const attendeeEndTimes = attendeeDurations.map((minutes) => computeEndTimeLocal(startTime, minutes));
+    const attendeeEndTimes = attendeeDurations.map((minutes) =>
+      computeEndTimeLocal(startTime, minutes)
+    );
     if (!combinedEndTime) {
       return {
         ok: false,
@@ -655,7 +729,9 @@ export async function executeInhouseBookingCreation(
     if (deliveryType === "home_service" && d.driverId) {
       const { data: driverRowRaw, error: driverRowError } = await admin
         .from("staff")
-        .select("id, branch_id, system_role, staff_type, is_active, archived_at, merged_into_staff_id, metadata")
+        .select(
+          "id, branch_id, system_role, staff_type, is_active, archived_at, merged_into_staff_id, metadata"
+        )
         .eq("id", d.driverId)
         .maybeSingle();
 
@@ -686,11 +762,15 @@ export async function executeInhouseBookingCreation(
         await Promise.all([
           admin
             .from("staff_schedules")
-            .select("id, staff_id, day_of_week, shift_type, start_time, end_time, is_active, window_order, ends_next_day")
+            .select(
+              "id, staff_id, day_of_week, shift_type, start_time, end_time, is_active, window_order, ends_next_day"
+            )
             .eq("staff_id", d.driverId),
           admin
             .from("schedule_overrides")
-            .select("id, staff_id, override_date, shift_type, is_day_off, start_time, end_time, ends_next_day")
+            .select(
+              "id, staff_id, override_date, shift_type, is_day_off, start_time, end_time, ends_next_day"
+            )
             .eq("staff_id", d.driverId)
             .eq("override_date", d.date),
           admin
@@ -700,7 +780,9 @@ export async function executeInhouseBookingCreation(
             .eq("block_date", d.date),
           admin
             .from("bookings")
-            .select("id, order_id, attendee_id, customer_id, driver_id, booking_date, start_time, end_time, travel_buffer_mins, status, booking_progress_status, metadata")
+            .select(
+              "id, order_id, attendee_id, customer_id, driver_id, booking_date, start_time, end_time, travel_buffer_mins, status, booking_progress_status, metadata"
+            )
             .eq("branch_id", resolvedBranchId)
             .eq("booking_date", d.date)
             .eq("driver_id", d.driverId),
@@ -759,21 +841,28 @@ export async function executeInhouseBookingCreation(
       }
     }
 
-    const attendeeResourceEligibility = deliveryType === "home_service"
-      ? []
-      : await Promise.all(attendees.map((attendee) =>
-          getServiceResourceEligibility(resolvedBranchId, attendee.serviceIds)
-        ));
+    const attendeeResourceEligibility =
+      deliveryType === "home_service"
+        ? []
+        : await Promise.all(
+            attendees.map((attendee) =>
+              getServiceResourceEligibility(resolvedBranchId, attendee.serviceIds)
+            )
+          );
     const unconfiguredGuestIndex = attendeeResourceEligibility.findIndex(
-      (eligibility) => eligibility !== null && (eligibility.unconfiguredServiceIds.length > 0 || eligibility.resourceIds.length === 0)
+      (eligibility) =>
+        eligibility !== null &&
+        (eligibility.unconfiguredServiceIds.length > 0 || eligibility.resourceIds.length === 0)
     );
     if (unconfiguredGuestIndex !== -1) {
       const attendee = attendees[unconfiguredGuestIndex]!;
       const eligibility = attendeeResourceEligibility[unconfiguredGuestIndex]!;
       const unconfiguredServiceId = eligibility.unconfiguredServiceIds[0];
       const serviceName = unconfiguredServiceId
-        ? durationServiceById.get(unconfiguredServiceId)?.name ?? "Selected service"
-        : attendee.serviceIds.map((id) => durationServiceById.get(id)?.name ?? "service").join(" and ");
+        ? (durationServiceById.get(unconfiguredServiceId)?.name ?? "Selected service")
+        : attendee.serviceIds
+            .map((id) => durationServiceById.get(id)?.name ?? "service")
+            .join(" and ");
       return {
         ok: false,
         code: unconfiguredServiceId ? "RESOURCE_NOT_CONFIGURED" : "RESOURCE_INCOMPATIBLE",
@@ -785,7 +874,8 @@ export async function executeInhouseBookingCreation(
         guestName: attendee.name,
         serviceName,
         field: "resourceId",
-        correctiveAction: "Ask a manager to configure an eligible treatment room or change the service selection.",
+        correctiveAction:
+          "Ask a manager to configure an eligible treatment room or change the service selection.",
         retrySafety: "do_not_retry",
       };
     }
@@ -823,7 +913,12 @@ export async function executeInhouseBookingCreation(
       }
       attendeeResourceIds = allocated;
     }
-    if (!groupBooking && deliveryType !== "home_service" && !resolvedResourceId && combinedEndTime) {
+    if (
+      !groupBooking &&
+      deliveryType !== "home_service" &&
+      !resolvedResourceId &&
+      combinedEndTime
+    ) {
       resolvedResourceId = await autoAssignBookingResource({
         branchId: resolvedBranchId,
         date: d.date,
@@ -888,7 +983,8 @@ export async function executeInhouseBookingCreation(
           title: "Room does not support this service",
           message: "The selected treatment room is not configured for this service.",
           field: "resourceId",
-          correctiveAction: "Choose an eligible room or ask a manager to update room configuration.",
+          correctiveAction:
+            "Choose an eligible room or ask a manager to update room configuration.",
           retrySafety: "safe",
         };
       }
@@ -939,7 +1035,8 @@ export async function executeInhouseBookingCreation(
           title: "Customer not found",
           message: "Select a customer.",
           field: "fullName",
-          correctiveAction: "Search for a registered customer or enter complete new customer details.",
+          correctiveAction:
+            "Search for a registered customer or enter complete new customer details.",
           retrySafety: "safe",
         };
       }
@@ -985,7 +1082,9 @@ export async function executeInhouseBookingCreation(
       };
     }
 
-    const services = ((catalogServicesResult.data ?? []).filter((s) => s.is_active !== false)) as unknown as ServiceRow[];
+    const services = (catalogServicesResult.data ?? []).filter(
+      (s) => s.is_active !== false
+    ) as unknown as ServiceRow[];
     const servicesById = new Map(services.map((s) => [s.id, s]));
     if (servicesById.size !== allServiceIds.length) {
       return {
@@ -1035,7 +1134,9 @@ export async function executeInhouseBookingCreation(
       };
     }
 
-    const serviceSubtotal = phpCents(attendeeQuotes.flat().reduce((sum, quote) => sum + quote.calculatedPrice, 0));
+    const serviceSubtotal = phpCents(
+      attendeeQuotes.flat().reduce((sum, quote) => sum + quote.calculatedPrice, 0)
+    );
 
     // Build home service address data from the selected Google place.
     let hsAddressData: { [key: string]: Json | undefined } | null = null;
@@ -1149,102 +1250,104 @@ export async function executeInhouseBookingCreation(
     for (const [attendeeIndex, attendee] of attendees.entries()) {
       let currentStart = startTime;
       for (const [serviceIndex, serviceId] of attendee.serviceIds.entries()) {
-      const service = servicesById.get(serviceId);
-      if (!service) {
-        // Should never happen due to earlier check
-        logBookingError(logContext, new Error(`Service not found mid-insert: ${serviceId}`));
-        return {
-          ok: false,
-          code: "SERVICE_NOT_FOUND",
-          message: "A selected service could not be found. Please try again.",
-        };
-      }
+        const service = servicesById.get(serviceId);
+        if (!service) {
+          // Should never happen due to earlier check
+          logBookingError(logContext, new Error(`Service not found mid-insert: ${serviceId}`));
+          return {
+            ok: false,
+            code: "SERVICE_NOT_FOUND",
+            message: "A selected service could not be found. Please try again.",
+          };
+        }
 
-      const quote = attendeeQuotes[attendeeIndex]![serviceIndex]!;
-      const effectiveDurationMinutes = quote.selectedDurationMinutes;
-      const totalMinutes =
-        effectiveDurationMinutes + Number(service.buffer_before) + Number(service.buffer_after);
-      const endTime = computeEndTimeLocal(currentStart, totalMinutes);
-      if (!endTime) {
-        return {
-          ok: false,
-          code: "TIME_TOO_LATE",
-          message: `Selected time is too late for ${service.name}. Please choose an earlier slot.`,
-        };
-      }
+        const quote = attendeeQuotes[attendeeIndex]![serviceIndex]!;
+        const effectiveDurationMinutes = quote.selectedDurationMinutes;
+        const totalMinutes =
+          effectiveDurationMinutes + Number(service.buffer_before) + Number(service.buffer_after);
+        const endTime = computeEndTimeLocal(currentStart, totalMinutes);
+        if (!endTime) {
+          return {
+            ok: false,
+            code: "TIME_TOO_LATE",
+            message: `Selected time is too late for ${service.name}. Please choose an earlier slot.`,
+          };
+        }
 
-      const servicePrice = quote.calculatedPrice;
-      const pricingBreakdown = homeServiceQuote
-        ? buildHomeServicePricingBreakdown({
-            serviceSubtotal,
-            serviceLinePrice: servicePrice,
-            quote: homeServiceQuote,
-            travelFeeAppliedToBooking: attendeeIndex === 0 && serviceIndex === 0,
-          })
-        : null;
-      const metadata = {
-        price_paid: phpCents(servicePrice),
-        service_name: service.name,
-        duration_minutes: effectiveDurationMinutes,
-        commercial_snapshot: toServiceLineCommercialSnapshot(quote),
-        customer_notes: d.notes ?? null,
-        crm_booking_mode: crmBookingMode,
-        source: "crm_quick_booking",
-        ...(selectedExactProvider && { exact_time_resolution: {
-          schedule_start_time: selectedExactProvider.scheduleStartTime,
-          schedule_end_time: selectedExactProvider.scheduleEndTime,
-          service_end_time: selectedExactProvider.serviceEndTime,
-          operational_start_time: selectedExactProvider.operationalStartTime,
-          operational_end_time: selectedExactProvider.operationalEndTime,
-          overtime_minutes: selectedExactProvider.overtimeMinutes,
-          operational_overtime_minutes: selectedExactProvider.operationalOvertimeMinutes,
-          operational_starts_before_shift: selectedExactProvider.operationalStartsBeforeShift,
-          policy: "start_inside_schedule_finish_after_allowed",
-        } }),
-        payment_received: false,
-        ...(hsAddressData && { home_service_address: hsAddressData }),
-        ...(homeServiceQuote && {
-          home_service_distance_km: homeServiceQuote.distanceKm,
-          home_service_distance_source: homeServiceQuote.distanceSource,
-          home_service_free_km: homeServiceQuote.freeKm,
-          home_service_extra_km: homeServiceQuote.extraKm,
-          home_service_extra_km_fee: homeServiceQuote.feePerExtraKm,
-          home_service_travel_fee: homeServiceQuote.travelFee,
-          home_service_address_text: d.homeServiceAddress ?? null,
-          home_service_latitude: d.homeServiceLat ?? null,
-          home_service_longitude: d.homeServiceLng ?? null,
-          home_service_place_id: d.homeServicePlaceId ?? null,
-          home_service_address_components: d.homeServiceAddressComponents ?? null,
-          home_service_access_note: d.homeServiceAccessNote?.trim() || null,
-          home_service_transport: homeServiceQuote.transportSnapshot,
-          pricing_breakdown: pricingBreakdown,
-        }),
-        ...(hsAddressData && { dispatch: dispatchData }),
-      };
-
-      serviceLines.push({
-        attendee_sequence: attendeeIndex + 1,
-        line_sequence: serviceIndex + 1,
-        service_id: serviceId,
-        staff_id: attendeeStaffIds[attendeeIndex],
-        ...(groupBooking && { resource_id: attendeeResourceIds[attendeeIndex] }),
-        start_time: currentStart,
-        end_time: endTime,
-        travel_buffer_mins:
-          deliveryType === "home_service"
-            ? (d.travelBufferMins ?? rulesCheck.rules.travelBufferMins)
-            : null,
-        metadata: {
-          ...metadata,
-          _therapist_provenance: bookingCreationProvenance({
-            selectedStaffId: attendeeIndex === 0 ? d.staffId : null,
-            assignedStaffId: attendeeStaffIds[attendeeIndex]!,
-            selectedBy: d.customerRequestedTherapist ? "customer" : "front_desk",
+        const servicePrice = quote.calculatedPrice;
+        const pricingBreakdown = homeServiceQuote
+          ? buildHomeServicePricingBreakdown({
+              serviceSubtotal,
+              serviceLinePrice: servicePrice,
+              quote: homeServiceQuote,
+              travelFeeAppliedToBooking: attendeeIndex === 0 && serviceIndex === 0,
+            })
+          : null;
+        const metadata = {
+          price_paid: phpCents(servicePrice),
+          service_name: service.name,
+          duration_minutes: effectiveDurationMinutes,
+          commercial_snapshot: toServiceLineCommercialSnapshot(quote),
+          customer_notes: d.notes ?? null,
+          crm_booking_mode: crmBookingMode,
+          source: "crm_quick_booking",
+          ...(selectedExactProvider && {
+            exact_time_resolution: {
+              schedule_start_time: selectedExactProvider.scheduleStartTime,
+              schedule_end_time: selectedExactProvider.scheduleEndTime,
+              service_end_time: selectedExactProvider.serviceEndTime,
+              operational_start_time: selectedExactProvider.operationalStartTime,
+              operational_end_time: selectedExactProvider.operationalEndTime,
+              overtime_minutes: selectedExactProvider.overtimeMinutes,
+              operational_overtime_minutes: selectedExactProvider.operationalOvertimeMinutes,
+              operational_starts_before_shift: selectedExactProvider.operationalStartsBeforeShift,
+              policy: "start_inside_schedule_finish_after_allowed",
+            },
           }),
-        },
-      });
+          payment_received: false,
+          ...(hsAddressData && { home_service_address: hsAddressData }),
+          ...(homeServiceQuote && {
+            home_service_distance_km: homeServiceQuote.distanceKm,
+            home_service_distance_source: homeServiceQuote.distanceSource,
+            home_service_free_km: homeServiceQuote.freeKm,
+            home_service_extra_km: homeServiceQuote.extraKm,
+            home_service_extra_km_fee: homeServiceQuote.feePerExtraKm,
+            home_service_travel_fee: homeServiceQuote.travelFee,
+            home_service_address_text: d.homeServiceAddress ?? null,
+            home_service_latitude: d.homeServiceLat ?? null,
+            home_service_longitude: d.homeServiceLng ?? null,
+            home_service_place_id: d.homeServicePlaceId ?? null,
+            home_service_address_components: d.homeServiceAddressComponents ?? null,
+            home_service_access_note: d.homeServiceAccessNote?.trim() || null,
+            home_service_transport: homeServiceQuote.transportSnapshot,
+            pricing_breakdown: pricingBreakdown,
+          }),
+          ...(hsAddressData && { dispatch: dispatchData }),
+        };
 
-      currentStart = endTime;
+        serviceLines.push({
+          attendee_sequence: attendeeIndex + 1,
+          line_sequence: serviceIndex + 1,
+          service_id: serviceId,
+          staff_id: attendeeStaffIds[attendeeIndex],
+          ...(groupBooking && { resource_id: attendeeResourceIds[attendeeIndex] }),
+          start_time: currentStart,
+          end_time: endTime,
+          travel_buffer_mins:
+            deliveryType === "home_service"
+              ? (d.travelBufferMins ?? rulesCheck.rules.travelBufferMins)
+              : null,
+          metadata: {
+            ...metadata,
+            _therapist_provenance: bookingCreationProvenance({
+              selectedStaffId: attendeeIndex === 0 ? d.staffId : null,
+              assignedStaffId: attendeeStaffIds[attendeeIndex]!,
+              selectedBy: d.customerRequestedTherapist ? "customer" : "front_desk",
+            }),
+          },
+        });
+
+        currentStart = endTime;
       }
     }
 
@@ -1252,15 +1355,17 @@ export async function executeInhouseBookingCreation(
       total_amount: phpCents(serviceSubtotal + (homeServiceQuote?.travelFee ?? 0)),
       subtotal_amount: serviceSubtotal,
       home_service_fee: phpCents(homeServiceQuote?.travelFee ?? 0),
-      ...(homeServiceQuote
-        ? { home_service_transport: homeServiceQuote.transportSnapshot }
-        : {}),
+      ...(homeServiceQuote ? { home_service_transport: homeServiceQuote.transportSnapshot } : {}),
       crm_booking_mode: crmBookingMode,
       source: "crm_quick_booking",
       payment_received: paymentReceived,
-      ...(groupBooking && { booking_for: d.bookingFor, total_attendees: attendees.length,
-        total_services: serviceLines.length, total_duration_minutes: Math.max(...attendeeDurations),
-        crm_input_hash: groupInputHash }),
+      ...(groupBooking && {
+        booking_for: d.bookingFor,
+        total_attendees: attendees.length,
+        total_services: serviceLines.length,
+        total_duration_minutes: Math.max(...attendeeDurations),
+        crm_input_hash: groupInputHash,
+      }),
     };
     const rpcArgs = {
       p_actor_auth_user_id: operator.authUserId,
@@ -1304,7 +1409,13 @@ export async function executeInhouseBookingCreation(
           name: string,
           args: typeof rpcArgs
         ) => Promise<{
-          data: { service_line_ids?: string[]; attendee_ids?: string[]; order_id?: string; order_number?: string; idempotency_status?: string } | null;
+          data: {
+            service_line_ids?: string[];
+            attendee_ids?: string[];
+            order_id?: string;
+            order_number?: string;
+            idempotency_status?: string;
+          } | null;
           error: { message: string; code?: string } | null;
         }>;
       }
@@ -1351,25 +1462,29 @@ export async function executeInhouseBookingCreation(
         title = "Cash drawer session required";
         displayMessage = "A cash drawer session must be open before recording a cash payment.";
         field = "paymentMethod";
-        correctiveAction = "Open a cash drawer session in Cash Flow, or choose an electronic payment method.";
+        correctiveAction =
+          "Open a cash drawer session in Cash Flow, or choose an electronic payment method.";
         retrySafety = "safe";
       } else if (code === "IDEMPOTENCY_CONFLICT") {
         title = "Conflicting booking submission";
         displayMessage = "This booking request conflicts with an existing submitted booking.";
         field = "general";
-        correctiveAction = "Check existing bookings to confirm whether the appointment was already created before resubmitting.";
+        correctiveAction =
+          "Check existing bookings to confirm whether the appointment was already created before resubmitting.";
         retrySafety = "verify_first";
       } else if (code === "ACCOUNT_SELECTION_REQUIRED") {
         title = "Payment account selection required";
         displayMessage = "Select the payment account before collecting this payment.";
         field = "paymentMethod";
-        correctiveAction = "Select the payment account in Cash Flow or collect payment at checkout.";
+        correctiveAction =
+          "Select the payment account in Cash Flow or collect payment at checkout.";
         retrySafety = "safe";
       } else if (code === "ACCOUNT_NOT_CONFIGURED") {
         title = "Payment account not configured";
         displayMessage = "No compatible payment account is configured for this branch.";
         field = "paymentMethod";
-        correctiveAction = "Uncheck advance payment to save as Unpaid, or configure branch payment accounts.";
+        correctiveAction =
+          "Uncheck advance payment to save as Unpaid, or configure branch payment accounts.";
         retrySafety = "safe";
       } else if (code === "BRANCH_UNAUTHORIZED" || code === "CREATION_ROLE_UNAUTHORIZED") {
         title = "Permission denied";
@@ -1390,12 +1505,16 @@ export async function executeInhouseBookingCreation(
       };
     }
     const insertedIds = atomicData.service_line_ids;
-    if (insertedIds.length !== serviceLines.length || atomicData.attendee_ids?.length !== attendees.length) {
+    if (
+      insertedIds.length !== serviceLines.length ||
+      atomicData.attendee_ids?.length !== attendees.length
+    ) {
       return {
         ok: false,
         code: "BOOKING_SUBMISSION_UNVERIFIED",
         title: "Booking submission unresolved",
-        message: "Could not verify that every guest and service was saved. Check the booking order before retrying.",
+        message:
+          "Could not verify that every guest and service was saved. Check the booking order before retrying.",
         field: "general",
         correctiveAction: "Check the booking order and guest sessions before resubmitting.",
         retrySafety: "verify_first",
@@ -1436,20 +1555,24 @@ export async function executeInhouseBookingCreation(
       for (let index = 1; index < attendees.length; index += 1) {
         const attendee = attendees[index]!;
         const attendeeBookingId = insertedIds[firstLineIndex]!;
-        notificationJobs.push(createNotification({
-          branchId: resolvedBranchId,
-          targetWorkspace: "staff",
-          recipientStaffId: attendeeStaffIds[index],
-          type: isHomeService ? "home_service_assigned" : "booking_assigned",
-          title: isHomeService ? `Home Service booking — ${attendee.name}` : `New booking — ${attendee.name}`,
-          body: `${attendee.name} has a confirmed ${isHomeService ? "Home Service " : ""}booking on ${d.date} at ${startTime}.`,
-          entityType: "booking",
-          entityId: attendeeBookingId,
-          actionHref: "/staff-portal/schedule",
-          priority: isHomeService ? "high" : "normal",
-          requiresAction: isHomeService,
-          dedupeKey: `booking:${attendeeBookingId}:staff_assignment`,
-        }));
+        notificationJobs.push(
+          createNotification({
+            branchId: resolvedBranchId,
+            targetWorkspace: "staff",
+            recipientStaffId: attendeeStaffIds[index],
+            type: isHomeService ? "home_service_assigned" : "booking_assigned",
+            title: isHomeService
+              ? `Home Service booking — ${attendee.name}`
+              : `New booking — ${attendee.name}`,
+            body: `${attendee.name} has a confirmed ${isHomeService ? "Home Service " : ""}booking on ${d.date} at ${startTime}.`,
+            entityType: "booking",
+            entityId: attendeeBookingId,
+            actionHref: "/staff-portal/schedule",
+            priority: isHomeService ? "high" : "normal",
+            requiresAction: isHomeService,
+            dedupeKey: `booking:${attendeeBookingId}:staff_assignment`,
+          })
+        );
         firstLineIndex += attendee.serviceIds.length;
       }
     }
@@ -1530,9 +1653,15 @@ export async function executeInhouseBookingCreation(
     }
 
     if (d.smsConsentChoice && insertedIds[0] && cleanPhone) {
-      await captureBookingSmsConsent({ bookingId: insertedIds[0], orderId: atomicData.order_id ?? null,
-        customerId: resolvedCustomerId, phone: cleanPhone, choice: d.smsConsentChoice,
-        source: "crm_booking", actorAuthUserId: operator.authUserId });
+      await captureBookingSmsConsent({
+        bookingId: insertedIds[0],
+        orderId: atomicData.order_id ?? null,
+        customerId: resolvedCustomerId,
+        phone: cleanPhone,
+        choice: d.smsConsentChoice,
+        source: "crm_booking",
+        actorAuthUserId: operator.authUserId,
+      });
     }
     if (d.promotionalSmsOptIn === true && insertedIds[0] && cleanPhone) {
       await capturePromotionalSmsConsent({
@@ -1567,9 +1696,15 @@ export async function executeInhouseBookingCreation(
       } else {
         driverAssignmentStatus = "unassigned";
       }
-    } else if (!isReplay && deliveryType === "home_service" && d.driverId && insertedIds.length > 0) {
+    } else if (
+      !isReplay &&
+      deliveryType === "home_service" &&
+      d.driverId &&
+      insertedIds.length > 0
+    ) {
       try {
-        const assignmentClient = operator.supabase ?? (admin as unknown as SupabaseClient<Database>);
+        const assignmentClient =
+          operator.supabase ?? (admin as unknown as SupabaseClient<Database>);
         const assignRes = await assignHomeServiceDriver(
           assignmentClient,
           {
@@ -1584,7 +1719,9 @@ export async function executeInhouseBookingCreation(
             driverId: d.driverId,
             applyToGroupOrder: true,
             expectedDriverId: null,
-            requestId: d.idempotencyKey ? `booking-create:${d.idempotencyKey}` : crypto.randomUUID(),
+            requestId: d.idempotencyKey
+              ? `booking-create:${d.idempotencyKey}`
+              : crypto.randomUUID(),
           },
           { onlyIfUnassigned: false }
         );
@@ -1599,15 +1736,22 @@ export async function executeInhouseBookingCreation(
       } catch (assignErr) {
         driverAssignmentStatus = "attention_required";
         driverAssignmentError =
-          assignErr instanceof Error ? assignErr.message : "Driver assignment could not be completed.";
+          assignErr instanceof Error
+            ? assignErr.message
+            : "Driver assignment could not be completed.";
       }
     }
 
     return {
-      ok: true, bookingId: insertedIds[0]!, orderId: atomicData.order_id,
-      orderNumber: atomicData.order_number, serviceLineIds: insertedIds,
-      attendeeIds: atomicData.attendee_ids, serviceCount: insertedIds.length,
-      attendeeCount: attendees.length, warning: availabilityWarning,
+      ok: true,
+      bookingId: insertedIds[0]!,
+      orderId: atomicData.order_id,
+      orderNumber: atomicData.order_number,
+      serviceLineIds: insertedIds,
+      attendeeIds: atomicData.attendee_ids,
+      serviceCount: insertedIds.length,
+      attendeeCount: attendees.length,
+      warning: availabilityWarning,
       driverId: assignedDriverId,
       driverAssignmentStatus,
       driverAssignmentError,
@@ -1618,7 +1762,8 @@ export async function executeInhouseBookingCreation(
         ok: false,
         code: error.code,
         title: "Service duration configuration error",
-        message: "Service duration configuration needs review. Refresh and review the selected services.",
+        message:
+          "Service duration configuration needs review. Refresh and review the selected services.",
         field: "service",
         correctiveAction: "Reselect the service or check service duration options.",
         retrySafety: "safe",
@@ -1662,7 +1807,8 @@ export async function executeInhouseBookingCreation(
         ok: false,
         code: "GROUP_THERAPIST_CAPACITY_EXCEEDED",
         title: "Not enough therapists for this group",
-        message: "Not enough distinct qualified therapists are available to serve this group at the selected time.",
+        message:
+          "Not enough distinct qualified therapists are available to serve this group at the selected time.",
         field: "staffId",
         correctiveAction: "Choose another start time or adjust the number of concurrent guests.",
         retrySafety: "safe",
@@ -1704,7 +1850,12 @@ export async function executeInhouseBookingCreation(
           code: errCode,
           title: "Booking validation error",
           message: safeMessages[errCode]!,
-          field: errCode === "CUSTOMER_ERROR" ? "fullName" : errCode === "RESOURCE_UNAVAILABLE" ? "resourceId" : "general",
+          field:
+            errCode === "CUSTOMER_ERROR"
+              ? "fullName"
+              : errCode === "RESOURCE_UNAVAILABLE"
+                ? "resourceId"
+                : "general",
           correctiveAction: "Review booking details and retry saving.",
           retrySafety: "safe",
         };
@@ -1732,7 +1883,8 @@ export async function executeInhouseBookingCreation(
           title: "Duplicate booking detected",
           message: "This booking appears to be a duplicate. Please check existing bookings.",
           field: "general",
-          correctiveAction: "Check existing bookings to confirm whether this booking was already created.",
+          correctiveAction:
+            "Check existing bookings to confirm whether this booking was already created.",
           retrySafety: "verify_first",
         };
       }
@@ -1751,6 +1903,3 @@ export async function executeInhouseBookingCreation(
     };
   }
 }
-
-
-

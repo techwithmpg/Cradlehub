@@ -9,9 +9,7 @@ import {
 } from "@/app/(dashboard)/crm/bookings/actions";
 import { useAttendanceScanFeed } from "@/components/features/attendance/use-attendance-scan-feed";
 import { RoomAssignmentModal } from "@/components/features/bookings/room-assignment-modal";
-import {
-  notifyBookingsChanged,
-} from "@/lib/bookings/bookings-client-events";
+import { notifyBookingsChanged } from "@/lib/bookings/bookings-client-events";
 import type { FinancialEntryMode } from "@/components/features/cash-flow/record-financial-entry-modal";
 import {
   futureCradleFlowHref,
@@ -253,7 +251,9 @@ export function CradleFlowDashboard(props: CradleFlowDashboardProps) {
           aria-live="polite"
           className="flex items-center justify-between rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900"
         >
-          <span>Could not refresh live operational data. Previous validated workspace retained.</span>
+          <span>
+            Could not refresh live operational data. Previous validated workspace retained.
+          </span>
           <button
             type="button"
             onClick={handleHeaderRefresh}
@@ -291,11 +291,7 @@ export function CradleFlowDashboard(props: CradleFlowDashboardProps) {
       />
       <div className="flex min-w-0 flex-col gap-3 xl:flex-row xl:items-start">
         <main
-          className={
-            isActing
-              ? "w-full min-w-0 opacity-80 xl:flex-1"
-              : "w-full min-w-0 xl:flex-1"
-          }
+          className={isActing ? "w-full min-w-0 opacity-80 xl:flex-1" : "w-full min-w-0 xl:flex-1"}
         >
           <CradleFlowWorkflow
             bookings={bookings}
@@ -516,5 +512,3 @@ function CradleFlowDialogs(props: DialogProps) {
     </>
   );
 }
-
-

@@ -9,18 +9,17 @@ const phone = z
   .min(7, "Phone number too short")
   .max(20, "Phone number too long")
   .regex(/^[0-9+\-\s()]+$/, "Invalid phone number");
-const optionalPhone = z
-  .string()
-  .max(32, "Phone number too long")
-  .optional()
-  .or(z.literal(""));
+const optionalPhone = z.string().max(32, "Phone number too long").optional().or(z.literal(""));
 
 // Only anonymous/public booking submissions require a Philippine mobile contact.
 // CRM/manual booking schemas intentionally retain their existing phone policy.
-const publicPhone = z.string().max(32, "Phone number too long").superRefine((value, ctx) => {
-  const error = getPhilippineMobileNumberError(value);
-  if (error) ctx.addIssue({ code: "custom", message: error });
-});
+const publicPhone = z
+  .string()
+  .max(32, "Phone number too long")
+  .superRefine((value, ctx) => {
+    const error = getPhilippineMobileNumberError(value);
+    if (error) ctx.addIssue({ code: "custom", message: error });
+  });
 
 // Online booking: today ≤ date ≤ today + 365 days.
 // Branch-level max advance rules are enforced in the booking actions.
@@ -38,11 +37,16 @@ const onlineBookingDate = z
 
 const anyDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Date must be YYYY-MM-DD");
 const timeStr = z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/, "Time must be HH:MM");
-export const serviceLineRequestSchema = z.object({
-  serviceId: uuid,
-  requestedDurationMinutes: z.number().int().positive().optional(),
-  expectedQuoteVersion: z.string().regex(/^[0-9a-f]{64}$/).optional(),
-}).strict();
+export const serviceLineRequestSchema = z
+  .object({
+    serviceId: uuid,
+    requestedDurationMinutes: z.number().int().positive().optional(),
+    expectedQuoteVersion: z
+      .string()
+      .regex(/^[0-9a-f]{64}$/)
+      .optional(),
+  })
+  .strict();
 export type ServiceLineRequest = z.infer<typeof serviceLineRequestSchema>;
 export const PRECISE_HOME_SERVICE_LOCATION_MESSAGE =
   "Please select your address from the Google suggestions so our therapist and driver can find you accurately.";
@@ -80,7 +84,10 @@ export const createOnlineBookingSchema = z
     branchId: uuid,
     serviceId: uuid,
     requestedDurationMinutes: z.number().int().positive().optional(),
-    expectedQuoteVersion: z.string().regex(/^[0-9a-f]{64}$/).optional(),
+    expectedQuoteVersion: z
+      .string()
+      .regex(/^[0-9a-f]{64}$/)
+      .optional(),
     staffId: uuid.optional(), // undefined = "any therapist"
     date: onlineBookingDate,
     startTime: timeStr,
@@ -151,13 +158,20 @@ export const createInhouseBookingMultiSchema = z
     serviceIds: z.array(uuid).min(1, "Select a service."),
     serviceLines: z.array(serviceLineRequestSchema).optional(),
     bookingFor: z.enum(["me", "me_and_others", "someone_else"]).optional(),
-    attendees: z.array(z.object({
-      id: uuid,
-      name: z.string().trim().min(2, "Enter each guest's name.").max(100),
-      isOrganizer: z.boolean(),
-      serviceIds: z.array(uuid).min(1, "Select a service for each guest."),
-      serviceLines: z.array(serviceLineRequestSchema).optional(),
-    }).strict()).min(1).optional(),
+    attendees: z
+      .array(
+        z
+          .object({
+            id: uuid,
+            name: z.string().trim().min(2, "Enter each guest's name.").max(100),
+            isOrganizer: z.boolean(),
+            serviceIds: z.array(uuid).min(1, "Select a service for each guest."),
+            serviceLines: z.array(serviceLineRequestSchema).optional(),
+          })
+          .strict()
+      )
+      .min(1)
+      .optional(),
     staffId: uuid.optional(), // undefined = auto-assign by seniority
     customerRequestedTherapist: z.boolean().optional(),
     resourceId: uuid.optional().nullable(),
@@ -216,42 +230,85 @@ export const createInhouseBookingMultiSchema = z
   })
   .superRefine((data, ctx) => {
     if (data.customerRequestedTherapist && !data.staffId) {
-      ctx.addIssue({ code: "custom", message: "Select a therapist requested by the customer.", path: ["staffId"] });
+      ctx.addIssue({
+        code: "custom",
+        message: "Select a therapist requested by the customer.",
+        path: ["staffId"],
+      });
     }
     if (data.attendees) {
       const attendeeIds = data.attendees.map((attendee) => attendee.id);
       if (new Set(attendeeIds).size !== attendeeIds.length) {
-        ctx.addIssue({ code: "custom", message: "Each guest must have a distinct ID.", path: ["attendees"] });
+        ctx.addIssue({
+          code: "custom",
+          message: "Each guest must have a distinct ID.",
+          path: ["attendees"],
+        });
       }
-      if (data.attendees.filter((attendee) => attendee.isOrganizer).length !== 1 || !data.attendees[0]?.isOrganizer) {
-        ctx.addIssue({ code: "custom", message: "The first guest must be the organizer.", path: ["attendees"] });
+      if (
+        data.attendees.filter((attendee) => attendee.isOrganizer).length !== 1 ||
+        !data.attendees[0]?.isOrganizer
+      ) {
+        ctx.addIssue({
+          code: "custom",
+          message: "The first guest must be the organizer.",
+          path: ["attendees"],
+        });
       }
-      if (data.attendees[0]?.name.toLocaleLowerCase() !== data.fullName.trim().toLocaleLowerCase()) {
-        ctx.addIssue({ code: "custom", message: "The organizer name must match the customer.", path: ["attendees", 0, "name"] });
+      if (
+        data.attendees[0]?.name.toLocaleLowerCase() !== data.fullName.trim().toLocaleLowerCase()
+      ) {
+        ctx.addIssue({
+          code: "custom",
+          message: "The organizer name must match the customer.",
+          path: ["attendees", 0, "name"],
+        });
       }
       const union = new Set(data.attendees.flatMap((attendee) => attendee.serviceIds));
-      if (union.size !== new Set(data.serviceIds).size || [...union].some((id) => !data.serviceIds.includes(id))) {
-        ctx.addIssue({ code: "custom", message: "Guest services must match the selected services.", path: ["serviceIds"] });
+      if (
+        union.size !== new Set(data.serviceIds).size ||
+        [...union].some((id) => !data.serviceIds.includes(id))
+      ) {
+        ctx.addIssue({
+          code: "custom",
+          message: "Guest services must match the selected services.",
+          path: ["serviceIds"],
+        });
       }
       if (data.attendees.length > 1 && data.bookingFor !== "me_and_others") {
-        ctx.addIssue({ code: "custom", message: "Choose booking for me and others when adding guests.", path: ["bookingFor"] });
+        ctx.addIssue({
+          code: "custom",
+          message: "Choose booking for me and others when adding guests.",
+          path: ["bookingFor"],
+        });
       }
-      if (data.bookingFor === "me_and_others" &&
-        (!data.attendees[0]?.isOrganizer || data.attendees.slice(1).some((attendee) => attendee.isOrganizer))) {
-        ctx.addIssue({ code: "custom", message: "The first guest must be the organizer.", path: ["attendees"] });
+      if (
+        data.bookingFor === "me_and_others" &&
+        (!data.attendees[0]?.isOrganizer ||
+          data.attendees.slice(1).some((attendee) => attendee.isOrganizer))
+      ) {
+        ctx.addIssue({
+          code: "custom",
+          message: "The first guest must be the organizer.",
+          path: ["attendees"],
+        });
       }
-      if (data.bookingFor === "me_and_others" &&
-        data.attendees[0]?.name.toLocaleLowerCase() !== data.fullName.trim().toLocaleLowerCase()) {
-        ctx.addIssue({ code: "custom", message: "The organizer name must match the customer.", path: ["attendees", 0, "name"] });
+      if (
+        data.bookingFor === "me_and_others" &&
+        data.attendees[0]?.name.toLocaleLowerCase() !== data.fullName.trim().toLocaleLowerCase()
+      ) {
+        ctx.addIssue({
+          code: "custom",
+          message: "The organizer name must match the customer.",
+          path: ["attendees", 0, "name"],
+        });
       }
     }
     const deliveryType =
       data.deliveryType ?? (data.type === "home_service" ? "home_service" : "in_spa");
     const isHomeService = deliveryType === "home_service";
     const isFutureOrHome =
-      isHomeService ||
-      data.crmBookingMode === "phone" ||
-      data.crmBookingMode === "standard_future";
+      isHomeService || data.crmBookingMode === "phone" || data.crmBookingMode === "standard_future";
     const cleanPhone = (data.phone ?? "").trim();
 
     if (isFutureOrHome) {
@@ -369,9 +426,7 @@ export const bookingAttendeeInputSchema = z.object({
   id: z.string().min(1).max(100),
   name: z.string().trim().min(2, "Enter each guest's name.").max(100),
   isOrganizer: z.boolean().optional(),
-  serviceIds: z
-    .array(uuid)
-    .min(1, "Select at least one service"),
+  serviceIds: z.array(uuid).min(1, "Select at least one service"),
   serviceLines: z.array(serviceLineRequestSchema).optional(),
   notes: z.string().max(500).optional(),
 });
@@ -382,9 +437,7 @@ export const createOnlineBookingMultiSchema = z
   .object({
     website: z.string().max(0, "Unable to submit this request").optional(),
     branchId: uuid,
-    serviceIds: z
-      .array(uuid)
-      .min(1, "Select at least one service"),
+    serviceIds: z.array(uuid).min(1, "Select at least one service"),
     serviceLines: z.array(serviceLineRequestSchema).optional(),
     staffId: uuid.optional(),
     idempotencyKey: z.string().uuid("Invalid idempotency key").optional(),
@@ -426,14 +479,29 @@ export const createOnlineBookingMultiSchema = z
     if (data.attendees) {
       const ids = data.attendees.map((attendee) => attendee.id);
       if (new Set(ids).size !== ids.length) {
-        ctx.addIssue({ code: "custom", message: "Each guest must have a distinct ID.", path: ["attendees"] });
+        ctx.addIssue({
+          code: "custom",
+          message: "Each guest must have a distinct ID.",
+          path: ["attendees"],
+        });
       }
       const selected = new Set(data.attendees.flatMap((attendee) => attendee.serviceIds));
-      if (selected.size !== new Set(data.serviceIds).size || [...selected].some((id) => !data.serviceIds.includes(id))) {
-        ctx.addIssue({ code: "custom", message: "Guest services must match the selected services.", path: ["serviceIds"] });
+      if (
+        selected.size !== new Set(data.serviceIds).size ||
+        [...selected].some((id) => !data.serviceIds.includes(id))
+      ) {
+        ctx.addIssue({
+          code: "custom",
+          message: "Guest services must match the selected services.",
+          path: ["serviceIds"],
+        });
       }
       if (data.attendees.length > 1 && data.bookingFor !== "me_and_others") {
-        ctx.addIssue({ code: "custom", message: "Choose booking for me and others when adding guests.", path: ["bookingFor"] });
+        ctx.addIssue({
+          code: "custom",
+          message: "Choose booking for me and others when adding guests.",
+          path: ["bookingFor"],
+        });
       }
     }
     const deliveryType =

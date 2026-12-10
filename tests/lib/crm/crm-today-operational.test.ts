@@ -172,7 +172,10 @@ describe("CRM Today canonical operational builder & server action", () => {
     mocks.getTodaysSchedule.mockResolvedValue([]);
     mocks.getCrmPendingBookingQueue.mockResolvedValue([]);
     mocks.getCrmUpcomingBookings.mockResolvedValue([]);
-    mocks.getCrmTodaySnapshot.mockResolvedValue({ date: "2026-10-17", branchId: "authoritative-branch-456" });
+    mocks.getCrmTodaySnapshot.mockResolvedValue({
+      date: "2026-10-17",
+      branchId: "authoritative-branch-456",
+    });
     mocks.getActionRequiredNotificationsAction.mockResolvedValue([]);
     mocks.getCrmReadinessCached.mockResolvedValue(null);
     mocks.readDispatchJourneys.mockResolvedValue([]);
@@ -205,7 +208,12 @@ describe("CRM Today canonical operational builder & server action", () => {
       order_id: "order-1",
       attendee_id: "att-1",
       booking_attendees: { id: "att-1", sequence: 1, display_name: "Guest 1", customer_id: "c-1" },
-      booking_orders: { id: "order-1", order_number: "ORD-001", organizer_customer_id: "c-1", metadata: null },
+      booking_orders: {
+        id: "order-1",
+        order_number: "ORD-001",
+        organizer_customer_id: "c-1",
+        metadata: null,
+      },
       branch_id: "branch-a",
       booking_date: "2026-10-17",
       start_time: "14:00",
@@ -279,12 +287,21 @@ describe("CRM Today canonical operational builder & server action", () => {
       metadata: { price_paid: 1200 },
     };
 
-    mocks.getTodaysSchedule.mockResolvedValue([homeServiceBooking, unassignedHsBooking, inSpaBooking]);
+    mocks.getTodaysSchedule.mockResolvedValue([
+      homeServiceBooking,
+      unassignedHsBooking,
+      inSpaBooking,
+    ]);
     mocks.getCrmPendingBookingQueue.mockResolvedValue([]);
     mocks.getCrmUpcomingBookings.mockResolvedValue([]);
     mocks.getCrmTodaySnapshot.mockResolvedValue({ date: "2026-10-17", branchId: "branch-a" });
-    mocks.getActionRequiredNotificationsAction.mockResolvedValue([{ id: "notif-1", title: "Action Required" }]);
-    mocks.getCrmReadinessCached.mockResolvedValue({ issues: [{ id: "iss-1", message: "Low towels" }], status: "warning" });
+    mocks.getActionRequiredNotificationsAction.mockResolvedValue([
+      { id: "notif-1", title: "Action Required" },
+    ]);
+    mocks.getCrmReadinessCached.mockResolvedValue({
+      issues: [{ id: "iss-1", message: "Low towels" }],
+      status: "warning",
+    });
     mocks.getDriverNamesByIds.mockResolvedValue({});
     mocks.getLatestLocationsForActiveHomeServiceTrips.mockResolvedValue({
       "b-1": { recorded_at: "2026-10-17T13:30:00Z" },
@@ -331,7 +348,10 @@ describe("CRM Today canonical operational builder & server action", () => {
             }),
           };
         }
-        return { select: vi.fn().mockReturnThis(), in: vi.fn().mockResolvedValue({ data: [], error: null }) };
+        return {
+          select: vi.fn().mockReturnThis(),
+          in: vi.fn().mockResolvedValue({ data: [], error: null }),
+        };
       }),
     };
     mocks.createAdminClient.mockReturnValue(mockAdmin);
@@ -344,7 +364,9 @@ describe("CRM Today canonical operational builder & server action", () => {
     const inSpaItem = data.queueData.find((row) => row.id === "b-inspa-1")!;
 
     // Verify exact canonical keys: 62 for home-service, 57 for in-spa (no journey key leakage)
-    expect(Object.keys(item).sort()).toEqual([...BASE_CANONICAL_KEYS, ...HOME_SERVICE_JOURNEY_KEYS].sort());
+    expect(Object.keys(item).sort()).toEqual(
+      [...BASE_CANONICAL_KEYS, ...HOME_SERVICE_JOURNEY_KEYS].sort()
+    );
     expect(Object.keys(inSpaItem).sort()).toEqual([...BASE_CANONICAL_KEYS].sort());
     for (const key of HOME_SERVICE_JOURNEY_KEYS) {
       expect(key in inSpaItem).toBe(false);

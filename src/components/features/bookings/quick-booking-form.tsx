@@ -1449,7 +1449,9 @@ export function QuickBookingForm({
       if (missingGuestIndex > 0) {
         nextErrors.service = `Select at least one service for Guest ${missingGuestIndex + 1}.`;
       }
-      const invalidNameGuest = additionalGuests.find((guest) => (guest.name?.trim().length ?? 0) < 2);
+      const invalidNameGuest = additionalGuests.find(
+        (guest) => (guest.name?.trim().length ?? 0) < 2
+      );
       if (invalidNameGuest) {
         nextErrors.fullName = "Enter each guest's name (at least 2 characters).";
       }
@@ -1586,7 +1588,9 @@ export function QuickBookingForm({
       }),
       staffId: staffId || undefined,
       ...(isHomeService ? { driverId: driverId || null } : {}),
-      customerRequestedTherapist: groupBooking ? false : Boolean(staffId && customerRequestedTherapist),
+      customerRequestedTherapist: groupBooking
+        ? false
+        : Boolean(staffId && customerRequestedTherapist),
       resourceId: isHomeService || groupBooking ? undefined : resourceId || undefined,
       date,
       startTime: normalizeTime(time),
@@ -1603,16 +1607,12 @@ export function QuickBookingForm({
       homeServiceAddress: isHomeService ? homeServiceAddress.trim() : undefined,
       homeServiceBarangay: isHomeService ? homeServiceBarangay.trim() || undefined : undefined,
       homeServiceCity: isHomeService ? homeServiceCity.trim() : undefined,
-      homeServiceAccessNote: isHomeService
-        ? homeServiceAccessNote.trim() || undefined
-        : undefined,
+      homeServiceAccessNote: isHomeService ? homeServiceAccessNote.trim() || undefined : undefined,
       homeServiceLat: isHomeService ? homeServicePlace?.lat : undefined,
       homeServiceLng: isHomeService ? homeServicePlace?.lng : undefined,
       homeServicePlaceId: isHomeService ? homeServicePlace?.placeId : undefined,
       homeServiceFormattedAddress: isHomeService ? homeServicePlace?.formattedAddress : undefined,
-      homeServiceAddressComponents: isHomeService
-        ? homeServicePlace?.addressComponents
-        : undefined,
+      homeServiceAddressComponents: isHomeService ? homeServicePlace?.addressComponents : undefined,
       homeServiceMapUrl: isHomeService ? homeServicePlace?.mapUrl : undefined,
     };
   }
@@ -1684,7 +1684,8 @@ export function QuickBookingForm({
   }
 
   async function submit() {
-    if (isSaving || slotChecking || loadingCustomerIdentity || isDraftModifiedSinceSubmission) return;
+    if (isSaving || slotChecking || loadingCustomerIdentity || isDraftModifiedSinceSubmission)
+      return;
 
     const nextErrors = validate();
     setFieldErrors(nextErrors);
@@ -1926,7 +1927,10 @@ export function QuickBookingForm({
       const bookingInput = buildBookingInputDraft();
       const fingerprint = currentDraftFingerprint;
       if (unresolvedSubmission) {
-        submissionKey.current = { fingerprint: unresolvedSubmission.fingerprint, key: unresolvedSubmission.key };
+        submissionKey.current = {
+          fingerprint: unresolvedSubmission.fingerprint,
+          key: unresolvedSubmission.key,
+        };
       } else if (submissionKey.current?.fingerprint !== fingerprint) {
         submissionKey.current = { fingerprint, key: crypto.randomUUID() };
       }
@@ -1948,14 +1952,17 @@ export function QuickBookingForm({
         setFormDiagnostic({
           title: result.title ?? "Booking could not be saved",
           message,
-          correctiveAction: result.correctiveAction ?? "Review the details above and choose an available alternative.",
+          correctiveAction:
+            result.correctiveAction ??
+            "Review the details above and choose an available alternative.",
           field: result.field,
           guestIndex: result.guestIndex,
           guestName: result.guestName,
           serviceName: result.serviceName,
-          target: result.guestName && result.serviceName
-            ? `${result.guestName} — ${result.serviceName}`
-            : result.guestName ?? result.serviceName,
+          target:
+            result.guestName && result.serviceName
+              ? `${result.guestName} — ${result.serviceName}`
+              : (result.guestName ?? result.serviceName),
           retrySafety: result.retrySafety ?? "safe",
         });
         toast.error(result.title ?? "Booking not saved", { description: message });
@@ -1971,7 +1978,8 @@ export function QuickBookingForm({
         }
 
         if (result.guestIndex !== undefined && guestScrollRef.current) {
-          guestScrollRef.current.scrollTop = result.guestIndex > 0 ? guestScrollRef.current.scrollHeight : 0;
+          guestScrollRef.current.scrollTop =
+            result.guestIndex > 0 ? guestScrollRef.current.scrollHeight : 0;
         }
         return;
       }
@@ -1988,7 +1996,8 @@ export function QuickBookingForm({
           orderId: result.orderId ?? null,
           serviceLineIds: result.serviceLineIds ?? [result.bookingId],
           errorMessage:
-            result.driverAssignmentError ?? "Driver assignment could not be confirmed automatically.",
+            result.driverAssignmentError ??
+            "Driver assignment could not be confirmed automatically.",
           retrying: false,
         });
         onSuccess?.({
@@ -2042,7 +2051,8 @@ export function QuickBookingForm({
       setFormDiagnostic({
         title: "Booking confirmation could not be verified",
         message,
-        correctiveAction: "Check existing bookings or refresh before attempting to submit again to prevent duplicate bookings.",
+        correctiveAction:
+          "Check existing bookings or refresh before attempting to submit again to prevent duplicate bookings.",
         field: "general",
         retrySafety: "verify_first",
       });
@@ -2118,7 +2128,9 @@ export function QuickBookingForm({
             <button
               type="button"
               onClick={() => copyServicesToNextGuest(attendee.id)}
-              disabled={isSaving || Boolean(rescheduleBookingId) || attendee.serviceIds.length === 0}
+              disabled={
+                isSaving || Boolean(rescheduleBookingId) || attendee.serviceIds.length === 0
+              }
               className="ml-auto h-7 rounded-md border border-[var(--cs-border)] bg-white px-2 text-[11px] disabled:opacity-50"
             >
               Copy to Guest {index + 2}
@@ -2249,7 +2261,8 @@ export function QuickBookingForm({
               const providers = providerAvailability;
               const selectedId = staffId;
               const suggested = provisionalGuestStaff.get(attendee.id);
-              const waiting = therapistAvailabilityStatus === "loading" ||
+              const waiting =
+                therapistAvailabilityStatus === "loading" ||
                 (therapistPrerequisitesReady && therapistAvailabilityStatus === "idle");
               return (
                 <>
@@ -2265,11 +2278,7 @@ export function QuickBookingForm({
                       setFieldErrors((current) => ({ ...current, staffId: undefined }));
                     }}
                     disabled={
-                      isSaving ||
-                      waiting ||
-                      attendee.serviceIds.length === 0 ||
-                      !date ||
-                      !time
+                      isSaving || waiting || attendee.serviceIds.length === 0 || !date || !time
                     }
                     aria-label={`Guest ${index + 1} therapist`}
                     className={cn(selectClassName(Boolean(fieldErrors.staffId)), "h-8 text-xs")}
@@ -2314,11 +2323,13 @@ export function QuickBookingForm({
                   ) : null}
                   {hasConsultationService ? (
                     <span className="mt-1 block text-[10px] text-[var(--cs-text-muted)]">
-                      Coordinating provider oversees package requirements and participant arrangements. Treatment staff is assigned automatically.
+                      Coordinating provider oversees package requirements and participant
+                      arrangements. Treatment staff is assigned automatically.
                     </span>
                   ) : groupBooking ? (
                     <span className="mt-1 block text-[10px] text-[var(--cs-text-muted)]">
-                      Soft preference for Organizer — not guaranteed. Final allocation depends on group availability.
+                      Soft preference for Organizer — not guaranteed. Final allocation depends on
+                      group availability.
                     </span>
                   ) : null}
                 </>
@@ -2338,7 +2349,9 @@ export function QuickBookingForm({
                       Exact therapist allocation is unsupported for group bookings.
                     </p>
                     <p className="mt-0.5 text-[11px] text-amber-800">
-                      Final assignments depend on joint availability across all guests. You may proceed with a non-guaranteed preference after customer agreement, or return to single-guest booking.
+                      Final assignments depend on joint availability across all guests. You may
+                      proceed with a non-guaranteed preference after customer agreement, or return
+                      to single-guest booking.
                     </p>
                     <div className="mt-2 flex flex-wrap gap-2">
                       <button
@@ -2453,32 +2466,48 @@ export function QuickBookingForm({
               <FieldLabel icon={<MapPin size={13} />} label="Room" />
               {!groupBooking ? (
                 <>
-                <select
-                  value={resourceId}
-                  onChange={(event) => setResourceId(event.target.value)}
-                  disabled={isSaving}
-                  className={cn(selectClassName(false), "h-8 text-xs")}
-                >
-                  <option value="">First available</option>
-                  {resources.map((resource) => {
-                    const physical = ["room", "bed", "chair"].includes(resource.type ?? "");
-                    const compatible = physical && selectedServiceIds.length > 0 &&
-                      selectedServiceIds.every((id) => resource.eligibleServiceIds?.includes(id) ?? true);
-                    return (
-                      <option key={resource.id} value={resource.id} disabled={!compatible}>
-                        {resource.name}{!physical ? " — not a treatment space" : selectedServiceIds.length === 0 ? " — select a service first" : !compatible ? " — incompatible with selected service" : ""}
-                      </option>
-                    );
-                  })}
-                </select>
-                {selectedServiceIds.length > 0 && !resources.some((resource) =>
-                  ["room", "bed", "chair"].includes(resource.type ?? "") &&
-                  selectedServiceIds.every((id) => resource.eligibleServiceIds?.includes(id) ?? true)
-                ) ? (
-                  <p role="alert" className="mt-1 text-xs text-amber-800">
-                    No compatible treatment room is configured. Ask a manager to configure one before saving.
-                  </p>
-                ) : null}
+                  <select
+                    value={resourceId}
+                    onChange={(event) => setResourceId(event.target.value)}
+                    disabled={isSaving}
+                    className={cn(selectClassName(false), "h-8 text-xs")}
+                  >
+                    <option value="">First available</option>
+                    {resources.map((resource) => {
+                      const physical = ["room", "bed", "chair"].includes(resource.type ?? "");
+                      const compatible =
+                        physical &&
+                        selectedServiceIds.length > 0 &&
+                        selectedServiceIds.every(
+                          (id) => resource.eligibleServiceIds?.includes(id) ?? true
+                        );
+                      return (
+                        <option key={resource.id} value={resource.id} disabled={!compatible}>
+                          {resource.name}
+                          {!physical
+                            ? " — not a treatment space"
+                            : selectedServiceIds.length === 0
+                              ? " — select a service first"
+                              : !compatible
+                                ? " — incompatible with selected service"
+                                : ""}
+                        </option>
+                      );
+                    })}
+                  </select>
+                  {selectedServiceIds.length > 0 &&
+                  !resources.some(
+                    (resource) =>
+                      ["room", "bed", "chair"].includes(resource.type ?? "") &&
+                      selectedServiceIds.every(
+                        (id) => resource.eligibleServiceIds?.includes(id) ?? true
+                      )
+                  ) ? (
+                    <p role="alert" className="mt-1 text-xs text-amber-800">
+                      No compatible treatment room is configured. Ask a manager to configure one
+                      before saving.
+                    </p>
+                  ) : null}
                 </>
               ) : (
                 <div className="flex h-8 items-center rounded-lg border border-[var(--cs-border)] bg-white px-2 text-xs">
@@ -2540,7 +2569,9 @@ export function QuickBookingForm({
                 })}
               </select>
               {driverLoading ? (
-                <p className="mt-1 text-[10px] text-[var(--cs-text-muted)]">Checking driver availability…</p>
+                <p className="mt-1 text-[10px] text-[var(--cs-text-muted)]">
+                  Checking driver availability…
+                </p>
               ) : driverFetchError ? (
                 <p className="mt-1 text-[10px] text-amber-800">{driverFetchError}</p>
               ) : !driverId ? (
@@ -2548,7 +2579,10 @@ export function QuickBookingForm({
                   Assign later · can be assigned anytime in Cradle Intake or Dispatch.
                 </p>
               ) : selectedDriverUnavailable ? (
-                <p role="alert" className="mt-1 text-[10px] font-medium text-[var(--cs-danger-text)]">
+                <p
+                  role="alert"
+                  className="mt-1 text-[10px] font-medium text-[var(--cs-danger-text)]"
+                >
                   {selectedDriverRec?.warnings[0] ??
                     selectedDriverRec?.eligibilityStatusLabel ??
                     "Selected driver is unavailable for this window."}
@@ -2663,7 +2697,11 @@ export function QuickBookingForm({
                       key={item.value}
                       type="button"
                       onClick={() =>
-                        changeMode(item.value === "phone" && initialMode === "standard_future" ? "standard_future" : item.value)
+                        changeMode(
+                          item.value === "phone" && initialMode === "standard_future"
+                            ? "standard_future"
+                            : item.value
+                        )
                       }
                       disabled={isSaving || Boolean(rescheduleBookingId)}
                       className={cn(
@@ -2929,7 +2967,11 @@ export function QuickBookingForm({
 
                 {/* Phone */}
                 <div className="min-w-0">
-                  <FieldLabel icon={<Phone size={14} />} label="Phone" optional={mode === "walkin"} />
+                  <FieldLabel
+                    icon={<Phone size={14} />}
+                    label="Phone"
+                    optional={mode === "walkin"}
+                  />
                   <div className="relative">
                     <Phone className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-[var(--cs-text-muted)]" />
                     <input
@@ -2938,7 +2980,9 @@ export function QuickBookingForm({
                       aria-label="Phone"
                       value={phone}
                       onChange={(event) => setPhone(event.target.value)}
-                      disabled={isSaving || Boolean(selectedCustomer) || Boolean(rescheduleBookingId)}
+                      disabled={
+                        isSaving || Boolean(selectedCustomer) || Boolean(rescheduleBookingId)
+                      }
                       placeholder={mode === "walkin" ? "Phone number (optional)" : "Phone number"}
                       className={cn(
                         inputClassName(Boolean(fieldErrors.phone)),
@@ -3056,7 +3100,10 @@ export function QuickBookingForm({
                       type="button"
                       onClick={() => copyServicesToNextGuest(firstAttendeeId)}
                       disabled={
-                        isSaving || Boolean(rescheduleBookingId) || additionalGuests.length === 0 || selectedServiceIds.length === 0
+                        isSaving ||
+                        Boolean(rescheduleBookingId) ||
+                        additionalGuests.length === 0 ||
+                        selectedServiceIds.length === 0
                       }
                       className="inline-flex h-8 items-center gap-1 rounded-lg border border-[var(--cs-border)] bg-white px-2 text-xs disabled:opacity-50"
                     >
@@ -3099,24 +3146,35 @@ export function QuickBookingForm({
                       {therapistAvailabilityMessage}
                     </p>
                   ) : null}
-                  <div className="flex max-h-36 flex-wrap gap-1 overflow-y-auto" aria-label="Guest list">
+                  <div
+                    className="flex max-h-36 flex-wrap gap-1 overflow-y-auto"
+                    aria-label="Guest list"
+                  >
                     {attendeeDrafts.map((attendee, index) => (
                       <button
                         key={attendee.id}
                         type="button"
                         onClick={() => setActiveGuestId(attendee.id)}
                         aria-pressed={activeGuestId === attendee.id}
-                        className={cn("min-h-8 max-w-full truncate rounded-md border px-2 text-xs", activeGuestId === attendee.id ? "border-[#006044] bg-[#e0f3e9] text-[#006044]" : "border-[var(--cs-border)] bg-white")}
+                        className={cn(
+                          "min-h-8 max-w-full truncate rounded-md border px-2 text-xs",
+                          activeGuestId === attendee.id
+                            ? "border-[#006044] bg-[#e0f3e9] text-[#006044]"
+                            : "border-[var(--cs-border)] bg-white"
+                        )}
                       >
-                        {index + 1}. {attendee.name || `Guest ${index + 1}`} · {attendee.serviceIds.length} services
+                        {index + 1}. {attendee.name || `Guest ${index + 1}`} ·{" "}
+                        {attendee.serviceIds.length} services
                       </button>
                     ))}
                   </div>
-                  {attendeeDrafts.map((attendee, index) => activeGuestId === attendee.id ? (
-                    <div key={attendee.id} className="min-w-0 w-full">
-                      {renderBookingGuest(attendee, index)}
-                    </div>
-                  ) : null)}
+                  {attendeeDrafts.map((attendee, index) =>
+                    activeGuestId === attendee.id ? (
+                      <div key={attendee.id} className="min-w-0 w-full">
+                        {renderBookingGuest(attendee, index)}
+                      </div>
+                    ) : null
+                  )}
                 </div>
                 {groupBooking ? (
                   <p className="mt-1 text-[11px] text-[var(--cs-text-muted)]">
@@ -3461,15 +3519,21 @@ export function QuickBookingForm({
                         {pendingDriverRetry.errorMessage}
                       </p>
                       <p className="text-[11px] text-amber-800">
-                        Booking reference is saved. Choose a driver above and retry driver assignment only — do not create a duplicate booking.
+                        Booking reference is saved. Choose a driver above and retry driver
+                        assignment only — do not create a duplicate booking.
                       </p>
                       <div className="flex flex-wrap gap-2 pt-1">
                         <button
                           type="button"
-                          disabled={pendingDriverRetry.retrying || !driverId || selectedDriverUnavailable}
+                          disabled={
+                            pendingDriverRetry.retrying || !driverId || selectedDriverUnavailable
+                          }
                           onClick={async () => {
-                            if (!pendingDriverRetry || pendingDriverRetry.retrying || !driverId) return;
-                            setPendingDriverRetry((prev) => (prev ? { ...prev, retrying: true } : prev));
+                            if (!pendingDriverRetry || pendingDriverRetry.retrying || !driverId)
+                              return;
+                            setPendingDriverRetry((prev) =>
+                              prev ? { ...prev, retrying: true } : prev
+                            );
                             try {
                               const assignRes = await assignBookingDriverAction({
                                 bookingId: pendingDriverRetry.bookingId,
@@ -3480,7 +3544,8 @@ export function QuickBookingForm({
                                 requestId: crypto.randomUUID(),
                               });
                               if (!assignRes.success) {
-                                const msg = assignRes.error ?? "Driver assignment could not be completed.";
+                                const msg =
+                                  assignRes.error ?? "Driver assignment could not be completed.";
                                 setPendingDriverRetry((prev) =>
                                   prev ? { ...prev, retrying: false, errorMessage: msg } : prev
                                 );
@@ -3504,10 +3569,14 @@ export function QuickBookingForm({
                                 });
                               } else {
                                 toast.success("Driver assigned", {
-                                  description: "Booking and home-service driver dispatch are confirmed.",
+                                  description:
+                                    "Booking and home-service driver dispatch are confirmed.",
                                 });
                                 if (successBehavior === "redirect") {
-                                  const params = new URLSearchParams({ date, bookingId: savedBookingId });
+                                  const params = new URLSearchParams({
+                                    date,
+                                    bookingId: savedBookingId,
+                                  });
                                   router.push(`/crm/bookings?${params.toString()}`);
                                 }
                               }
@@ -3528,7 +3597,9 @@ export function QuickBookingForm({
                           }}
                           className="rounded-md bg-amber-800 px-2.5 py-1.5 text-[11px] font-medium text-white hover:bg-amber-900 disabled:opacity-50"
                         >
-                          {pendingDriverRetry.retrying ? "Retrying Driver…" : "Retry Driver Assignment"}
+                          {pendingDriverRetry.retrying
+                            ? "Retrying Driver…"
+                            : "Retry Driver Assignment"}
                         </button>
                         <button
                           type="button"
@@ -3549,7 +3620,10 @@ export function QuickBookingForm({
                             } else if (onCancel) {
                               onCancel();
                             } else if (successBehavior === "redirect") {
-                              const params = new URLSearchParams({ date, bookingId: savedBookingId });
+                              const params = new URLSearchParams({
+                                date,
+                                bookingId: savedBookingId,
+                              });
                               router.push(`/crm/bookings?${params.toString()}`);
                             }
                           }}
@@ -3569,7 +3643,7 @@ export function QuickBookingForm({
                   data-testid="crm-booking-failure-card"
                   className={cn(
                     "mt-3 rounded-lg border p-2.5 text-xs shadow-xs transition-all",
-                    (unresolvedSubmission || formDiagnostic.retrySafety === "verify_first")
+                    unresolvedSubmission || formDiagnostic.retrySafety === "verify_first"
                       ? "border-amber-300 bg-amber-50 text-amber-950"
                       : formDiagnostic.retrySafety === "do_not_retry"
                         ? "border-red-300 bg-red-50 text-red-950"
@@ -3580,7 +3654,9 @@ export function QuickBookingForm({
                     <AlertTriangle
                       className={cn(
                         "mt-0.5 h-4 w-4 shrink-0",
-                        (unresolvedSubmission || formDiagnostic.retrySafety === "verify_first") ? "text-amber-600" : "text-red-600"
+                        unresolvedSubmission || formDiagnostic.retrySafety === "verify_first"
+                          ? "text-amber-600"
+                          : "text-red-600"
                       )}
                     />
                     <div className="min-w-0 flex-1 space-y-1">
@@ -3593,16 +3669,22 @@ export function QuickBookingForm({
                       <p className="leading-snug text-[var(--cs-text)]">{formDiagnostic.message}</p>
                       {formDiagnostic.correctiveAction ? (
                         <div className="border-t border-black/5 pt-1.5 text-[11px] text-[var(--cs-text-muted)]">
-                          <span className="font-semibold text-[var(--cs-text)]">Suggested action: </span>
+                          <span className="font-semibold text-[var(--cs-text)]">
+                            Suggested action:{" "}
+                          </span>
                           {formDiagnostic.correctiveAction}
                         </div>
                       ) : null}
                       {unresolvedSubmission ? (
                         isDraftModifiedSinceSubmission ? (
                           <div className="mt-2 rounded-md border border-amber-300 bg-amber-100/90 p-2 text-[11px] text-amber-950">
-                            <div className="font-semibold">⚠️ Draft modified during unresolved submission</div>
+                            <div className="font-semibold">
+                              ⚠️ Draft modified during unresolved submission
+                            </div>
                             <p className="mt-0.5 leading-snug">
-                              Changes to this draft cannot bypass the pending submission. You must verify whether the original submission committed before submitting new booking details.
+                              Changes to this draft cannot bypass the pending submission. You must
+                              verify whether the original submission committed before submitting new
+                              booking details.
                             </p>
                             <div className="mt-2 flex flex-wrap gap-2">
                               <button
@@ -3623,12 +3705,15 @@ export function QuickBookingForm({
                           </div>
                         ) : (
                           <div className="mt-1 text-[11px] font-semibold text-amber-800">
-                            ⚠️ Do not resubmit blindly. Check whether the booking was already created before trying again, or use &ldquo;Verify &amp; Replay Booking&rdquo; to safely check if it was saved.
+                            ⚠️ Do not resubmit blindly. Check whether the booking was already
+                            created before trying again, or use &ldquo;Verify &amp; Replay
+                            Booking&rdquo; to safely check if it was saved.
                           </div>
                         )
                       ) : formDiagnostic.retrySafety === "verify_first" ? (
                         <div className="mt-1 text-[11px] font-semibold text-amber-800">
-                          ⚠️ Do not resubmit blindly. Check whether the booking was already created before trying again.
+                          ⚠️ Do not resubmit blindly. Check whether the booking was already created
+                          before trying again.
                         </div>
                       ) : null}
                     </div>

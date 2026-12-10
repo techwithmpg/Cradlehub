@@ -73,7 +73,10 @@ function timeLabel(value: string | null | undefined): string {
   }`;
 }
 
-function computeEndTime(start: string | null | undefined, durationMins: number | null | undefined): string | null {
+function computeEndTime(
+  start: string | null | undefined,
+  durationMins: number | null | undefined
+): string | null {
   if (!start || !durationMins) return null;
   const [hRaw, mRaw] = start.split(":").map(Number);
   if (!Number.isFinite(hRaw)) return null;
@@ -129,11 +132,12 @@ export function CradleFlowBookingDialog({
   const homeService = booking.type === "home_service" || booking.delivery_type === "home_service";
   const stage = getCradleFlowStage(booking);
   const displayStatus = getCradleFlowDisplayStatus(booking);
-  const orderPayable = booking.order_id ? booking.order_total_amount ?? null : null;
-  const displayTotal = booking.order_id ? orderPayable : booking.price_paid ?? null;
+  const orderPayable = booking.order_id ? (booking.order_total_amount ?? null) : null;
+  const displayTotal = booking.order_id ? orderPayable : (booking.price_paid ?? null);
   const paidAmount = getCradleFlowAmountPaid(booking);
   const dueAmount = getCradleFlowBalance(booking);
-  const isPaid = getCradleFlowPaymentStatus(booking) === "paid" || (dueAmount <= 0 && paidAmount > 0);
+  const isPaid =
+    getCradleFlowPaymentStatus(booking) === "paid" || (dueAmount <= 0 && paidAmount > 0);
   const endTimeLabel = computeEndTime(booking.start_time, booking.service_duration ?? 60);
 
   const metadata = booking.metadata ?? {};
@@ -230,7 +234,11 @@ export function CradleFlowBookingDialog({
     {
       key: "arrived",
       label: "Arrived",
-      time: booking.checked_in_at ? timeLabel(booking.checked_in_at) : hasArrived ? "Checked in" : "Pending",
+      time: booking.checked_in_at
+        ? timeLabel(booking.checked_in_at)
+        : hasArrived
+          ? "Checked in"
+          : "Pending",
       done: hasArrived,
       active: hasArrived && !hasStarted,
     },
@@ -277,9 +285,7 @@ export function CradleFlowBookingDialog({
                 Operational State
               </div>
               <div className="mt-1 flex flex-wrap items-center gap-2">
-                <span className="text-base font-extrabold text-[#1E1916]">
-                  {displayStatus}
-                </span>
+                <span className="text-base font-extrabold text-[#1E1916]">{displayStatus}</span>
                 <span
                   className={`rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${
                     partyIdentity.isGuest
@@ -307,9 +313,7 @@ export function CradleFlowBookingDialog({
                 </span>
                 <span
                   className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-extrabold uppercase ${
-                    isPaid
-                      ? "bg-emerald-100 text-emerald-900"
-                      : "bg-amber-100 text-amber-900"
+                    isPaid ? "bg-emerald-100 text-emerald-900" : "bg-amber-100 text-amber-900"
                   }`}
                 >
                   {isPaid ? <CheckCircle2 className="size-3" /> : null}
@@ -318,7 +322,9 @@ export function CradleFlowBookingDialog({
               </div>
               <div className="text-[11px] font-medium tabular-nums text-[#786D61]">
                 {booking.order_id ? "Order: " : ""}
-                <strong className="text-emerald-800">{formatCradleFlowMoney(paidAmount)} paid</strong>
+                <strong className="text-emerald-800">
+                  {formatCradleFlowMoney(paidAmount)} paid
+                </strong>
                 {" · "}
                 <span className={dueAmount > 0 ? "font-bold text-amber-900" : ""}>
                   {formatCradleFlowMoney(dueAmount)} due
@@ -370,17 +376,13 @@ export function CradleFlowBookingDialog({
           {/* Actionable Room / Home Service Location Card */}
           <div
             className={`flex items-center justify-between gap-3 rounded-xl border p-3.5 shadow-2xs ${
-              missingRoom
-                ? "border-amber-300 bg-amber-50/40"
-                : "border-[#E5DEC9] bg-white"
+              missingRoom ? "border-amber-300 bg-amber-50/40" : "border-[#E5DEC9] bg-white"
             }`}
           >
             <div className="flex min-w-0 items-start gap-2.5">
               <span
                 className={`mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg ${
-                  missingRoom
-                    ? "bg-amber-100 text-amber-900"
-                    : "bg-[#F5F2EE] text-[#5C5349]"
+                  missingRoom ? "bg-amber-100 text-amber-900" : "bg-[#F5F2EE] text-[#5C5349]"
                 }`}
               >
                 {homeService ? <Home className="size-4" /> : <MapPin className="size-4" />}
@@ -427,7 +429,9 @@ export function CradleFlowBookingDialog({
               Guest & Service Information
             </span>
             <span className="font-mono text-[11px] font-semibold text-[#786D61]">
-              {booking.order_id ? `Order #${booking.order_id.slice(0, 8)}` : `Booking #${booking.id.slice(0, 8)}`}
+              {booking.order_id
+                ? `Order #${booking.order_id.slice(0, 8)}`
+                : `Booking #${booking.id.slice(0, 8)}`}
             </span>
           </div>
 
@@ -526,9 +530,13 @@ export function CradleFlowBookingDialog({
                 <div className="flex items-center justify-between border-b border-[#F5F2EE] pb-2">
                   <span className="text-[#786D61]">Distance &amp; Travel Fee</span>
                   <strong className="font-bold text-[#1E1916]">
-                    {homeServiceDistanceKm !== null ? `${homeServiceDistanceKm.toFixed(1)} km` : "—"}
+                    {homeServiceDistanceKm !== null
+                      ? `${homeServiceDistanceKm.toFixed(1)} km`
+                      : "—"}
                     {" · "}
-                    {homeServiceTravelFee !== null ? formatCradleFlowMoney(homeServiceTravelFee) : "—"}
+                    {homeServiceTravelFee !== null
+                      ? formatCradleFlowMoney(homeServiceTravelFee)
+                      : "—"}
                   </strong>
                 </div>
               </>
@@ -539,7 +547,9 @@ export function CradleFlowBookingDialog({
                 <FileText className="size-3" />
                 Customer Notes
               </span>
-              <span className={`text-right font-medium ${notes ? "text-[#1E1916]" : "text-[#9C8878] italic"}`}>
+              <span
+                className={`text-right font-medium ${notes ? "text-[#1E1916]" : "text-[#9C8878] italic"}`}
+              >
                 {notes ?? "No special notes recorded"}
               </span>
             </div>
@@ -574,13 +584,9 @@ export function CradleFlowBookingDialog({
                   <span className="text-[10px] font-extrabold uppercase tracking-wide">
                     {idx + 1}. {step.label}
                   </span>
-                  {step.done ? (
-                    <CheckCircle2 className="size-3 shrink-0 text-[#1F4E33]" />
-                  ) : null}
+                  {step.done ? <CheckCircle2 className="size-3 shrink-0 text-[#1F4E33]" /> : null}
                 </div>
-                <div className="mt-0.5 truncate text-[11px] font-semibold">
-                  {step.time}
-                </div>
+                <div className="mt-0.5 truncate text-[11px] font-semibold">{step.time}</div>
               </div>
             ))}
           </div>
@@ -641,15 +647,16 @@ export function CradleFlowBookingDialog({
             <div className="flex items-start gap-2">
               <AlertTriangle className="mt-0.5 size-4 shrink-0 text-rose-700" />
               <div>
-                <div className="font-extrabold">
-                  Cancel Booking for {recipientName}?
-                </div>
+                <div className="font-extrabold">Cancel Booking for {recipientName}?</div>
                 <p className="mt-0.5 text-[11px] text-rose-900">
-                  This releases the therapist and room slot for this appointment only. Other guests in a group order remain intact.
+                  This releases the therapist and room slot for this appointment only. Other guests
+                  in a group order remain intact.
                 </p>
                 {paidAmount > 0 ? (
                   <p className="mt-1.5 rounded-lg border border-rose-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-rose-900">
-                    Financial Notice: {formatCradleFlowMoney(paidAmount)} is already recorded as PAID. Cancelling does not automatically issue a refund — reconcile any refund or credit in Cash Flow.
+                    Financial Notice: {formatCradleFlowMoney(paidAmount)} is already recorded as
+                    PAID. Cancelling does not automatically issue a refund — reconcile any refund or
+                    credit in Cash Flow.
                   </p>
                 ) : null}
               </div>

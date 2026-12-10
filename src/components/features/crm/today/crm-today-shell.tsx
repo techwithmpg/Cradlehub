@@ -177,8 +177,7 @@ export function CrmTodayShell({
     );
 
   const activeData = data ?? fallbackOperationalData;
-  const branchId =
-    attendanceScanFeed.branchId ?? activeData.queueData[0]?.branch_id ?? null;
+  const branchId = attendanceScanFeed.branchId ?? activeData.queueData[0]?.branch_id ?? null;
 
   useWorkspaceEntityDelta(branchId, (delta) => {
     if (delta.kind === "booking.status_patched" || delta.kind === "booking.upserted") {
