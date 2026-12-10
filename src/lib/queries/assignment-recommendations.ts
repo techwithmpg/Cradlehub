@@ -20,6 +20,7 @@ import type {
 } from "@/lib/assignments/recommendation-engine";
 import { isOperationalStaff, type OperationalStaffFlags } from "@/lib/staff/operational-staff";
 import { getActiveAssistanceAssignmentsForBranchDate } from "@/lib/staff/interbranch-assistance-eligibility";
+import { getDayOfWeekFromYmd } from "@/lib/engine/slot-time";
 import type { Json } from "@/types/supabase";
 
 // ── Types ──────────────────────────────────────────────────────────────────────
@@ -287,18 +288,24 @@ export async function getDriverConflictBookings(
   const supabase = options.supabase ?? (await createClient());
   const { data, error } = await supabase
     .from("bookings")
-    .select("id, driver_id, start_time, end_time, status")
+    .select(
+      "id, order_id, driver_id, start_time, end_time, status, travel_buffer_mins, booking_progress_status, metadata"
+    )
     .eq("branch_id", branchId)
     .eq("booking_date", date)
-    .not("status", "in", '("cancelled","no_show")')
+    .not("status", "in", '("cancelled","no_show","expired")')
     .not("driver_id", "is", null);
 
   if (error) throw new Error(error.message);
   return (data ?? []).map((b) => ({
     booking_id: b.id,
+    order_id: b.order_id ?? null,
     staff_id: b.driver_id as string,
     start_time: b.start_time,
     end_time: b.end_time ?? b.start_time,
+    travel_buffer_mins: b.travel_buffer_mins ?? null,
+    booking_progress_status: b.booking_progress_status ?? null,
+    metadata: b.metadata ?? null,
     status: b.status,
   }));
 }
@@ -474,11 +481,15 @@ async function buildContextFromBooking(
   const isHomeService = booking.delivery_type === "home_service" || booking.type === "home_service";
 
   return {
+    branchId: booking.branch_id,
     bookingDate: date,
     bookingStartTime: booking.start_time,
     bookingEndTime: booking.end_time || booking.start_time,
     bookingMode: resolveRecommendationBookingMode(booking),
     isHomeService,
+    targetBookingIds: [booking.id],
+    targetOrderId: (booking as { order_id?: string | null }).order_id ?? null,
+    travelBufferMins: (booking as { travel_buffer_mins?: number | null }).travel_buffer_mins ?? null,
     service: service
       ? {
           id: service.id,
@@ -524,4 +535,58 @@ export async function buildDriverRecommendationContext(
   const booking = await getBookingForRecommendation(bookingId, options);
   if (!booking) return null;
   return buildContextFromBooking({ ...booking, ...overrides }, "driver", options);
+}
+
+export async function buildProspectiveDriverRecommendationContext(
+  input: {
+    branchId: string;
+    bookingDate: string;
+    startTime: string;
+    endTime: string;
+    travelBufferMins?: number | null;
+    attendeeCount?: number | null;
+    orderId?: string | null;
+    excludeBookingId?: string | null;
+    vehicleJourneyId?: string | null;
+  },
+  options: RecommendationQueryOptions = {}
+): Promise<RecommendationContext> {
+  const dayOfWeek = getDayOfWeekFromYmd(input.bookingDate);
+  const staffList = await getBranchStaffForScoring(input.branchId, options);
+  const staffIds = staffList.map((s) => s.id);
+
+  const [schedules, overrides, blockedTimes, checkins, existingBookings, preferences] =
+    await Promise.all([
+      getStaffSchedulesForScoring(staffIds, dayOfWeek, options),
+      getScheduleOverridesForScoring(staffIds, input.bookingDate, options),
+      getBlockedTimesForScoring(staffIds, input.bookingDate, options),
+      getCheckinsForScoring(input.branchId, input.bookingDate, options),
+      getDriverConflictBookings(input.branchId, input.bookingDate, options),
+      getStaffPreferencesForScoring(staffIds, options),
+    ]);
+
+  return {
+    branchId: input.branchId,
+    bookingDate: input.bookingDate,
+    bookingStartTime: input.startTime,
+    bookingEndTime: input.endTime,
+    bookingMode: "home_service",
+    isHomeService: true,
+    targetBookingIds: input.excludeBookingId ? [input.excludeBookingId] : [],
+    targetOrderId: input.orderId ?? null,
+    targetVehicleJourneyId: input.vehicleJourneyId ?? null,
+    travelBufferMins: input.travelBufferMins ?? null,
+    requestedPassengerCount: input.attendeeCount && input.attendeeCount > 0 ? input.attendeeCount : 1,
+    service: null,
+    staffList,
+    staffServices: [],
+    schedules,
+    overrides,
+    blockedTimes,
+    checkins,
+    existingBookings: input.excludeBookingId
+      ? existingBookings.filter((row) => row.booking_id !== input.excludeBookingId)
+      : existingBookings,
+    preferences,
+  };
 }

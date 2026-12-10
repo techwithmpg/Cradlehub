@@ -15,6 +15,7 @@ import {
   Search,
   CreditCard,
   Trash2,
+  Truck,
   User,
   Users,
   X,
@@ -23,6 +24,9 @@ import { toast } from "sonner";
 import { notifyBookingsChanged } from "@/lib/bookings/bookings-client-events";
 import { getBranchWalkInDefaults, parseBookingTime } from "@/lib/bookings/booking-clock-time";
 import { createInhouseBookingMultiAction } from "@/lib/actions/inhouse-booking";
+import { assignBookingDriverAction } from "@/lib/actions/driver-actions";
+import { getProspectiveDriverRecommendationsAction } from "@/lib/actions/assignment-recommendations";
+import type { ScoredStaff } from "@/lib/assignments/recommendation-engine";
 import {
   rescheduleBookingAction,
   updateBookingNotesAction,
@@ -109,6 +113,7 @@ type QuickBookingFormProps = {
   initialPhone?: string;
   initialServiceId?: string;
   initialStaffId?: string;
+  initialDriverId?: string;
   initialResourceId?: string;
   initialDate?: string;
   initialTime?: string;
@@ -129,6 +134,9 @@ type QuickBookingFormProps = {
     customerId?: string;
     isHomeService: boolean;
     warning?: string;
+    driverId?: string | null;
+    driverAssignmentStatus?: "assigned" | "attention_required" | "unassigned";
+    driverAssignmentError?: string | null;
   }) => void;
   onDirtyChange?: (dirty: boolean) => void;
   onGroupBookingChange?: (groupBooking: boolean) => void;
@@ -202,6 +210,7 @@ type FieldErrors = Partial<
     | "phone"
     | "service"
     | "staffId"
+    | "driverId"
     | "date"
     | "time"
     | "homeServiceAddress"
@@ -356,6 +365,7 @@ export function QuickBookingForm({
   initialPhone = "",
   initialServiceId = "",
   initialStaffId = "",
+  initialDriverId = "",
   initialResourceId = "",
   initialDate,
   initialTime,
@@ -509,6 +519,18 @@ export function QuickBookingForm({
   const [loadingNextSlot, setLoadingNextSlot] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [slotChecking, setSlotChecking] = useState(false);
+  const [driverId, setDriverId] = useState(initialDriverId ?? "");
+  const [driverRecommendations, setDriverRecommendations] = useState<ScoredStaff[]>([]);
+  const [driverLoading, setDriverLoading] = useState(false);
+  const [driverFetchError, setDriverFetchError] = useState("");
+  const [pendingDriverRetry, setPendingDriverRetry] = useState<{
+    bookingId: string;
+    orderId: string | null;
+    serviceLineIds: string[];
+    errorMessage: string;
+    retrying: boolean;
+  } | null>(null);
+  const driverRequestSeq = useRef(0);
 
   useEffect(() => {
     if (additionalGuests.length === 0) return;
@@ -592,6 +614,83 @@ export function QuickBookingForm({
       : `${selectedServiceCount} service${selectedServiceCount === 1 ? "" : "s"} · ${formatServiceDuration(totalDurationMinutes)} · ${formatCurrency(totalPrice)}`;
   const selectedStaff = staff.find((member) => member.id === staffId) ?? null;
   const selectedResource = resources.find((resource) => resource.id === resourceId) ?? null;
+
+  const groupMaxDurationMinutes = useMemo(() => {
+    if (!groupBooking) return totalDurationMinutes > 0 ? totalDurationMinutes : 60;
+    const durations = attendeeDrafts.map((attendee) =>
+      attendee.serviceIds.reduce((sum, id) => {
+        const svc = services.find((service) => service.id === id);
+        if (!svc) return sum;
+        const quote = lineQuotes[`${attendee.id}:${id}`];
+        return sum + (quote?.selectedDurationMinutes ?? svc.durationMinutes);
+      }, 0)
+    );
+    return Math.max(...durations, 60);
+  }, [attendeeDrafts, groupBooking, lineQuotes, services, totalDurationMinutes]);
+
+  useEffect(() => {
+    if (!isHomeService && driverId) {
+      setDriverId("");
+    }
+  }, [isHomeService, driverId]);
+
+  useEffect(() => {
+    if (!isHomeService || rescheduleBookingId || !branchId || !date || !time) {
+      setDriverRecommendations([]);
+      setDriverFetchError("");
+      return;
+    }
+
+    const parsedTime = parseBookingTime(time);
+    if (!parsedTime.ok) return;
+
+    const seq = ++driverRequestSeq.current;
+    setDriverLoading(true);
+    setDriverFetchError("");
+
+    void getProspectiveDriverRecommendationsAction({
+      branchId,
+      bookingDate: date,
+      startTime: parsedTime.value.canonicalTime,
+      durationMinutes: Math.max(15, groupMaxDurationMinutes || 60),
+      attendeeCount: groupBooking ? Math.max(1, attendeeDrafts.length) : 1,
+    })
+      .then((res) => {
+        if (seq !== driverRequestSeq.current) return;
+        if (res.success) {
+          setDriverRecommendations(res.data.drivers);
+        } else {
+          setDriverRecommendations([]);
+          setDriverFetchError(res.error);
+        }
+      })
+      .catch(() => {
+        if (seq !== driverRequestSeq.current) return;
+        setDriverRecommendations([]);
+        setDriverFetchError("Could not load driver availability right now.");
+      })
+      .finally(() => {
+        if (seq === driverRequestSeq.current) setDriverLoading(false);
+      });
+  }, [
+    isHomeService,
+    rescheduleBookingId,
+    branchId,
+    date,
+    time,
+    groupMaxDurationMinutes,
+    groupBooking,
+    attendeeDrafts.length,
+    homeServicePlace?.placeId,
+  ]);
+
+  const selectedDriverRec = useMemo(
+    () => (driverId ? (driverRecommendations.find((d) => d.staffId === driverId) ?? null) : null),
+    [driverId, driverRecommendations]
+  );
+  const selectedDriverUnavailable = Boolean(
+    driverId && !driverLoading && selectedDriverRec && selectedDriverRec.status === "unavailable"
+  );
   const providerCandidates = useMemo(() => staff, [staff]);
   const availableStaffIdSet = useMemo(() => new Set(availableStaffIds), [availableStaffIds]);
   const providerById = useMemo(
@@ -1486,6 +1585,7 @@ export function QuickBookingForm({
         })),
       }),
       staffId: staffId || undefined,
+      ...(isHomeService ? { driverId: driverId || null } : {}),
       customerRequestedTherapist: groupBooking ? false : Boolean(staffId && customerRequestedTherapist),
       resourceId: isHomeService || groupBooking ? undefined : resourceId || undefined,
       date,
@@ -1812,6 +1912,17 @@ export function QuickBookingForm({
         return;
       }
 
+      if (pendingDriverRetry) return;
+
+      if (isHomeService && driverId && selectedDriverUnavailable) {
+        const conflictMsg =
+          selectedDriverRec?.warnings[0] ??
+          "Selected driver has a schedule or transport conflict for this time. Choose another driver or Assign later.";
+        setFieldErrors((current) => ({ ...current, driverId: conflictMsg }));
+        setFormError(conflictMsg);
+        return;
+      }
+
       const bookingInput = buildBookingInputDraft();
       const fingerprint = currentDraftFingerprint;
       if (unresolvedSubmission) {
@@ -1868,6 +1979,32 @@ export function QuickBookingForm({
       submissionKey.current = null;
       setUnresolvedSubmission(null);
       notifyBookingsChanged();
+
+      if (result.driverAssignmentStatus === "attention_required") {
+        setFormError("");
+        setFormDiagnostic(null);
+        setPendingDriverRetry({
+          bookingId: result.bookingId,
+          orderId: result.orderId ?? null,
+          serviceLineIds: result.serviceLineIds ?? [result.bookingId],
+          errorMessage:
+            result.driverAssignmentError ?? "Driver assignment could not be confirmed automatically.",
+          retrying: false,
+        });
+        onSuccess?.({
+          bookingId: result.bookingId,
+          date,
+          mode,
+          customerId: selectedCustomer?.id,
+          isHomeService,
+          warning: result.warning,
+          driverId: null,
+          driverAssignmentStatus: "attention_required",
+          driverAssignmentError: result.driverAssignmentError ?? null,
+        });
+        return;
+      }
+
       if (onSuccess) {
         onSuccess({
           bookingId: result.bookingId,
@@ -1876,6 +2013,9 @@ export function QuickBookingForm({
           customerId: selectedCustomer?.id,
           isHomeService,
           warning: result.warning,
+          driverId: result.driverId ?? null,
+          driverAssignmentStatus: result.driverAssignmentStatus,
+          driverAssignmentError: result.driverAssignmentError ?? null,
         });
       } else {
         toast.success("Booking saved", {
@@ -2345,6 +2485,81 @@ export function QuickBookingForm({
                   Assigned automatically · review after Save
                 </div>
               )}
+            </div>
+          ) : !rescheduleBookingId ? (
+            <div className="min-w-0" data-testid="quick-booking-driver-section">
+              <div className="flex items-center justify-between gap-2">
+                <FieldLabel icon={<Truck size={13} />} label="Driver (Optional)" />
+                {driverId ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDriverId("");
+                      setFieldErrors((current) => ({ ...current, driverId: undefined }));
+                    }}
+                    disabled={isSaving || Boolean(pendingDriverRetry?.retrying)}
+                    className="text-[11px] font-medium text-[#7C4B2C] hover:underline"
+                    aria-label="Clear driver selection"
+                  >
+                    Clear
+                  </button>
+                ) : null}
+              </div>
+              <select
+                value={driverId}
+                onChange={(event) => {
+                  setDriverId(event.target.value);
+                  setFieldErrors((current) => ({ ...current, driverId: undefined }));
+                }}
+                disabled={isSaving || Boolean(pendingDriverRetry?.retrying)}
+                aria-label="Home-service driver"
+                className={cn(selectClassName(Boolean(fieldErrors.driverId)), "h-8 text-xs")}
+              >
+                <option value="">Assign driver later</option>
+                {driverId &&
+                !driverRecommendations.some((candidate) => candidate.staffId === driverId) ? (
+                  <option value={driverId}>
+                    {staff.find((member) => member.id === driverId)?.name || "Selected driver"}
+                  </option>
+                ) : null}
+                {driverRecommendations.map((candidate) => {
+                  const statusText =
+                    candidate.eligibilityStatusLabel ??
+                    (candidate.status === "unavailable"
+                      ? "Unavailable"
+                      : "Available for selected time");
+                  return (
+                    <option
+                      key={candidate.staffId}
+                      value={candidate.staffId}
+                      disabled={candidate.status === "unavailable"}
+                    >
+                      {candidate.displayName} · {statusText}
+                    </option>
+                  );
+                })}
+              </select>
+              {driverLoading ? (
+                <p className="mt-1 text-[10px] text-[var(--cs-text-muted)]">Checking driver availability…</p>
+              ) : driverFetchError ? (
+                <p className="mt-1 text-[10px] text-amber-800">{driverFetchError}</p>
+              ) : !driverId ? (
+                <p className="mt-1 text-[10px] text-[var(--cs-text-muted)]">
+                  Assign later · can be assigned anytime in Cradle Intake or Dispatch.
+                </p>
+              ) : selectedDriverUnavailable ? (
+                <p role="alert" className="mt-1 text-[10px] font-medium text-[var(--cs-danger-text)]">
+                  {selectedDriverRec?.warnings[0] ??
+                    selectedDriverRec?.eligibilityStatusLabel ??
+                    "Selected driver is unavailable for this window."}
+                </p>
+              ) : selectedDriverRec ? (
+                <p className="mt-1 text-[10px] font-medium text-emerald-700">
+                  {selectedDriverRec.eligibilityStatusLabel ?? "Available for selected time"}
+                  {selectedDriverRec.warnings[0] ? ` · ${selectedDriverRec.warnings[0]}` : ""}
+                </p>
+              ) : null}
+              <FieldError message={fieldErrors.driverId} />
             </div>
           ) : null}
           <div className="min-w-0">
@@ -3230,6 +3445,123 @@ export function QuickBookingForm({
                   <FieldError message={fieldErrors.paymentMethod} />
                 </>
               )}
+              {pendingDriverRetry ? (
+                <div
+                  role="alert"
+                  data-testid="driver-assignment-attention-card"
+                  className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950"
+                >
+                  <div className="flex items-start gap-2">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <div className="font-semibold text-[13px]">
+                        Booking created. Driver assignment requires attention.
+                      </div>
+                      <p className="leading-snug text-amber-900">
+                        {pendingDriverRetry.errorMessage}
+                      </p>
+                      <p className="text-[11px] text-amber-800">
+                        Booking reference is saved. Choose a driver above and retry driver assignment only — do not create a duplicate booking.
+                      </p>
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        <button
+                          type="button"
+                          disabled={pendingDriverRetry.retrying || !driverId || selectedDriverUnavailable}
+                          onClick={async () => {
+                            if (!pendingDriverRetry || pendingDriverRetry.retrying || !driverId) return;
+                            setPendingDriverRetry((prev) => (prev ? { ...prev, retrying: true } : prev));
+                            try {
+                              const assignRes = await assignBookingDriverAction({
+                                bookingId: pendingDriverRetry.bookingId,
+                                bookingIds: pendingDriverRetry.serviceLineIds,
+                                driverId,
+                                applyToGroupOrder: true,
+                                expectedDriverId: null,
+                                requestId: crypto.randomUUID(),
+                              });
+                              if (!assignRes.success) {
+                                const msg = assignRes.error ?? "Driver assignment could not be completed.";
+                                setPendingDriverRetry((prev) =>
+                                  prev ? { ...prev, retrying: false, errorMessage: msg } : prev
+                                );
+                                toast.error("Driver assignment still needs attention", {
+                                  description: msg,
+                                });
+                                return;
+                              }
+                              const savedBookingId = pendingDriverRetry.bookingId;
+                              setPendingDriverRetry(null);
+                              notifyBookingsChanged();
+                              if (onSuccess) {
+                                onSuccess({
+                                  bookingId: savedBookingId,
+                                  date,
+                                  mode,
+                                  customerId: selectedCustomer?.id,
+                                  isHomeService,
+                                  driverId,
+                                  driverAssignmentStatus: "assigned",
+                                });
+                              } else {
+                                toast.success("Driver assigned", {
+                                  description: "Booking and home-service driver dispatch are confirmed.",
+                                });
+                                if (successBehavior === "redirect") {
+                                  const params = new URLSearchParams({ date, bookingId: savedBookingId });
+                                  router.push(`/crm/bookings?${params.toString()}`);
+                                }
+                              }
+                            } catch (retryErr) {
+                              setPendingDriverRetry((prev) =>
+                                prev
+                                  ? {
+                                      ...prev,
+                                      retrying: false,
+                                      errorMessage:
+                                        retryErr instanceof Error
+                                          ? retryErr.message
+                                          : "Driver retry failed.",
+                                    }
+                                  : prev
+                              );
+                            }
+                          }}
+                          className="rounded-md bg-amber-800 px-2.5 py-1.5 text-[11px] font-medium text-white hover:bg-amber-900 disabled:opacity-50"
+                        >
+                          {pendingDriverRetry.retrying ? "Retrying Driver…" : "Retry Driver Assignment"}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={pendingDriverRetry.retrying}
+                          onClick={() => {
+                            const savedBookingId = pendingDriverRetry.bookingId;
+                            setPendingDriverRetry(null);
+                            if (onSuccess) {
+                              onSuccess({
+                                bookingId: savedBookingId,
+                                date,
+                                mode,
+                                customerId: selectedCustomer?.id,
+                                isHomeService,
+                                driverId: null,
+                                driverAssignmentStatus: "unassigned",
+                              });
+                            } else if (onCancel) {
+                              onCancel();
+                            } else if (successBehavior === "redirect") {
+                              const params = new URLSearchParams({ date, bookingId: savedBookingId });
+                              router.push(`/crm/bookings?${params.toString()}`);
+                            }
+                          }}
+                          className="rounded-md border border-amber-700/40 bg-white px-2.5 py-1.5 text-[11px] font-medium text-amber-900 hover:bg-amber-100 disabled:opacity-50"
+                        >
+                          Assign Later &amp; Finish
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ) : null}
               {formDiagnostic ? (
                 <div
                   role="alert"
@@ -3319,7 +3651,8 @@ export function QuickBookingForm({
                     isSaving ||
                     slotChecking ||
                     loadingCustomerIdentity ||
-                    isDraftModifiedSinceSubmission
+                    isDraftModifiedSinceSubmission ||
+                    Boolean(pendingDriverRetry)
                   }
                   className="cs-btn h-9 flex-1 rounded-lg bg-[#006044] text-xs text-white disabled:opacity-60"
                 >

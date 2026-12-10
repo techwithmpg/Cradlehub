@@ -106,7 +106,7 @@ export function AssignmentRecommendationCard({
               }}
             >
               <Icon size={10} />
-              {candidate.status}
+              {candidate.eligibilityStatusLabel ?? candidate.status}
             </span>
             {candidate.queuePosition !== undefined && candidate.queuePosition !== null && (
               <span

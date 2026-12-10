@@ -8,7 +8,9 @@ import { z } from "zod";
 import {
   buildRecommendationContext,
   buildDriverRecommendationContext,
+  buildProspectiveDriverRecommendationContext,
 } from "@/lib/queries/assignment-recommendations";
+import { timeToMinutes } from "@/lib/utils/time-format";
 import {
   scoreTherapistCandidates,
   scoreDriverCandidates,
@@ -218,5 +220,77 @@ export async function getDriverRecommendationsAction(
       bookingId: (rawInput as { bookingId?: string })?.bookingId,
     });
     return { success: false, error: "Failed to generate driver recommendations" };
+  }
+}
+
+const prospectiveDriverSchema = z.object({
+  branchId: z.string().uuid().optional(),
+  bookingDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Valid booking date is required"),
+  startTime: z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/, "Valid start time is required"),
+  endTime: z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/).optional(),
+  durationMinutes: z.number().int().min(15).max(720).optional(),
+  travelBufferMins: z.number().int().min(0).max(240).nullable().optional(),
+  attendeeCount: z.number().int().min(1).max(12).optional(),
+  orderId: z.string().uuid().nullable().optional(),
+  excludeBookingId: z.string().uuid().nullable().optional(),
+  vehicleJourneyId: z.string().uuid().nullable().optional(),
+});
+
+function computeEndTimeFromStartAndDuration(startTime: string, durationMinutes: number): string {
+  const startMin = timeToMinutes(startTime) ?? 0;
+  const total = (startMin + durationMinutes) % (24 * 60);
+  const hh = String(Math.floor(total / 60)).padStart(2, "0");
+  const mm = String(total % 60).padStart(2, "0");
+  return `${hh}:${mm}:00`;
+}
+
+export async function getProspectiveDriverRecommendationsAction(
+  rawInput: unknown
+): Promise<RecommendationActionResult> {
+  const parsed = prospectiveDriverSchema.safeParse(rawInput);
+  if (!parsed.success) {
+    return { success: false, error: parsed.error.issues[0]?.message ?? "Invalid input" };
+  }
+
+  const ctx = await requireRecommendationAccess();
+  if ("error" in ctx) return { success: false, error: ctx.error };
+
+  try {
+    const targetBranchId = parsed.data.branchId ?? ctx.me.branch_id;
+    const isOwner = ctx.me.system_role === "owner";
+    if (!isOwner && ctx.me.branch_id !== targetBranchId) {
+      return { success: false, error: "Cannot load drivers for another branch" };
+    }
+
+    const startTime =
+      parsed.data.startTime.length === 5 ? `${parsed.data.startTime}:00` : parsed.data.startTime;
+    const endTime = parsed.data.endTime
+      ? parsed.data.endTime.length === 5
+        ? `${parsed.data.endTime}:00`
+        : parsed.data.endTime
+      : computeEndTimeFromStartAndDuration(startTime, parsed.data.durationMinutes ?? 60);
+
+    const driverCtx = await buildProspectiveDriverRecommendationContext(
+      {
+        branchId: targetBranchId,
+        bookingDate: parsed.data.bookingDate,
+        startTime,
+        endTime,
+        travelBufferMins: parsed.data.travelBufferMins ?? null,
+        attendeeCount: parsed.data.attendeeCount ?? 1,
+        orderId: parsed.data.orderId ?? null,
+        excludeBookingId: parsed.data.excludeBookingId ?? null,
+        vehicleJourneyId: parsed.data.vehicleJourneyId ?? null,
+      },
+      { supabase: ctx.supabase }
+    );
+
+    const drivers = scoreDriverCandidates(driverCtx);
+    return { success: true, data: { therapists: [], drivers } };
+  } catch (error) {
+    logError("Prospective driver recommendation failed", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return { success: false, error: "Failed to generate prospective driver recommendations" };
   }
 }

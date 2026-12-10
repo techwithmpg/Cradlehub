@@ -41,6 +41,14 @@ export type CradleFlowBooking = ControlBooking & {
   session_completed_at?: string | null;
   created_at?: string | null;
   metadata?: Record<string, unknown> | null;
+  driver_id?: string | null;
+  driver_name?: string | null;
+  no_driver_warning?: boolean;
+  journey_stage?: string | null;
+  journey_locked?: boolean;
+  journey_lock_reason?: string | null;
+  vehicle_journey_id?: string | null;
+  collection_decision?: string | null;
 };
 
 /** A service line belongs to the named attendee; the customer record can be its payer/booker. */

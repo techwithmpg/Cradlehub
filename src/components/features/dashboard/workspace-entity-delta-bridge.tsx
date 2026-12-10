@@ -60,6 +60,7 @@ export function WorkspaceEntityDeltaBridge({ branchId }: { branchId: string }) {
                     ? Number(row.amount_paid)
                     : null,
               staffId: typeof row.staff_id === "string" ? row.staff_id : null,
+              driverId: typeof row.driver_id === "string" ? row.driver_id : null,
               resourceId: typeof row.resource_id === "string" ? row.resource_id : null,
               startTime: typeof row.start_time === "string" ? row.start_time : undefined,
               endTime: typeof row.end_time === "string" ? row.end_time : undefined,

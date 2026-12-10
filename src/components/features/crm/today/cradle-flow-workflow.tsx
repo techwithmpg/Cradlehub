@@ -52,6 +52,7 @@ export function CradleFlowWorkflow({
   onPrimary,
   onAssignRoom,
   onAssignTherapist,
+  onAssignDriver,
   activeBookingId,
   bookingConflictsById,
   filter,
@@ -67,6 +68,7 @@ export function CradleFlowWorkflow({
   onPrimary: (booking: CradleFlowBooking) => void;
   onAssignRoom: (booking: CradleFlowBooking) => void;
   onAssignTherapist: (booking: CradleFlowBooking) => void;
+  onAssignDriver?: (booking: CradleFlowBooking) => void;
   activeBookingId: string | null;
   bookingConflictsById?: Map<string, PredictiveConflictItem[]>;
   filter: CradleFlowFilter;
@@ -180,6 +182,7 @@ export function CradleFlowWorkflow({
                   onPrimary={onPrimary}
                   onAssignRoom={onAssignRoom}
                   onAssignTherapist={onAssignTherapist}
+                  onAssignDriver={onAssignDriver}
                   primaryPending={activeBookingId === group.primaryBookingId}
                   optimizationConflicts={groupConflicts}
                 />

@@ -79,6 +79,7 @@ export async function createInhouseBookingMultiAction(
     staff,
     staffRole,
     isDevBypass,
+    supabase,
   };
 
   return executeInhouseBookingCreation(rawInput, operator);

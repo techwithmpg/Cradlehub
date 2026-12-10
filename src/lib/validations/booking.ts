@@ -193,6 +193,7 @@ export const createInhouseBookingMultiSchema = z
     homeServiceMapUrl: z.string().url().max(1000).optional(),
     // Optional, explicitly authorized full advance payment at booking creation.
     paymentReceived: z.boolean().optional(),
+    driverId: uuid.optional().nullable(),
     paymentMethod: z
       .enum(["cash", "gcash", "maya", "card", "other"], {
         message: "Please select a payment method.",
@@ -277,6 +278,14 @@ export const createInhouseBookingMultiSchema = z
           path: ["phone"],
         });
       }
+    }
+
+    if (deliveryType !== "home_service" && data.driverId) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Driver assignment is only available for home-service bookings.",
+        path: ["driverId"],
+      });
     }
 
     if (deliveryType === "home_service" && !isPreciseHomeServiceLocation(data)) {

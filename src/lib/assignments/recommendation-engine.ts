@@ -5,6 +5,14 @@ import {
   staffTypeCanPerformService,
   type ServiceCapabilityContext,
 } from "@/lib/staff/service-providers";
+import {
+  evaluateDriverEligibilityForWindow,
+  parseDriverVehicleCapacity,
+  type DriverBlockedTimeRow,
+  type DriverOverrideRow,
+  type DriverScheduleRow,
+  type DriverTripForConflictCheck,
+} from "@/lib/home-service/driver-eligibility";
 import { isAttendanceEnforcementEnabled } from "@/lib/config/mvp-flags";
 import {
   doesDurationFitWithinScheduleWindows,
@@ -39,6 +47,8 @@ export type ScoredStaff = {
   checkedInAt?: string | null;
   attendanceState?: "checked_in" | "checked_out" | "not_arrived" | "unknown";
   workloadCount?: number;
+  eligibilityStatusLabel?: string;
+  eligibilityCode?: string;
 };
 
 export type StaffForScoring = {
@@ -95,9 +105,13 @@ export type CheckinForScoring = {
 
 export type ConflictBooking = {
   booking_id?: string;
+  order_id?: string | null;
   staff_id: string;
   start_time: string;
   end_time: string;
+  travel_buffer_mins?: number | null;
+  booking_progress_status?: string | null;
+  metadata?: unknown;
   status: string;
 };
 
@@ -120,11 +134,17 @@ export type ServiceContext = ServiceCapabilityContext & {
 };
 
 export type RecommendationContext = {
+  branchId?: string;
   bookingDate: string;
   bookingStartTime: string;
   bookingEndTime: string;
   bookingMode: RecommendationBookingMode;
   isHomeService: boolean;
+  targetBookingIds?: string[];
+  targetOrderId?: string | null;
+  targetVehicleJourneyId?: string | null;
+  travelBufferMins?: number | null;
+  requestedPassengerCount?: number;
   service: ServiceContext | null;
   staffList: StaffForScoring[];
   staffServices: StaffServiceMapping[];
@@ -705,8 +725,173 @@ export function scoreTherapistCandidates(ctx: RecommendationContext): ScoredStaf
   return candidates.sort((a, b) => b.score - a.score);
 }
 
+function extractCollectionDecisionFromMeta(metadata: unknown): string | null {
+  if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) return null;
+  const dc = (metadata as Record<string, unknown>).driver_collection;
+  if (!dc || typeof dc !== "object" || Array.isArray(dc)) return null;
+  return typeof (dc as Record<string, unknown>).decision === "string"
+    ? ((dc as Record<string, unknown>).decision as string)
+    : null;
+}
+
+function extractVehicleJourneyFromMeta(metadata: unknown): string | null {
+  if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) return null;
+  const o4Plan = (metadata as Record<string, unknown>).o4_plan;
+  if (!o4Plan || typeof o4Plan !== "object" || Array.isArray(o4Plan)) return null;
+  return typeof (o4Plan as Record<string, unknown>).vehicleJourneyId === "string"
+    ? ((o4Plan as Record<string, unknown>).vehicleJourneyId as string)
+    : null;
+}
+
 export function scoreDriverCandidates(ctx: RecommendationContext): ScoredStaff[] {
-  const candidates = ctx.staffList.filter((s) => isDriver(s)).map((s) => scoreDriver(s, ctx));
+  const staffById = new Map(ctx.staffList.map((s) => [s.id, s]));
+  const driverSchedules: DriverScheduleRow[] = ctx.schedules.map((s) => ({
+    id: s.id ?? undefined,
+    staff_id: s.staff_id,
+    day_of_week: s.day_of_week,
+    shift_type: s.shift_type,
+    start_time: s.start_time,
+    end_time: s.end_time,
+    is_active: s.is_active,
+    window_order: s.window_order ?? undefined,
+    ends_next_day: s.ends_next_day ?? undefined,
+  }));
+  const driverOverrides: DriverOverrideRow[] = ctx.overrides.map((ov) => ({
+    staff_id: ov.staff_id,
+    override_date: ov.override_date,
+    is_day_off: ov.is_day_off,
+    shift_type: ov.shift_type,
+    start_time: ov.start_time,
+    end_time: ov.end_time,
+  }));
+  const driverBlockedTimes: DriverBlockedTimeRow[] = ctx.blockedTimes.map((bt) => ({
+    staff_id: bt.staff_id,
+    block_date: bt.block_date,
+    start_time: bt.start_time,
+    end_time: bt.end_time,
+  }));
+  const existingTrips: DriverTripForConflictCheck[] = ctx.existingBookings.map((b) => ({
+    bookingId: b.booking_id ?? `${b.staff_id}:${b.start_time}`,
+    orderId: b.order_id ?? null,
+    driverId: b.staff_id,
+    vehicleJourneyId: extractVehicleJourneyFromMeta(b.metadata),
+    startTime: b.start_time,
+    endTime: b.end_time,
+    travelBufferMins: b.travel_buffer_mins ?? null,
+    status: b.status,
+    bookingProgressStatus: b.booking_progress_status ?? null,
+    collectionDecision: extractCollectionDecisionFromMeta(b.metadata),
+  }));
+
+  const businessDate = getBranchBusinessDate();
+
+  const candidates = ctx.staffList
+    .filter((s) => isDriver(s))
+    .map((s) => {
+      const scored = scoreDriver(s, ctx);
+      const staff = staffById.get(s.id) ?? s;
+      const targetBranchId = ctx.branchId ?? staff.branch_id;
+
+      if (ctx.bookingEndTime && ctx.bookingEndTime !== ctx.bookingStartTime) {
+        const eligibility = evaluateDriverEligibilityForWindow({
+          driver: staff,
+          targetBranchId,
+          bookingDate: ctx.bookingDate,
+          businessDate,
+          startTime: ctx.bookingStartTime,
+          endTime: ctx.bookingEndTime,
+          travelBufferMins: ctx.travelBufferMins ?? null,
+          targetBookingIds: ctx.targetBookingIds ?? [],
+          targetOrderId: ctx.targetOrderId ?? null,
+          targetVehicleJourneyId: ctx.targetVehicleJourneyId ?? null,
+          requestedPassengerCount: ctx.requestedPassengerCount ?? 1,
+          vehicleCapacity: parseDriverVehicleCapacity((staff as { metadata?: unknown }).metadata),
+          schedules: driverSchedules,
+          overrides: driverOverrides,
+          blockedTimes: driverBlockedTimes,
+          existingTrips,
+          hasCheckedInToday: scored.attendanceState === "checked_in",
+        });
+
+        if (!eligibility.eligible) {
+          const warnings = eligibility.reason
+            ? Array.from(new Set([...scored.warnings, eligibility.reason]))
+            : scored.warnings;
+          return {
+            ...scored,
+            status: "unavailable" as const,
+            score: Math.min(scored.score, -10),
+            warnings,
+            eligibilityStatusLabel: eligibility.statusLabel,
+            eligibilityCode: eligibility.code,
+          };
+        }
+
+        const hasScheduleOrRoleBlockWarning = scored.warnings.some((w) =>
+          [
+            "Has blocked time",
+            "Blocked during dispatch window",
+            "Off duty",
+            "Day off for this day",
+            "Day-off override on this date",
+            "No schedule for this day",
+            "Not a driver",
+            "Schedule has conflicting windows",
+            "Staff is inactive",
+            "Not eligible for home service",
+          ].includes(w)
+        );
+
+        if (eligibility.code === "OK_POOLED" && !hasScheduleOrRoleBlockWarning) {
+          const hadActiveTripWarning = scored.warnings.some(
+            (w) => w === "Has active trip/dispatch" || w === "Has overlapping booking"
+          );
+          const cleanedWarnings = scored.warnings.filter(
+            (w) => w !== "Has active trip/dispatch" && w !== "Has overlapping booking"
+          );
+          const nextScore = hadActiveTripWarning ? Math.max(40, scored.score + 95) : scored.score + 15;
+          const nextStatus: ScoredStaff["status"] =
+            scored.status === "unavailable" && hadActiveTripWarning
+              ? nextScore >= 60
+                ? "recommended"
+                : "available"
+              : scored.status;
+
+          return {
+            ...scored,
+            score: nextScore,
+            status: nextStatus,
+            warnings: cleanedWarnings,
+            reasons: Array.from(new Set(["Pooled trip compatible", ...scored.reasons])),
+            eligibilityStatusLabel: eligibility.statusLabel,
+            eligibilityCode: eligibility.code,
+          };
+        }
+
+        const scoredHasUnavailableWarning = scored.status === "unavailable";
+        return {
+          ...scored,
+          eligibilityStatusLabel: scoredHasUnavailableWarning
+            ? scored.warnings.some((w) => w.toLowerCase().includes("overlap"))
+              ? "Transport conflict"
+              : "Schedule conflict"
+            : eligibility.statusLabel,
+          eligibilityCode: scoredHasUnavailableWarning ? "SCHEDULE_CONFLICT" : eligibility.code,
+        };
+      }
+
+      const fallbackLabel =
+        scored.status === "unavailable"
+          ? scored.warnings.some((w) => w.toLowerCase().includes("overlap"))
+            ? "Transport conflict"
+            : "Schedule conflict"
+          : "Available for selected time";
+
+      return {
+        ...scored,
+        eligibilityStatusLabel: fallbackLabel,
+      };
+    });
 
   return candidates.sort((a, b) => b.score - a.score);
 }

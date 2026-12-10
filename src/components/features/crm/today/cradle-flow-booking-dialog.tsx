@@ -101,6 +101,7 @@ export function CradleFlowBookingDialog({
   primaryPending = false,
   onAssignRoom,
   onAssignTherapist,
+  onAssignDriver,
 }: {
   booking: CradleFlowBooking | null;
   businessDate?: string;
@@ -110,6 +111,7 @@ export function CradleFlowBookingDialog({
   primaryPending?: boolean;
   onAssignRoom: (booking: CradleFlowBooking) => void;
   onAssignTherapist: (booking: CradleFlowBooking) => void;
+  onAssignDriver?: (booking: CradleFlowBooking) => void;
 }) {
   const [assignmentOpen, setAssignmentOpen] = useState(false);
   const [copiedPhone, setCopiedPhone] = useState(false);
@@ -474,14 +476,55 @@ export function CradleFlowBookingDialog({
 
             {homeService ? (
               <>
-                <div className="flex items-center justify-between border-b border-[#F5F2EE] pb-2">
-                  <span className="text-[#786D61]">Assigned Driver</span>
-                  <strong className="font-bold text-[#1E1916]">
-                    {booking.driver_name ?? "Not assigned"}
-                  </strong>
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F5F2EE] pb-2 sm:col-span-2">
+                  <div>
+                    <span className="block text-[#786D61]">Assigned Driver</span>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-2">
+                      <strong
+                        className={
+                          booking.driver_name
+                            ? "font-bold text-[#1E1916]"
+                            : "font-bold text-amber-900"
+                        }
+                      >
+                        {booking.driver_name ?? "Not assigned"}
+                      </strong>
+                      {booking.journey_stage ? (
+                        <span className="rounded bg-[#F0ECE5] px-1.5 py-0.5 text-[10px] font-bold uppercase text-[#493F37]">
+                          {booking.journey_stage.replaceAll("_", " ")}
+                        </span>
+                      ) : null}
+                      {booking.journey_locked ? (
+                        <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-amber-900">
+                          Locked
+                        </span>
+                      ) : null}
+                    </div>
+                    {booking.journey_locked && booking.journey_lock_reason ? (
+                      <p className="mt-0.5 text-[11px] text-amber-800">
+                        {booking.journey_lock_reason}
+                      </p>
+                    ) : null}
+                  </div>
+                  {stage !== "completed" && !booking.journey_locked ? (
+                    <button
+                      type="button"
+                      data-testid="cradle-intake-assign-driver-btn"
+                      onClick={() => {
+                        if (onAssignDriver) {
+                          onAssignDriver(booking);
+                        } else {
+                          setAssignmentOpen((v) => !v);
+                        }
+                      }}
+                      className="inline-flex h-8 items-center rounded-lg border border-[#DCD4CA] bg-white px-2.5 text-xs font-bold text-[#1F4E33] transition hover:border-[#1F4E33] hover:bg-[#FAF8F5]"
+                    >
+                      {booking.driver_id ? "Change Driver" : "Assign Driver"}
+                    </button>
+                  ) : null}
                 </div>
                 <div className="flex items-center justify-between border-b border-[#F5F2EE] pb-2">
-                  <span className="text-[#786D61]">Distance & Travel Fee</span>
+                  <span className="text-[#786D61]">Distance &amp; Travel Fee</span>
                   <strong className="font-bold text-[#1E1916]">
                     {homeServiceDistanceKm !== null ? `${homeServiceDistanceKm.toFixed(1)} km` : "—"}
                     {" · "}
@@ -567,6 +610,7 @@ export function CradleFlowBookingDialog({
               const result = await assignBookingDriverAction({
                 bookingId: booking.id,
                 driverId,
+                ...(booking.order_id ? { applyToGroupOrder: true } : {}),
               });
               if (!result.success) {
                 toast.error(result.error ?? "Could not assign driver.");

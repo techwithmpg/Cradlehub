@@ -9,6 +9,7 @@ import {
   MapPin,
   MoreHorizontal,
   Sparkles,
+  Truck,
   UserCheck,
   UserRound,
   Wallet,
@@ -67,6 +68,7 @@ export function CradleFlowTicket({
   onPrimary,
   onAssignRoom,
   onAssignTherapist,
+  onAssignDriver,
   primaryPending = false,
   optimizationConflicts = [],
 }: {
@@ -78,6 +80,7 @@ export function CradleFlowTicket({
   onPrimary: (booking: CradleFlowBooking) => void;
   onAssignRoom: (booking: CradleFlowBooking) => void;
   onAssignTherapist: (booking: CradleFlowBooking) => void;
+  onAssignDriver?: (booking: CradleFlowBooking) => void;
   primaryPending?: boolean;
   optimizationConflicts?: PredictiveConflictItem[];
 }) {
@@ -88,6 +91,15 @@ export function CradleFlowTicket({
   // ── Multi-Service / Group Booking Card ──────────────────────────────────────
   if (group && group.orderId && group.serviceCount > 1) {
     const guests = [...new Set(group.lines.map(getCradleFlowServiceRecipientName))];
+    const isGroupHomeService = group.lines.some((line) => isHomeServiceVisit(line));
+    const hsGroupLines = group.lines.filter((line) => isHomeServiceVisit(line));
+    const groupDriverNames = [
+      ...new Set(hsGroupLines.map((line) => line.driver_name).filter((n): n is string => Boolean(n))),
+    ];
+    const hasUnassignedGroupDriver = hsGroupLines.some((line) => !line.driver_id);
+    const allGroupDriversLocked =
+      hsGroupLines.length > 0 && hsGroupLines.every((line) => Boolean(line.journey_locked));
+    const primaryHsLine = hsGroupLines[0] ?? group.lines[0]!;
     const stageLabel = {
       waiting: "Waiting",
       in_service: "In Service",
@@ -181,9 +193,27 @@ export function CradleFlowTicket({
                 Assignments
               </span>
               <span className="font-medium text-[#5C5349]">
-                Therapists & rooms assigned per guest line
+                Therapists &amp; rooms assigned per guest line
               </span>
             </div>
+            {isGroupHomeService ? (
+              <div>
+                <span className="text-[10px] font-bold uppercase tracking-wider text-[#9C8878] block">
+                  Home-Service Driver
+                </span>
+                <span
+                  className={
+                    hasUnassignedGroupDriver
+                      ? "font-bold text-amber-900"
+                      : "font-bold text-[#1F4E33]"
+                  }
+                >
+                  {groupDriverNames.length > 0
+                    ? groupDriverNames.join(", ") + (hasUnassignedGroupDriver ? " (partial)" : "")
+                    : "Not assigned"}
+                </span>
+              </div>
+            ) : null}
             {group.attentionSummary.length > 0 ? (
               <div>
                 <span className="text-[10px] font-bold uppercase tracking-wider text-amber-700 block">
@@ -196,13 +226,28 @@ export function CradleFlowTicket({
             ) : null}
           </div>
 
-          <button
-            type="button"
-            onClick={() => onOpenGroup?.(group)}
-            className="inline-flex h-9 items-center justify-center rounded-xl bg-[#1F4E33] px-4 text-xs font-bold text-white shadow-2xs transition hover:bg-[#163B26]"
-          >
-            Open Group ({group.serviceCount})
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {isGroupHomeService &&
+            onAssignDriver &&
+            group.stage !== "completed" &&
+            !allGroupDriversLocked ? (
+              <button
+                type="button"
+                onClick={() => onAssignDriver(primaryHsLine)}
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#DCD4CA] bg-white px-3 text-xs font-bold text-[#493F37] transition hover:border-[#1F4E33] hover:bg-[#FAF8F5]"
+              >
+                <Truck className="size-3.5" />
+                {hasUnassignedGroupDriver ? "Assign Driver" : "Change Driver"}
+              </button>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => onOpenGroup?.(group)}
+              className="inline-flex h-9 items-center justify-center rounded-xl bg-[#1F4E33] px-4 text-xs font-bold text-white shadow-2xs transition hover:bg-[#163B26]"
+            >
+              Open Group ({group.serviceCount})
+            </button>
+          </div>
         </div>
       </article>
     );
@@ -405,9 +450,29 @@ export function CradleFlowTicket({
                 {homeService ? "Service Destination" : "Assigned Room"}
               </span>
               {homeService ? (
-                <span className="block text-xs font-bold text-[#1E1916]">
-                  {booking.hs_address ?? "Address needs review"}
-                </span>
+                <div className="space-y-1">
+                  <span className="block text-xs font-bold text-[#1E1916]">
+                    {booking.hs_address ?? "Address needs review"}
+                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                    <span className="inline-flex items-center gap-1 font-medium text-[#786D61]">
+                      <Truck className="size-3" />
+                      Driver:
+                    </span>
+                    {booking.driver_name ? (
+                      <span className="font-bold text-[#1F4E33]">{booking.driver_name}</span>
+                    ) : (
+                      <span className="rounded bg-amber-50 px-1.5 py-0.5 font-bold text-amber-900">
+                        Not assigned
+                      </span>
+                    )}
+                    {booking.journey_stage ? (
+                      <span className="rounded bg-[#F0ECE5] px-1.5 py-0.5 text-[10px] font-bold uppercase text-[#5C5349]">
+                        {booking.journey_stage.replaceAll("_", " ")}
+                      </span>
+                    ) : null}
+                  </div>
+                </div>
               ) : booking.resource_name ? (
                 <span className="block text-xs font-extrabold text-[#1F4E33]">
                   {booking.resource_name}
@@ -458,6 +523,17 @@ export function CradleFlowTicket({
               className="inline-flex h-9 items-center rounded-xl border border-[#DCD4CA] bg-white px-3 text-xs font-bold text-[#493F37] transition hover:border-[#1F4E33] hover:bg-[#FAF8F5]"
             >
               Assign Therapist
+            </button>
+          ) : null}
+
+          {homeService && onAssignDriver && stage !== "completed" && !booking.journey_locked ? (
+            <button
+              type="button"
+              onClick={() => onAssignDriver(booking)}
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#DCD4CA] bg-white px-3 text-xs font-bold text-[#493F37] transition hover:border-[#1F4E33] hover:bg-[#FAF8F5]"
+            >
+              <Truck className="size-3.5" />
+              {booking.driver_id ? "Change Driver" : "Assign Driver"}
             </button>
           ) : null}
 
