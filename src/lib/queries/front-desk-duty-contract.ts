@@ -134,21 +134,47 @@ function hasShiftEndedAt(
   return sawClosedSameDay;
 }
 
+function activeCustodianWindowBounds(
+  op: LiveHandoverOperatorInput | undefined,
+  nowMinute: number
+): { startMin: number; effectiveEnd: number } | null {
+  if (!op) return null;
+  const activeToday = dutyWindowAt(op.schedule, nowMinute, 15);
+  const activePrev = dutyWindowAt(op.previousDaySchedule, nowMinute, 0, true);
+  const activeWindow = activeToday ?? activePrev;
+  if (!activeWindow) return null;
+  const endMin = minute(activeWindow.endTime);
+  const startMin = minute(activeWindow.startTime);
+  if (endMin < 0 || startMin < 0) return null;
+  const effectiveEnd = endMin <= startMin && activeToday ? endMin + 1440 : endMin;
+  const effectiveStart = activeToday ? startMin : startMin - 1440;
+  return { startMin: effectiveStart, effectiveEnd };
+}
+
 function isOperatorTransitioningOrOffShift(
   op: LiveHandoverOperatorInput | undefined,
   nowMinute: number
 ): boolean {
-  if (!op) return true;
+  if (!op || !op.isCheckedIn) return true;
   if (hasShiftEndedAt(op.schedule, nowMinute, op.previousDaySchedule)) return true;
-  const activeToday = dutyWindowAt(op.schedule, nowMinute, 15);
-  const activePrev = dutyWindowAt(op.previousDaySchedule, nowMinute, 0, true);
-  const activeWindow = activeToday ?? activePrev;
-  if (!activeWindow) return true;
-  const endMin = minute(activeWindow.endTime);
-  const startMin = minute(activeWindow.startTime);
-  if (endMin < 0 || startMin < 0) return false;
-  const effectiveEnd = endMin <= startMin && activeToday ? endMin + 1440 : endMin;
-  return effectiveEnd - nowMinute <= 30;
+  const bounds = activeCustodianWindowBounds(op, nowMinute);
+  if (!bounds) return true;
+  return bounds.effectiveEnd - nowMinute <= 30;
+}
+
+function isReliefHandoverOverlap(
+  custodianOp: LiveHandoverOperatorInput | undefined,
+  incomingOp: LiveHandoverOperatorInput,
+  nowMinute: number
+): boolean {
+  const custodianBounds = activeCustodianWindowBounds(custodianOp, nowMinute);
+  if (!custodianBounds) return true;
+  const incomingToday = dutyWindowAt(incomingOp.schedule, nowMinute, 15);
+  if (!incomingToday) return false;
+  const incomingStart = minute(incomingToday.startTime);
+  if (incomingStart < 0 || incomingStart <= custodianBounds.startMin) return false;
+  const scheduledOverlapMinutes = custodianBounds.effectiveEnd - incomingStart;
+  return scheduledOverlapMinutes <= 60 && custodianBounds.effectiveEnd - nowMinute <= 75;
 }
 
 /**
@@ -203,13 +229,17 @@ export function evaluateLiveHandoverSignal(input: {
   const custodianTransitioning =
     isSameBranchDrawer && isOperatorTransitioningOrOffShift(custodianOp, nowMinute);
 
-  // 1. Incoming checked-in CRM operator (only when a current-day drawer exists and custodian is transitioning/off-shift)
-  const clockedInIncoming =
-    isSameBranchDrawer && custodianTransitioning
-      ? otherOperators
-          .filter((op) => op.isCheckedIn && op.staffId !== custodianId)
-          .sort((a, b) => String(b.checkedInAt ?? "").localeCompare(String(a.checkedInAt ?? "")))[0]
-      : undefined;
+  // 1. Incoming checked-in CRM operator (only when a current-day drawer exists and custodian is transitioning/off-shift or in a <=60m relief handover overlap)
+  const clockedInIncoming = isSameBranchDrawer
+    ? otherOperators
+        .filter(
+          (op) =>
+            op.isCheckedIn &&
+            op.staffId !== custodianId &&
+            (custodianTransitioning || isReliefHandoverOverlap(custodianOp, op, nowMinute))
+        )
+        .sort((a, b) => String(b.checkedInAt ?? "").localeCompare(String(a.checkedInAt ?? "")))[0]
+    : undefined;
 
   const incomingClockedInCandidate = clockedInIncoming
     ? {
