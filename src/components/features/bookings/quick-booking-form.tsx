@@ -555,6 +555,87 @@ export function QuickBookingForm({
   };
 
   const isHomeService = mode === "home_service";
+  const [savedCustomerPlaces, setSavedCustomerPlaces] = useState<
+    Array<{
+      key: string;
+      formattedAddress: string;
+      lat: number;
+      lng: number;
+      placeId: string;
+      accessNote: string;
+    }>
+  >([]);
+
+  useEffect(() => {
+    const customerId = selectedCustomer?.id;
+    if (!isHomeService || !customerId) {
+      setSavedCustomerPlaces([]);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const { createClient } = await import("@/lib/supabase/client");
+        const supabase = createClient();
+        const { data } = await supabase
+          .from("bookings")
+          .select(
+            "id, home_service_address, home_service_lat, home_service_lng, home_service_place_id, home_service_access_note, booking_date"
+          )
+          .eq("customer_id", customerId)
+          .eq("delivery_type", "home_service")
+          .not("home_service_address", "is", null)
+          .order("booking_date", { ascending: false })
+          .limit(10);
+
+        if (cancelled || !data) return;
+        const seen = new Set<string>();
+        const places: Array<{
+          key: string;
+          formattedAddress: string;
+          lat: number;
+          lng: number;
+          placeId: string;
+          accessNote: string;
+        }> = [];
+        for (const row of data) {
+          const addr = (row.home_service_address ?? "").trim();
+          const lat = Number(row.home_service_lat);
+          const lng = Number(row.home_service_lng);
+          if (!addr || !Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+          const norm = addr.toLowerCase();
+          if (seen.has(norm)) continue;
+          seen.add(norm);
+          places.push({
+            key: row.id,
+            formattedAddress: addr,
+            lat,
+            lng,
+            placeId: row.home_service_place_id || `saved-${row.id}`,
+            accessNote: (row.home_service_access_note ?? "").trim(),
+          });
+        }
+        setSavedCustomerPlaces(places);
+        if (places[0] && !homeServiceAddress && !homeServicePlace) {
+          const first = places[0];
+          setHomeServiceAddress(first.formattedAddress);
+          setHomeServiceAccessNote(first.accessNote);
+          setHomeServicePlace({
+            placeId: first.placeId,
+            formattedAddress: first.formattedAddress,
+            lat: first.lat,
+            lng: first.lng,
+            mapUrl: `https://www.google.com/maps/search/?api=1&query=${first.lat},${first.lng}`,
+          });
+        }
+      } catch {
+        // Ignore lookup failure; user can still search a new address
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isHomeService, selectedCustomer?.id]);
   const initialSelectedServiceIds = useMemo(
     () => (initialServiceId ? [initialServiceId] : []),
     [initialServiceId]
@@ -3022,7 +3103,65 @@ export function QuickBookingForm({
               {/* Destination coordinates remain tied to a verified Places result. */}
               {isHomeService ? (
                 <div className="min-w-0 space-y-1.5">
-                  <FieldLabel icon={<MapPin size={14} />} label="Service Location" />
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <FieldLabel icon={<MapPin size={14} />} label="Service Location" />
+                    {savedCustomerPlaces.length > 0 ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setHomeServiceAddress("");
+                          setHomeServicePlace(null);
+                          setHomeServiceAccessNote("");
+                          setFieldErrors((current) => ({ ...current, homeServiceAddress: undefined }));
+                        }}
+                        className="text-[11px] font-semibold text-[#006044] hover:underline"
+                      >
+                        + Enter new location
+                      </button>
+                    ) : null}
+                  </div>
+                  {savedCustomerPlaces.length > 0 ? (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[10px] font-medium text-[var(--cs-text-muted)]">
+                        Saved:
+                      </span>
+                      {savedCustomerPlaces.map((saved) => {
+                        const isActive =
+                          homeServicePlace?.formattedAddress.toLowerCase() ===
+                          saved.formattedAddress.toLowerCase();
+                        return (
+                          <button
+                            key={saved.key}
+                            type="button"
+                            onClick={() => {
+                              setHomeServiceAddress(saved.formattedAddress);
+                              setHomeServiceAccessNote(saved.accessNote);
+                              setHomeServicePlace({
+                                placeId: saved.placeId,
+                                formattedAddress: saved.formattedAddress,
+                                lat: saved.lat,
+                                lng: saved.lng,
+                                mapUrl: `https://www.google.com/maps/search/?api=1&query=${saved.lat},${saved.lng}`,
+                              });
+                              setFieldErrors((current) => ({
+                                ...current,
+                                homeServiceAddress: undefined,
+                              }));
+                            }}
+                            className={cn(
+                              "max-w-[260px] truncate rounded-full border px-2.5 py-1 text-[11px] font-medium transition",
+                              isActive
+                                ? "border-[#006044] bg-[#EAF6EE] text-[#163E32]"
+                                : "border-[#DCE4DF] bg-[#FAF8F5] text-[#493F37] hover:bg-[#F0ECE5]"
+                            )}
+                            title={saved.formattedAddress}
+                          >
+                            {saved.formattedAddress}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : null}
                   <PlacesAutocomplete
                     value={homeServiceAddress}
                     onChange={setHomeServiceAddress}
@@ -3858,3 +3997,5 @@ function inputClassName(hasError: boolean): string {
 function selectClassName(hasError: boolean): string {
   return cn(inputClassName(hasError), "appearance-auto");
 }
+
+

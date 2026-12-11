@@ -64,7 +64,8 @@ function extractEventMeta(event: unknown): {
     return { title: "", body: "", entityId: null, branchId: undefined };
   }
   const rec = event as Record<string, unknown>;
-  const title = typeof rec.title === "string" ? rec.title : "";
+  const normalize12h = (s: string) => s.replace(/\b([01]?\d|2[0-3]):([0-5]\d)(?!:[0-5]\d|\s*(?:AM|PM|am|pm)\b)/g, (_m, h: string, m: string) => { const hr = Number(h); return `${hr % 12 || 12}:${m} ${hr >= 12 ? "PM" : "AM"}`; });
+  const title = normalize12h(typeof rec.title === "string" ? rec.title : "");
   const body =
     typeof rec.body === "string"
       ? rec.body
@@ -99,8 +100,10 @@ function QuickIslandActionModal({
     void (async () => {
       let query = supabase
         .from("staff")
-        .select("id, full_name, nickname, staff_type, is_active")
+        .select("id, full_name, nickname, staff_type, system_role, is_active")
         .eq("is_active", true)
+        .or("system_role.eq.driver,staff_type.eq.driver")
+        .order("full_name", { ascending: true })
         .limit(40);
       if (action.branchId) {
         query = query.eq("branch_id", action.branchId);
@@ -112,7 +115,16 @@ function QuickIslandActionModal({
         label: s.nickname ? `${s.nickname} (${s.full_name})` : s.full_name,
       }));
       setDrivers(list);
-      if (list[0]) setSelectedDriverId(list[0].id);
+      const recMatch = action.summary.match(/assign driver\s+([a-z0-9_-]{1,24})/i);
+      const recCode = recMatch?.[1]?.toLowerCase();
+      const recommended = recCode
+        ? list.find((d) => d.label.toLowerCase().startsWith(recCode) || d.label.toLowerCase().includes(`(${recCode}`))
+        : undefined;
+      if (recommended) {
+        setSelectedDriverId(recommended.id);
+      } else if (list[0]) {
+        setSelectedDriverId(list[0].id);
+      }
     })();
     return () => {
       cancelled = true;
@@ -809,3 +821,4 @@ export function CrmOperationalAlertIsland({
     </section>
   );
 }
+

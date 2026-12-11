@@ -79,7 +79,7 @@ export function AttendanceStaffDrawer({
           <>
             <SheetHeader className="border-b border-[var(--cs-border-soft)] p-5 pr-14">
               <div className="flex items-center gap-3">
-                <StaffAvatar name={row.staff.staffName} />
+                <StaffAvatar name={row.staff.staffName} avatarUrl={row.staff.avatarUrl} />
                 <div className="min-w-0">
                   <SheetTitle className="truncate text-lg font-bold">
                     {row.staff.staffName}
@@ -197,3 +197,4 @@ function Detail({
     </div>
   );
 }
+

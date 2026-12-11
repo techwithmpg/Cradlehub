@@ -29,7 +29,7 @@ import {
   type DriverTripForConflictCheck,
 } from "@/lib/home-service/driver-eligibility";
 
-const uuid = z.guid("Invalid ID");
+const uuid = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, "Invalid UUID");
 
 const assignDriverSchema = z.object({
   bookingId: uuid,
@@ -937,3 +937,4 @@ export async function assignHomeServiceDriver(
 
   return { ok: true };
 }
+

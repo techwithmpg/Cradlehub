@@ -57,7 +57,7 @@ export function AttendanceStaffRow({
       className="grid grid-cols-[minmax(190px,1.25fr)_minmax(135px,.85fr)_minmax(125px,.8fr)_100px_100px_minmax(130px,.8fr)_100px_40px] items-center gap-3 border-t border-[var(--cs-border-soft)] px-4 py-3 first:border-t-0"
     >
       <div role="cell" className="flex min-w-0 items-center gap-3">
-        <StaffAvatar name={row.staff.staffName} />
+        <StaffAvatar name={row.staff.staffName} avatarUrl={row.staff.avatarUrl} />
         <div className="min-w-0">
           <div className="truncate text-sm font-bold text-[var(--cs-text)]">
             {row.staff.staffName}
@@ -131,3 +131,4 @@ export function AttendanceStaffRow({
     </div>
   );
 }
+

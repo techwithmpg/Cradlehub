@@ -262,6 +262,7 @@ export function AttendanceTodayView({
                       <div className="flex min-w-0 items-center gap-3">
                         <StaffAvatar
                           name={row.staff.staffName}
+                          avatarUrl={row.staff.avatarUrl}
                           className="size-9 bg-[#2D6A45] text-xs font-bold text-white"
                         />
                         <div className="min-w-0">
@@ -575,3 +576,4 @@ export function AttendanceTodayView({
     </div>
   );
 }
+
