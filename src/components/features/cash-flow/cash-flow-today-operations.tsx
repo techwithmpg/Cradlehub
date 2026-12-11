@@ -193,7 +193,8 @@ export function CashFlowTodayOperations({
                   return (
                     <tr
                       key={order.id}
-                      className={`transition hover:bg-[#F7FBF8] ${selectedOrder?.id === order.id ? "bg-[#F1F9F4]" : ""}`}
+                      onClick={() => setSelectedId(order.id)}
+                      className={`cursor-pointer transition hover:bg-[#F7FBF8] ${selectedOrder?.id === order.id ? "bg-[#F1F9F4]" : ""}`}
                     >
                       <td className="px-4 py-3">
                         <div className="font-semibold text-[#1E1916]">{order.customerName}</div>
@@ -237,11 +238,21 @@ export function CashFlowTodayOperations({
                       <td className="px-4 py-3 text-right">
                         <button
                           type="button"
-                          onClick={() => setSelectedId(order.id)}
-                          aria-label={`Select payment for ${order.customerName}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedId(order.id);
+                            const effectiveMethod = methodAllowed(paymentMethod)
+                              ? paymentMethod
+                              : (methods.find((m) => methodAllowed(m.value))?.value ?? paymentMethod);
+                            if (effectiveMethod !== paymentMethod) {
+                              setPaymentMethod(effectiveMethod);
+                            }
+                            onRecordPaymentClick(order.id, effectiveMethod);
+                          }}
+                          aria-label={`Pay now for ${order.customerName}`}
                           className="rounded-lg bg-[#163E32] px-3 py-2 font-semibold text-white hover:bg-[#1B4D3E]"
                         >
-                          {selectedOrder?.id === order.id ? "Selected" : "Pay"}
+                          Pay
                         </button>
                       </td>
                     </tr>
@@ -426,3 +437,4 @@ export function CashFlowTodayOperations({
     </section>
   );
 }
+
