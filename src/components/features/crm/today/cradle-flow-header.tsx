@@ -23,6 +23,7 @@ export function CradleFlowHeader({
   duty,
   onRefresh,
   onReviewWarnings,
+  onViewTotals,
   isRefreshing: isRefreshingProp,
 }: {
   branchName: string;
@@ -31,6 +32,7 @@ export function CradleFlowHeader({
   duty?: FrontDeskDutyContext | null;
   onRefresh: () => void | Promise<void>;
   onReviewWarnings: () => void;
+  onViewTotals?: () => void;
   isRefreshing?: boolean;
 }) {
   const [nowLabel, setNowLabel] = useState(fallbackDateLabel);
@@ -77,6 +79,15 @@ export function CradleFlowHeader({
         <span className="rounded-lg border border-[var(--cs-border-soft)] bg-[var(--cs-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--cs-text-secondary)]">
           {nowLabel} · Manila
         </span>
+        {onViewTotals ? (
+          <button
+            type="button"
+            onClick={onViewTotals}
+            className="inline-flex h-8 items-center gap-2 rounded-lg border border-[var(--cs-border)] bg-[var(--cs-surface)] px-3 text-xs font-bold text-[var(--cs-text-secondary)] hover:bg-[var(--cs-surface-warm)]"
+          >
+            Daily totals
+          </button>
+        ) : null}
         <button
           type="button"
           onClick={onReviewWarnings}

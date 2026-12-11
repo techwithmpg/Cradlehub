@@ -30,6 +30,7 @@ import {
 import { WeeklyBulkEditPopover, type WeeklyBulkEditInput } from "./weekly-bulk-edit-popover";
 
 type WeeklyScheduleEditorProps = {
+  layout?: "matrix" | "stacked";
   draft: AdjustScheduleDraft;
   allowedShiftKinds: ScheduleShiftKind[];
   issues: ScheduleValidationIssue[];
@@ -66,6 +67,7 @@ function shiftKindCount(day: WeeklyScheduleDayDraft, kind: ScheduleShiftKind): n
 }
 
 export function WeeklyScheduleEditor({
+  layout = "matrix",
   draft,
   allowedShiftKinds,
   issues,
@@ -78,7 +80,10 @@ export function WeeklyScheduleEditor({
     (day) => day.windows.length < MAX_STAFF_SCHEDULE_WINDOWS_PER_DAY
   );
 
-  function updateDay(dayOfWeek: number, updater: (day: WeeklyScheduleDayDraft) => WeeklyScheduleDayDraft) {
+  function updateDay(
+    dayOfWeek: number,
+    updater: (day: WeeklyScheduleDayDraft) => WeeklyScheduleDayDraft
+  ) {
     onDraftChange((current) => ({
       ...current,
       days: current.days.map((day) =>
@@ -185,7 +190,13 @@ export function WeeklyScheduleEditor({
           <DropdownMenu>
             <DropdownMenuTrigger
               render={
-                <Button type="button" variant="outline" size="icon-sm" className="border-[#d9d1c2] bg-white" aria-label="Weekly schedule actions">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon-sm"
+                  className="border-[#d9d1c2] bg-white"
+                  aria-label="Weekly schedule actions"
+                >
                   <MoreHorizontal className="size-4" />
                 </Button>
               }
@@ -208,26 +219,39 @@ export function WeeklyScheduleEditor({
         </div>
       </div>
 
-      <DesktopScheduleMatrix
-        draft={draft}
-        issues={issues}
-        allowedShiftKinds={allowedShiftKinds}
-        roleSupportsOpeningClosing={roleSupportsOpeningClosing}
-        onAddWindow={addWindow}
-        onRemoveWindow={removeWindow}
-        onSetDayMode={setDayMode}
-        onToggleShift={toggleShift}
-        onUpdateWindow={updateWindow}
-      />
-      <MobileScheduleCards
-        draft={draft}
-        allowedShiftKinds={allowedShiftKinds}
-        onAddWindow={addWindow}
-        onRemoveWindow={removeWindow}
-        onSetDayMode={setDayMode}
-        onUpdateWindow={updateWindow}
-      />
-
+      {layout === "stacked" ? (
+        <StackedScheduleRows
+          draft={draft}
+          issues={issues}
+          allowedShiftKinds={allowedShiftKinds}
+          onAddWindow={addWindow}
+          onRemoveWindow={removeWindow}
+          onSetDayMode={setDayMode}
+          onUpdateWindow={updateWindow}
+        />
+      ) : (
+        <>
+          <DesktopScheduleMatrix
+            draft={draft}
+            issues={issues}
+            allowedShiftKinds={allowedShiftKinds}
+            roleSupportsOpeningClosing={roleSupportsOpeningClosing}
+            onAddWindow={addWindow}
+            onRemoveWindow={removeWindow}
+            onSetDayMode={setDayMode}
+            onToggleShift={toggleShift}
+            onUpdateWindow={updateWindow}
+          />
+          <MobileScheduleCards
+            draft={draft}
+            allowedShiftKinds={allowedShiftKinds}
+            onAddWindow={addWindow}
+            onRemoveWindow={removeWindow}
+            onSetDayMode={setDayMode}
+            onUpdateWindow={updateWindow}
+          />
+        </>
+      )}
       <div className="border-t border-[#eee8dc] bg-[#fbfaf7] px-4 py-3">
         <Button
           type="button"
@@ -238,13 +262,11 @@ export function WeeklyScheduleEditor({
             const target =
               draft.days.find(
                 (day) =>
-                  day.mode === "working" &&
-                  day.windows.length < MAX_STAFF_SCHEDULE_WINDOWS_PER_DAY
+                  day.mode === "working" && day.windows.length < MAX_STAFF_SCHEDULE_WINDOWS_PER_DAY
               ) ??
               draft.days.find(
                 (day) =>
-                  day.dayOfWeek === 1 &&
-                  day.windows.length < MAX_STAFF_SCHEDULE_WINDOWS_PER_DAY
+                  day.dayOfWeek === 1 && day.windows.length < MAX_STAFF_SCHEDULE_WINDOWS_PER_DAY
               ) ??
               draft.days.find((day) => day.windows.length < MAX_STAFF_SCHEDULE_WINDOWS_PER_DAY);
             if (target) addWindow(target.dayOfWeek, "regular");
@@ -273,6 +295,176 @@ type MatrixHandlers = {
   ) => void;
 };
 
+function StackedScheduleRows({
+  draft,
+  issues,
+  allowedShiftKinds,
+  onAddWindow,
+  onRemoveWindow,
+  onSetDayMode,
+  onUpdateWindow,
+}: {
+  draft: AdjustScheduleDraft;
+  issues: ScheduleValidationIssue[];
+  allowedShiftKinds: ScheduleShiftKind[];
+} & Pick<MatrixHandlers, "onAddWindow" | "onRemoveWindow" | "onSetDayMode" | "onUpdateWindow">) {
+  function displayTime(value: string) {
+    const [hour, minute] = value.split(":").map(Number);
+    if (
+      hour === undefined ||
+      minute === undefined ||
+      !Number.isFinite(hour) ||
+      !Number.isFinite(minute)
+    )
+      return value;
+    return `${hour % 12 || 12}:${String(minute).padStart(2, "0")} ${hour >= 12 ? "PM" : "AM"}`;
+  }
+
+  return (
+    <div className="divide-y divide-stone-100">
+      <div className="hidden grid-cols-[62px_70px_minmax(0,1fr)] gap-2 bg-stone-50 px-3 py-2 text-[11px] font-semibold text-stone-600 sm:grid">
+        <span>Day</span>
+        <span>Working</span>
+        <span>Shift segments</span>
+      </div>
+
+      {ADJUST_SCHEDULE_DAYS.map((meta) => {
+        const day = draft.days.find((entry) => entry.dayOfWeek === meta.dayOfWeek);
+
+        if (!day) return null;
+
+        return (
+          <div
+            key={day.dayOfWeek}
+            className="grid gap-2 px-3 py-3 sm:grid-cols-[62px_70px_minmax(0,1fr)]"
+          >
+            <div>
+              <p className="text-xs font-bold text-stone-900">{meta.short}</p>
+              <p className="mt-1 text-[10px] text-stone-500">{dayModeLabel(day)}</p>
+            </div>
+
+            <div className="space-y-2">
+              <Switch
+                checked={day.mode === "working"}
+                aria-label={`${meta.label} working`}
+                onCheckedChange={(checked) => {
+                  if (checked && day.windows.length === 0) {
+                    onAddWindow(day.dayOfWeek, "regular");
+                  } else {
+                    onSetDayMode(day.dayOfWeek, checked ? "working" : "unconfigured");
+                  }
+                }}
+              />
+              <button
+                type="button"
+                aria-pressed={day.mode === "day_off"}
+                onClick={() =>
+                  onSetDayMode(day.dayOfWeek, day.mode === "day_off" ? "unconfigured" : "day_off")
+                }
+                className={`block rounded border px-1.5 py-1 text-[10px] ${
+                  day.mode === "day_off"
+                    ? "border-amber-300 bg-amber-50 text-amber-800"
+                    : "border-stone-200 text-stone-500"
+                }`}
+              >
+                Day off
+              </button>
+            </div>
+
+            <div className="min-w-0 space-y-1.5">
+              {day.mode === "working" ? (
+                <>
+                  {day.windows.map((window) => {
+                    const label =
+                      window.shiftKind !== "regular"
+                        ? getShiftLabel(window.shiftKind)
+                        : day.windows.length === 1
+                          ? "Regular shift"
+                          : window.startTime < "12:00"
+                            ? "Morning window"
+                            : window.startTime < "15:00"
+                              ? "Afternoon window"
+                              : "Evening window";
+
+                    return (
+                      <div
+                        key={window.id}
+                        className={`flex min-w-0 items-start gap-1 rounded-lg border ${
+                          window.shiftKind === "closing"
+                            ? "border-violet-200 bg-violet-50"
+                            : "border-emerald-100 bg-emerald-50"
+                        }`}
+                      >
+                        <details className="min-w-0 flex-1">
+                          <summary className="cursor-pointer px-2.5 py-2 text-xs">
+                            <span className="font-semibold text-stone-800">{label}</span>
+                            <span className="mt-0.5 block text-[11px] text-stone-600">
+                              {displayTime(window.startTime)} - {displayTime(window.endTime)}
+                              {window.endsNextDay ? " (+1 day)" : ""}
+                            </span>
+                            <span className="text-[10px] text-emerald-700">Edit segment</span>
+                          </summary>
+                          <div className="border-t border-stone-200/70 p-2">
+                            <WindowFields
+                              day={day}
+                              window={window}
+                              allowedShiftKinds={allowedShiftKinds}
+                              onUpdateWindow={onUpdateWindow}
+                              onRemoveWindow={onRemoveWindow}
+                            />
+                          </div>
+                        </details>
+
+                        <button
+                          type="button"
+                          aria-label={`Remove ${meta.label} segment ${window.order}`}
+                          className="m-1 rounded p-1.5 text-stone-500 hover:bg-red-50 hover:text-red-700"
+                          onClick={() => onRemoveWindow(day.dayOfWeek, window.id)}
+                        >
+                          <Trash2 className="size-3.5" />
+                        </button>
+                      </div>
+                    );
+                  })}
+
+                  <button
+                    type="button"
+                    disabled={day.windows.length >= MAX_STAFF_SCHEDULE_WINDOWS_PER_DAY}
+                    onClick={() => onAddWindow(day.dayOfWeek, "regular")}
+                    className="flex w-full items-center justify-center gap-1 rounded-md border border-dashed border-emerald-300 py-1.5 text-[11px] text-emerald-800 hover:bg-emerald-50 disabled:opacity-40"
+                  >
+                    <Plus className="size-3" />
+                    Add another segment
+                  </button>
+                </>
+              ) : (
+                <div className="rounded-md bg-stone-50 px-3 py-3 text-[11px] text-stone-500">
+                  {day.mode === "day_off" ? "Day off" : "No schedule configured"}
+                </div>
+              )}
+
+              {issues
+                .filter((issue) => issue.dayOfWeek === day.dayOfWeek)
+                .map((issue) => (
+                  <p
+                    key={issue.id}
+                    className={`rounded px-2 py-1.5 text-[11px] ${
+                      issue.level === "error"
+                        ? "bg-red-50 text-red-800"
+                        : "bg-amber-50 text-amber-800"
+                    }`}
+                  >
+                    {issue.message}
+                  </p>
+                ))}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function DesktopScheduleMatrix({
   draft,
   issues,
@@ -295,7 +487,12 @@ function DesktopScheduleMatrix({
 
   return (
     <div className="hidden overflow-x-auto md:block">
-      <div className={cn("grid min-w-[760px] border-b border-[#eee8dc] bg-[#fbfaf7] text-xs font-semibold text-[#181713]", gridClass)}>
+      <div
+        className={cn(
+          "grid min-w-[760px] border-b border-[#eee8dc] bg-[#fbfaf7] text-xs font-semibold text-[#181713]",
+          gridClass
+        )}
+      >
         <div className="border-r border-[#eee8dc] px-4 py-3">Day</div>
         {roleSupportsOpeningClosing ? (
           <>
@@ -320,19 +517,45 @@ function DesktopScheduleMatrix({
         return (
           <div
             key={day.dayOfWeek}
-            className={cn("grid min-w-[760px] border-b border-[#eee8dc] last:border-b-0", gridClass)}
+            className={cn(
+              "grid min-w-[760px] border-b border-[#eee8dc] last:border-b-0",
+              gridClass
+            )}
           >
             <div className="border-r border-[#eee8dc] px-4 py-3">
               <p className="text-xs font-semibold text-[#181713]">{dayMeta.short}</p>
-              <p className={cn("mt-1 text-[0.65rem]", dayIssues.length > 0 ? "text-red-700" : "text-[#8a8378]")}>
+              <p
+                className={cn(
+                  "mt-1 text-[0.65rem]",
+                  dayIssues.length > 0 ? "text-red-700" : "text-[#8a8378]"
+                )}
+              >
                 {dayIssues.length > 0 ? "Needs Review" : dayModeLabel(day)}
               </p>
             </div>
             {roleSupportsOpeningClosing ? (
               <>
-                <ShiftKindCell day={day} kind="opening" onToggleShift={onToggleShift} onUpdateWindow={onUpdateWindow} onRemoveWindow={onRemoveWindow} />
-                <ShiftKindCell day={day} kind="regular" onToggleShift={onToggleShift} onUpdateWindow={onUpdateWindow} onRemoveWindow={onRemoveWindow} />
-                <ShiftKindCell day={day} kind="closing" onToggleShift={onToggleShift} onUpdateWindow={onUpdateWindow} onRemoveWindow={onRemoveWindow} />
+                <ShiftKindCell
+                  day={day}
+                  kind="opening"
+                  onToggleShift={onToggleShift}
+                  onUpdateWindow={onUpdateWindow}
+                  onRemoveWindow={onRemoveWindow}
+                />
+                <ShiftKindCell
+                  day={day}
+                  kind="regular"
+                  onToggleShift={onToggleShift}
+                  onUpdateWindow={onUpdateWindow}
+                  onRemoveWindow={onRemoveWindow}
+                />
+                <ShiftKindCell
+                  day={day}
+                  kind="closing"
+                  onToggleShift={onToggleShift}
+                  onUpdateWindow={onUpdateWindow}
+                  onRemoveWindow={onRemoveWindow}
+                />
               </>
             ) : (
               <>
@@ -340,7 +563,8 @@ function DesktopScheduleMatrix({
                   <Switch
                     checked={day.mode === "working"}
                     onCheckedChange={(checked) => {
-                      if (checked && day.windows.length === 0) onAddWindow(day.dayOfWeek, "regular");
+                      if (checked && day.windows.length === 0)
+                        onAddWindow(day.dayOfWeek, "regular");
                       else onSetDayMode(day.dayOfWeek, checked ? "working" : "unconfigured");
                     }}
                     aria-label={`${getDayLabel(day.dayOfWeek)} working`}
@@ -357,7 +581,9 @@ function DesktopScheduleMatrix({
             <div className="flex items-center justify-center border-r border-[#eee8dc] px-3 py-3">
               <Switch
                 checked={day.mode === "day_off"}
-                onCheckedChange={(checked) => onSetDayMode(day.dayOfWeek, checked ? "day_off" : "unconfigured")}
+                onCheckedChange={(checked) =>
+                  onSetDayMode(day.dayOfWeek, checked ? "day_off" : "unconfigured")
+                }
                 aria-label={`Mark ${getDayLabel(day.dayOfWeek)} as day off`}
               />
             </div>
@@ -491,7 +717,12 @@ function WindowFields({
   compact?: boolean;
 } & Pick<MatrixHandlers, "onUpdateWindow" | "onRemoveWindow">) {
   return (
-    <div className={cn("flex flex-wrap items-center gap-2", compact ? "justify-center" : "justify-start")}>
+    <div
+      className={cn(
+        "flex flex-wrap items-center gap-2",
+        compact ? "justify-center" : "justify-start"
+      )}
+    >
       {leading}
       {allowedShiftKinds && allowedShiftKinds.length > 1 ? (
         <select
@@ -509,7 +740,9 @@ function WindowFields({
             <option
               key={kind}
               value={kind}
-              disabled={kind !== "regular" && kind !== window.shiftKind && shiftKindCount(day, kind) > 0}
+              disabled={
+                kind !== "regular" && kind !== window.shiftKind && shiftKindCount(day, kind) > 0
+              }
             >
               {getShiftLabel(kind)}
             </option>
@@ -520,7 +753,10 @@ function WindowFields({
         type="time"
         value={window.startTime}
         onChange={(event) =>
-          onUpdateWindow(day.dayOfWeek, window.id, (current) => ({ ...current, startTime: event.target.value }))
+          onUpdateWindow(day.dayOfWeek, window.id, (current) => ({
+            ...current,
+            startTime: event.target.value,
+          }))
         }
         className={timeInputClass()}
         aria-label={`Start time for ${getDayLabel(day.dayOfWeek)} window ${window.order}`}
@@ -530,7 +766,10 @@ function WindowFields({
         type="time"
         value={window.endTime}
         onChange={(event) =>
-          onUpdateWindow(day.dayOfWeek, window.id, (current) => ({ ...current, endTime: event.target.value }))
+          onUpdateWindow(day.dayOfWeek, window.id, (current) => ({
+            ...current,
+            endTime: event.target.value,
+          }))
         }
         className={timeInputClass()}
         aria-label={`End time for ${getDayLabel(day.dayOfWeek)} window ${window.order}`}
@@ -581,7 +820,10 @@ function MobileScheduleCards({
         if (!day) return null;
         const canAddWindow = day.windows.length < MAX_STAFF_SCHEDULE_WINDOWS_PER_DAY;
         return (
-          <section key={day.dayOfWeek} className="rounded-lg border border-[#eee8dc] bg-[#fbfaf7] p-3">
+          <section
+            key={day.dayOfWeek}
+            className="rounded-lg border border-[#eee8dc] bg-[#fbfaf7] p-3"
+          >
             <div className="flex items-center justify-between gap-3">
               <div>
                 <p className="text-sm font-bold text-[#181713]">{dayMeta.label}</p>
@@ -609,17 +851,23 @@ function MobileScheduleCards({
                 }}
                 className={cn(
                   "h-10 rounded-md border text-xs font-semibold",
-                  day.mode === "working" ? "border-[#0f6b43] bg-[#eef7f1] text-[#0f6b43]" : "border-[#d9d1c2] bg-white text-[#615c52]"
+                  day.mode === "working"
+                    ? "border-[#0f6b43] bg-[#eef7f1] text-[#0f6b43]"
+                    : "border-[#d9d1c2] bg-white text-[#615c52]"
                 )}
               >
                 Working
               </button>
               <button
                 type="button"
-                onClick={() => onSetDayMode(day.dayOfWeek, day.mode === "day_off" ? "unconfigured" : "day_off")}
+                onClick={() =>
+                  onSetDayMode(day.dayOfWeek, day.mode === "day_off" ? "unconfigured" : "day_off")
+                }
                 className={cn(
                   "h-10 rounded-md border text-xs font-semibold",
-                  day.mode === "day_off" ? "border-[#0f6b43] bg-[#eef7f1] text-[#0f6b43]" : "border-[#d9d1c2] bg-white text-[#615c52]"
+                  day.mode === "day_off"
+                    ? "border-[#0f6b43] bg-[#eef7f1] text-[#0f6b43]"
+                    : "border-[#d9d1c2] bg-white text-[#615c52]"
                 )}
               >
                 Day Off

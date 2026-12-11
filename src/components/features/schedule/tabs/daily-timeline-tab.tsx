@@ -37,7 +37,19 @@ import {
   type StaffGroupKey,
   type TimelineFilters,
 } from "./daily-timeline-operations";
-import { DailyTimelineOperationsRail } from "./daily-timeline-operations-rail";
+import { DailyTimelineCoverageCard } from "./daily-timeline-coverage-card";
+import { DailyTimelineSelectionCard } from "./daily-timeline-selection-card";
+import type { DailyTimelineStaffAction } from "./daily-timeline-staff-row";
+
+import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+  SheetDescription,
+} from "@/components/ui/sheet";
+
+import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { DailyTimelineSummary } from "./daily-timeline-summary";
 import { DailyTimelineToolbar } from "./daily-timeline-toolbar";
 import { ScheduleConflictCenterDialog } from "./schedule-conflict-center-dialog";
@@ -101,7 +113,9 @@ export function DailyTimelineTab({
   const [profileError, setProfileError] = useState<string | null>(null);
   const [profileLoading, setProfileLoading] = useState(false);
   const [capabilitiesStaffId, setCapabilitiesStaffId] = useState<string | null>(null);
-  const [capabilitiesData, setCapabilitiesData] = useState<CrmScheduleStaffProfileData | null>(null);
+  const [capabilitiesData, setCapabilitiesData] = useState<CrmScheduleStaffProfileData | null>(
+    null
+  );
   const [capabilitiesDraft, setCapabilitiesDraft] = useState<string[]>([]);
   const [capabilitiesError, setCapabilitiesError] = useState<string | null>(null);
   const [capabilitiesLoading, setCapabilitiesLoading] = useState(false);
@@ -111,6 +125,15 @@ export function DailyTimelineTab({
     initialMode: AdjustScheduleMode;
   } | null>(null);
   const [checkAvailabilityOpen, setCheckAvailabilityOpen] = useState(false);
+
+  const [detailStaffId, setDetailStaffId] = useState<string | null>(null);
+
+  const [coverageOpen, setCoverageOpen] = useState(false);
+
+  const [availabilityTarget, setAvailabilityTarget] = useState<{
+    staffId: string;
+    time: string | null;
+  } | null>(null);
   const [conflictCenterOpen, setConflictCenterOpen] = useState(false);
   const [isSavingCapabilities, startSavingCapabilities] = useTransition();
   const activeGroup = parseStaffGroup(searchParams.get("staffType"));
@@ -180,13 +203,22 @@ export function DailyTimelineTab({
       const key = getStaffGroupKey(staffTypeById.get(row.staff_id));
       counts.set(key, (counts.get(key) ?? 0) + 1);
     }
-    return STAFF_GROUPS
-      .map((group) => ({ ...group, count: group.key === "all" ? staffRows.length : counts.get(group.key) ?? 0 }))
-      .filter((group) => group.key === "all" || group.count > 0);
+    return STAFF_GROUPS.map((group) => ({
+      ...group,
+      count: group.key === "all" ? staffRows.length : (counts.get(group.key) ?? 0),
+    })).filter((group) => group.key === "all" || group.count > 0);
   }, [staffRows, staffTypeById]);
 
   const visibleRows = useMemo(
-    () => filterTimelineRows({ rows: staffRows, staffTypeById, group: activeGroup, filters, date, now }),
+    () =>
+      filterTimelineRows({
+        rows: staffRows,
+        staffTypeById,
+        group: activeGroup,
+        filters,
+        date,
+        now,
+      }),
     [activeGroup, date, filters, now, staffRows, staffTypeById]
   );
   const conflicts = useMemo(() => {
@@ -203,17 +235,15 @@ export function DailyTimelineTab({
     });
   }, [activeGroup, date, filters, schedulingRules, visibleRows]);
   const selectedStaff = selectedStaffId
-    ? visibleRows.find((row) => row.staff_id === selectedStaffId) ?? null
+    ? (visibleRows.find((row) => row.staff_id === selectedStaffId) ?? null)
     : null;
   const selectedBooking =
     selectedStaff?.bookings.find((booking) => booking.id === selectedBookingId) ?? null;
-  const activeGroupLabel = groupOptions.find((group) => group.key === activeGroup)?.label ?? "All Staff";
+  const activeGroupLabel =
+    groupOptions.find((group) => group.key === activeGroup)?.label ?? "All Staff";
   const selectedBookingTime = selectedBooking?.start_time.slice(0, 5) ?? null;
-  const selectedAvailabilityItem = selectedStaff
-    ? availabilityItems.find((item) => item.staff.id === selectedStaff.staff_id) ?? null
-    : null;
   const adjustScheduleItem = adjustScheduleTarget
-    ? availabilityItems.find((item) => item.staff.id === adjustScheduleTarget.staffId) ?? null
+    ? (availabilityItems.find((item) => item.staff.id === adjustScheduleTarget.staffId) ?? null)
     : null;
   const fullScheduleStaff = useMemo(() => {
     if (!fullScheduleStaffId) return null;
@@ -239,14 +269,18 @@ export function DailyTimelineTab({
     onSelectedBookingChange(null);
   }, [onSelectedBookingChange, onSelectedStaffChange, selectedStaffId, visibleRows]);
 
-  const handleGroupChange = useCallback((group: StaffGroupKey) => {
-    const params = new URLSearchParams(searchParams.toString());
-    if (group === "all") params.delete("staffType");
-    else params.set("staffType", group);
-    router.replace(`?${params.toString()}`, { scroll: false });
-    onSelectedStaffChange(null);
-    onSelectedBookingChange(null);
-  }, [onSelectedBookingChange, onSelectedStaffChange, router, searchParams]);
+  const handleGroupChange = useCallback(
+    (group: StaffGroupKey) => {
+      setDetailStaffId(null);
+      const params = new URLSearchParams(searchParams.toString());
+      if (group === "all") params.delete("staffType");
+      else params.set("staffType", group);
+      router.replace(`?${params.toString()}`, { scroll: false });
+      onSelectedStaffChange(null);
+      onSelectedBookingChange(null);
+    },
+    [onSelectedBookingChange, onSelectedStaffChange, router, searchParams]
+  );
 
   const handleOpenScheduleSetup = useCallback(() => {
     const params = new URLSearchParams(searchParams.toString());
@@ -263,27 +297,38 @@ export function DailyTimelineTab({
     [selectedStaff]
   );
 
-  const handleAddBooking = useCallback(() => {
-    openBookingModal({
-      mode: "standard_future",
-      date,
-      staffId: selectedStaff?.staff_id,
-      time: selectedBookingTime ?? undefined,
-    });
-  }, [date, openBookingModal, selectedBookingTime, selectedStaff?.staff_id]);
+  const handleAddBooking = useCallback(
+    (target?: { staffId: string; time?: string }) => {
+      openBookingModal({
+        mode: "standard_future",
+        date,
+        staffId: target?.staffId ?? selectedStaff?.staff_id,
+        time: target ? target.time : (selectedBookingTime ?? undefined),
+      });
+    },
+    [date, openBookingModal, selectedBookingTime, selectedStaff?.staff_id]
+  );
 
-  const handleCheckAvailability = useCallback(() => {
-    setCheckAvailabilityOpen(true);
-  }, []);
+  const handleCheckAvailability = useCallback(
+    (target?: { staffId: string; time: string | null }) => {
+      setAvailabilityTarget(target ?? null);
+      setCheckAvailabilityOpen(true);
+    },
+    []
+  );
 
-  const handleEditStaffProfile = useCallback(() => {
-    const staffId = requireSelectedStaff("Choose a staff row before editing a profile.");
-    if (!staffId) return;
-    setProfileData(null);
-    setProfileError(null);
-    setProfileLoading(true);
-    setProfileStaffId(staffId);
-  }, [requireSelectedStaff]);
+  const handleEditStaffProfile = useCallback(
+    (targetStaffId?: string) => {
+      const staffId =
+        targetStaffId ?? requireSelectedStaff("Choose a staff row before editing a profile.");
+      if (!staffId) return;
+      setProfileData(null);
+      setProfileError(null);
+      setProfileLoading(true);
+      setProfileStaffId(staffId);
+    },
+    [requireSelectedStaff]
+  );
 
   const openCapabilitiesEditor = useCallback((staffId: string) => {
     setCapabilitiesData(null);
@@ -293,37 +338,55 @@ export function DailyTimelineTab({
     setCapabilitiesStaffId(staffId);
   }, []);
 
-  const handleEditStaffCapabilities = useCallback(() => {
-    const staffId = requireSelectedStaff("Choose a staff row before editing service capabilities.");
-    if (!staffId) return;
-    openCapabilitiesEditor(staffId);
-  }, [openCapabilitiesEditor, requireSelectedStaff]);
+  const handleEditStaffCapabilities = useCallback(
+    (targetStaffId?: string) => {
+      const staffId =
+        targetStaffId ??
+        requireSelectedStaff("Choose a staff row before editing service capabilities.");
+      if (!staffId) return;
+      openCapabilitiesEditor(staffId);
+    },
+    [openCapabilitiesEditor, requireSelectedStaff]
+  );
 
-  const handleViewFullSchedule = useCallback(() => {
-    const staffId = requireSelectedStaff("Choose a staff row before viewing the full schedule.");
-    if (!staffId) return;
-    setFullScheduleStaffId(staffId);
-  }, [requireSelectedStaff]);
+  const handleViewFullSchedule = useCallback(
+    (targetStaffId?: string) => {
+      const staffId =
+        targetStaffId ??
+        requireSelectedStaff("Choose a staff row before viewing the full schedule.");
+      if (!staffId) return;
+      setFullScheduleStaffId(staffId);
+    },
+    [requireSelectedStaff]
+  );
 
-  const handleAdjustStaff = useCallback(() => {
-    const staffId = requireSelectedStaff("Choose a staff row before adjusting availability.");
-    if (!staffId) return;
-    if (!selectedAvailabilityItem) {
-      toast.error("Schedule details are not available for this staff member.");
-      return;
-    }
-    setAdjustScheduleTarget({ staffId, initialMode: "weekly" });
-  }, [requireSelectedStaff, selectedAvailabilityItem]);
+  const handleAdjustStaff = useCallback(
+    (targetStaffId?: string) => {
+      const staffId =
+        targetStaffId ?? requireSelectedStaff("Choose a staff row before adjusting availability.");
+      if (!staffId) return;
+      if (!availabilityItems.some((item) => item.staff.id === staffId)) {
+        toast.error("Schedule details are not available for this staff member.");
+        return;
+      }
+      setAdjustScheduleTarget({ staffId, initialMode: "weekly" });
+    },
+    [requireSelectedStaff, availabilityItems]
+  );
 
-  const handleBlockStaffTime = useCallback(() => {
-    const staffId = requireSelectedStaff("Choose a staff row before blocking staff time.");
-    if (!staffId) return;
-    if (!selectedAvailabilityItem) {
-      toast.error("Schedule details are not available for this staff member.");
-      return;
-    }
-    setAdjustScheduleTarget({ staffId, initialMode: "blocked" });
-  }, [requireSelectedStaff, selectedAvailabilityItem]);
+  const handleBlockStaffTime = useCallback(
+    (targetStaffId?: string) => {
+      const staffId =
+        targetStaffId ?? requireSelectedStaff("Choose a staff row before blocking staff time.");
+      if (!staffId) return;
+      if (!availabilityItems.some((item) => item.staff.id === staffId)) {
+        toast.error("Schedule details are not available for this staff member.");
+        return;
+      }
+      setAdjustScheduleTarget({ staffId, initialMode: "blocked" });
+    },
+    [requireSelectedStaff, availabilityItems]
+  );
 
   const handleConflictAction = useCallback(
     (conflict: LiveScheduleConflict, action: LiveScheduleConflictQuickAction) => {
@@ -337,7 +400,10 @@ export function DailyTimelineTab({
         openScheduleSetup: handleOpenScheduleSetup,
         openFullSchedule: setFullScheduleStaffId,
         openAvailabilityEditor: (staffId, initialTab) =>
-          setAdjustScheduleTarget({ staffId, initialMode: availabilityTabToAdjustMode(initialTab) }),
+          setAdjustScheduleTarget({
+            staffId,
+            initialMode: availabilityTabToAdjustMode(initialTab),
+          }),
         openCheckAvailability: () => setCheckAvailabilityOpen(true),
         notify: (title, description) => toast(title, { description }),
         notifyError: (title, description) => toast.error(title, { description }),
@@ -403,6 +469,60 @@ export function DailyTimelineTab({
     [capabilitiesStaffId, onScheduleChanged]
   );
 
+  function runStaffAction(
+    staffId: string,
+    action: DailyTimelineStaffAction,
+    bookingId?: string | null
+  ) {
+    const target = visibleRows.find((row) => row.staff_id === staffId);
+
+    if (!target) {
+      toast.error("Staff member is no longer in this view.");
+      return;
+    }
+
+    const booking = bookingId ? target.bookings.find((item) => item.id === bookingId) : undefined;
+
+    const time = booking?.start_time.slice(0, 5);
+
+    setDetailStaffId(null);
+    onSelectedStaffChange(staffId);
+    onSelectedBookingChange(booking?.id ?? null);
+
+    switch (action) {
+      case "profile":
+        handleEditStaffProfile(staffId);
+        break;
+
+      case "capabilities":
+        handleEditStaffCapabilities(staffId);
+        break;
+
+      case "schedule":
+        handleViewFullSchedule(staffId);
+        break;
+
+      case "adjust":
+        handleAdjustStaff(staffId);
+        break;
+
+      case "block":
+        handleBlockStaffTime(staffId);
+        break;
+
+      case "availability":
+        handleCheckAvailability({
+          staffId,
+          time: time ?? null,
+        });
+        break;
+
+      case "booking":
+        handleAddBooking({ staffId, time });
+        break;
+    }
+  }
+
   if (loadError) {
     return (
       <DailyTimelineErrorState
@@ -418,15 +538,50 @@ export function DailyTimelineTab({
   return (
     <section className="space-y-3" aria-label="Daily Timeline operations board">
       <DailyTimelineToolbar
-        branchName={branchName}
         groups={groupOptions}
         activeGroup={activeGroup}
         filters={filters}
         onGroupChange={handleGroupChange}
         onFiltersChange={setFilters}
-        onCheckAvailability={handleCheckAvailability}
-        onBlockStaffTime={handleBlockStaffTime}
-        onOpenScheduleSetup={handleOpenScheduleSetup}
+        onCheckAvailability={() => handleCheckAvailability()}
+        onBlockStaffTime={() => handleBlockStaffTime()}
+        extraActions={
+          <Popover open={coverageOpen} onOpenChange={setCoverageOpen}>
+            <PopoverTrigger
+              type="button"
+              className="inline-flex h-9 items-center gap-2 rounded-lg border border-[var(--cs-border)] bg-white px-3 text-xs font-semibold text-stone-700 hover:bg-stone-50"
+            >
+              <Settings2 className="size-3.5 text-emerald-700" />
+              Coverage &amp; Conflicts
+              <span
+                className={
+                  "rounded-full px-2 py-0.5 tabular-nums " +
+                  (conflicts.length > 0
+                    ? "bg-amber-100 text-amber-900"
+                    : "bg-emerald-50 text-emerald-800")
+                }
+              >
+                {conflicts.length}
+              </span>
+            </PopoverTrigger>
+
+            <PopoverContent
+              align="end"
+              aria-label="Coverage and conflicts"
+              className="w-[min(360px,calc(100vw-32px))] max-h-[75dvh] overflow-y-auto p-0"
+            >
+              <DailyTimelineCoverageCard
+                rows={visibleRows}
+                conflicts={conflicts}
+                groupLabel={activeGroupLabel}
+                onViewConflictDetails={() => {
+                  setCoverageOpen(false);
+                  setConflictCenterOpen(true);
+                }}
+              />
+            </PopoverContent>
+          </Popover>
+        }
       />
 
       {isRefreshing || liveErrorMessage ? (
@@ -438,7 +593,11 @@ export function DailyTimelineTab({
           }
         >
           <span className="inline-flex items-center gap-2">
-            {liveErrorMessage ? <AlertTriangle className="size-3.5" /> : <Loader2 className="size-3.5 animate-spin" />}
+            {liveErrorMessage ? (
+              <AlertTriangle className="size-3.5" />
+            ) : (
+              <Loader2 className="size-3.5 animate-spin" />
+            )}
             {liveErrorMessage ?? "Refreshing schedule..."}
           </span>
           {liveErrorMessage ? (
@@ -455,56 +614,123 @@ export function DailyTimelineTab({
         </div>
       ) : null}
 
-      <div className="grid items-start gap-3 xl:grid-cols-[minmax(0,1fr)_300px]">
-        <div className="min-w-0 space-y-3">
-          <DailyTimelineBoard
-            rows={visibleRows}
-            date={date}
-            now={now}
-            staffTypeById={staffTypeById}
-            conflicts={conflicts}
-            selectedStaffId={selectedStaffId}
-            onStaffSelect={(staffId) => {
-              onSelectedStaffChange(staffId);
-              onSelectedBookingChange(null);
-            }}
-            onBookingSelect={(staffId, bookingId) => {
-              onSelectedStaffChange(staffId);
-              onSelectedBookingChange(bookingId);
-            }}
-          />
-          <DailyTimelineSummary
-            rows={visibleRows}
-            date={date}
-            now={now}
-            groupLabel={activeGroupLabel}
-            conflicts={conflicts}
-          />
-        </div>
-        <DailyTimelineOperationsRail
+      <div data-cradle-timeline-v2 className="grid w-full min-w-0 gap-3">
+        <DailyTimelineSummary
           rows={visibleRows}
-          conflicts={conflicts}
-          groupLabel={activeGroupLabel}
-          selectedStaff={selectedStaff}
-          selectedBooking={selectedBooking}
-          selectedStaffType={selectedStaff ? staffTypeById.get(selectedStaff.staff_id) ?? null : null}
           date={date}
           now={now}
+          groupLabel={activeGroupLabel}
+          conflicts={conflicts}
+        />
+
+        <DailyTimelineBoard
+          rows={visibleRows}
+          date={date}
+          now={now}
+          staffTypeById={staffTypeById}
+          conflicts={conflicts}
+          selectedStaffId={selectedStaffId}
           onStaffSelect={(staffId) => {
+            setDetailStaffId(null);
             onSelectedStaffChange(staffId);
             onSelectedBookingChange(null);
           }}
-          onEditStaffProfile={handleEditStaffProfile}
-          onEditStaffCapabilities={handleEditStaffCapabilities}
-          onViewFullSchedule={handleViewFullSchedule}
-          onAdjustSchedule={handleAdjustStaff}
-          onAddBooking={handleAddBooking}
-          onCheckAvailability={handleCheckAvailability}
-          onAdjustStaff={handleAdjustStaff}
-          onBlockStaffTime={handleBlockStaffTime}
-          onViewConflictDetails={() => setConflictCenterOpen(true)}
+          onStaffDetails={(staffId) => {
+            onSelectedStaffChange(staffId);
+            onSelectedBookingChange(null);
+            setDetailStaffId(staffId);
+          }}
+          onStaffAction={(staffId, action) => {
+            runStaffAction(staffId, action);
+          }}
+          onBookingSelect={(staffId, bookingId) => {
+            onSelectedStaffChange(staffId);
+            onSelectedBookingChange(bookingId);
+            setDetailStaffId(staffId);
+          }}
         />
       </div>
+
+      <Sheet
+        open={detailStaffId !== null && detailStaffId === selectedStaff?.staff_id}
+        onOpenChange={(open) => {
+          if (!open) setDetailStaffId(null);
+        }}
+      >
+        <SheetContent
+          side="right"
+          className="gap-0 overflow-y-auto bg-[var(--cs-surface-warm)]"
+          style={{
+            width: "min(440px, 100vw)",
+            maxWidth: "none",
+          }}
+        >
+          <SheetHeader className="border-b bg-white pr-12">
+            <SheetTitle>{selectedBooking ? "Booking Details" : "Staff Details"}</SheetTitle>
+
+            <SheetDescription>
+              {branchName} · {date}
+            </SheetDescription>
+          </SheetHeader>
+
+          {selectedStaff ? (
+            <div className="grid min-w-0 gap-3 p-4">
+              <DailyTimelineSelectionCard
+                staff={selectedStaff}
+                booking={selectedBooking}
+                staffType={staffTypeById.get(selectedStaff.staff_id) ?? null}
+                date={date}
+                now={now}
+                onEditProfile={() =>
+                  runStaffAction(selectedStaff.staff_id, "profile", selectedBookingId)
+                }
+                onEditCapabilities={() =>
+                  runStaffAction(selectedStaff.staff_id, "capabilities", selectedBookingId)
+                }
+                onViewFullSchedule={() =>
+                  runStaffAction(selectedStaff.staff_id, "schedule", selectedBookingId)
+                }
+                onAdjustSchedule={() =>
+                  runStaffAction(selectedStaff.staff_id, "adjust", selectedBookingId)
+                }
+              />
+
+              <section className="grid gap-2 rounded-xl border border-[var(--cs-border-soft)] bg-white p-4">
+                <h3 className="mb-1 text-xs font-semibold text-stone-500">Scheduling actions</h3>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    runStaffAction(selectedStaff.staff_id, "availability", selectedBookingId)
+                  }
+                  className="min-h-10 rounded-lg bg-emerald-800 px-3 text-sm font-semibold text-white hover:bg-emerald-900"
+                >
+                  Check Availability
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => runStaffAction(selectedStaff.staff_id, "block", selectedBookingId)}
+                  className="min-h-10 rounded-lg border px-3 text-sm font-medium hover:bg-stone-50"
+                >
+                  Block Staff Time
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    runStaffAction(selectedStaff.staff_id, "booking", selectedBookingId)
+                  }
+                  className="min-h-10 rounded-lg border px-3 text-sm font-medium hover:bg-stone-50"
+                >
+                  New Booking
+                </button>
+              </section>
+            </div>
+          ) : null}
+        </SheetContent>
+      </Sheet>
+
       <ScheduleConflictCenterDialog
         open={conflictCenterOpen}
         conflicts={conflicts}
@@ -515,10 +741,13 @@ export function DailyTimelineTab({
       />
       <CheckAvailabilityModal
         open={checkAvailabilityOpen}
-        onOpenChange={setCheckAvailabilityOpen}
+        onOpenChange={(open) => {
+          setCheckAvailabilityOpen(open);
+          if (!open) setAvailabilityTarget(null);
+        }}
         initialDate={date}
-        initialStaffId={selectedStaff?.staff_id}
-        initialTime={selectedBookingTime}
+        initialStaffId={availabilityTarget?.staffId ?? selectedStaff?.staff_id}
+        initialTime={availabilityTarget ? availabilityTarget.time : selectedBookingTime}
       />
       <StaffScheduleCalendarModal
         open={fullScheduleStaffId !== null}
@@ -608,10 +837,18 @@ function DailyTimelineErrorState({
       <h2 className="mt-3 text-sm font-bold text-red-950">We could not load the daily schedule.</h2>
       <p className="mt-1 text-xs text-red-800">{message}</p>
       <div className="mt-4 flex flex-wrap justify-center gap-2">
-        <button type="button" onClick={onRetry} className="inline-flex h-9 items-center gap-2 rounded-md bg-red-800 px-3 text-xs font-semibold text-white">
+        <button
+          type="button"
+          onClick={onRetry}
+          className="inline-flex h-9 items-center gap-2 rounded-md bg-red-800 px-3 text-xs font-semibold text-white"
+        >
           <RefreshCw className="size-3.5" /> Refresh timeline
         </button>
-        <button type="button" onClick={onOpenScheduleSetup} className="inline-flex h-9 items-center gap-2 rounded-md border border-red-200 bg-white px-3 text-xs font-semibold text-red-900">
+        <button
+          type="button"
+          onClick={onOpenScheduleSetup}
+          className="inline-flex h-9 items-center gap-2 rounded-md border border-red-200 bg-white px-3 text-xs font-semibold text-red-900"
+        >
           <Settings2 className="size-3.5" /> Open Schedule Setup
         </button>
       </div>
@@ -637,7 +874,12 @@ function StaffProfileLoadingDialog({
   onClose: () => void;
 }) {
   return (
-    <AdminDialog open={open} onOpenChange={(nextOpen) => !nextOpen && onClose()} size="sm" placement="center">
+    <AdminDialog
+      open={open}
+      onOpenChange={(nextOpen) => !nextOpen && onClose()}
+      size="sm"
+      placement="center"
+    >
       <AdminOverlayHeader
         title={error ? errorTitle : loadingTitle}
         description={error ?? loadingDescription}
@@ -650,7 +892,7 @@ function StaffProfileLoadingDialog({
               Loading profile...
             </>
           ) : (
-            error ?? "Staff profile could not be loaded."
+            (error ?? "Staff profile could not be loaded.")
           )}
         </div>
       </AdminOverlayBody>

@@ -5,6 +5,8 @@ import { BRANCH_TIMEZONE, getBranchBusinessDate, getBranchTime } from "@/lib/eng
 import { createNotificationOnce } from "@/lib/notifications/create";
 import {
   evaluateLiveHandoverSignal,
+  buildDailyDutyEvidence,
+  type DailyDutyOperatorEvidence,
   isFreshStationCheckin,
   type LiveHandoverSignal,
 } from "@/lib/queries/front-desk-duty-contract";
@@ -24,6 +26,9 @@ export type LiveStationDutySignalsResponse = {
   } | null;
   historicalOpenSessionsCount: number;
   signal: LiveHandoverSignal;
+
+  // Additive read-only contract for the next FD-2 pass.
+  dailyDutyEvidence?: DailyDutyOperatorEvidence[];
 };
 
 function previousCalendarDate(ymd: string): string {
@@ -113,7 +118,30 @@ export async function GET(request: NextRequest) {
         .in("override_date", [minOpenShiftDate, businessDate]),
     ]);
 
-    const crmStaff = (staffRes.data ?? []).filter((s) =>
+    if (
+      staffRes.error ||
+      sessionsRes.error ||
+      checkinsRes.error ||
+      overridesRes.error ||
+      !Array.isArray(staffRes.data) ||
+      !Array.isArray(sessionsRes.data) ||
+      !Array.isArray(checkinsRes.data) ||
+      !Array.isArray(overridesRes.data)
+    ) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error:
+            "Station duty information is temporarily unavailable. Refresh before confirming operational responsibilities.",
+        },
+        {
+          status: 503,
+          headers: { "Cache-Control": "no-store" },
+        }
+      );
+    }
+
+    const crmStaff = staffRes.data.filter((s) =>
       ["crm", "manager", "store_manager", "assistant_manager"].includes(
         canonicalizeSystemRole(String(s.system_role ?? ""))
       )
@@ -172,6 +200,20 @@ export async function GET(request: NextRequest) {
       ? (openSession.current_custodian_id ?? openSession.opened_by ?? null)
       : null;
 
+    const crmOperators = crmStaff.map((s) => ({
+      staffId: s.id,
+      fullName: s.nickname || s.full_name,
+      systemRole: canonicalizeSystemRole(String(s.system_role ?? "")),
+      schedule: schedules.get(s.id),
+      previousDaySchedule: previousDaySchedules.get(s.id),
+      isCheckedIn: checkinByStaff.has(s.id),
+      checkedInAt: checkinByStaff.get(s.id) ?? null,
+      hasOverride: overrideStaffIds.has(s.id),
+      hasPreviousDayOverride: previousOverrideStaffIds.has(s.id),
+    }));
+
+    const dailyDutyEvidence = buildDailyDutyEvidence(crmOperators, nowMinute);
+
     const signal = evaluateLiveHandoverSignal({
       nowMinute,
       currentStaffId: context.staffId ?? null,
@@ -187,17 +229,7 @@ export async function GET(request: NextRequest) {
             custodianName: custodianId ? (nameByStaffId.get(custodianId) ?? null) : null,
           }
         : null,
-      crmOperators: crmStaff.map((s) => ({
-        staffId: s.id,
-        fullName: s.nickname || s.full_name,
-        systemRole: canonicalizeSystemRole(String(s.system_role ?? "")),
-        schedule: schedules.get(s.id),
-        previousDaySchedule: previousDaySchedules.get(s.id),
-        isCheckedIn: checkinByStaff.has(s.id),
-        checkedInAt: checkinByStaff.get(s.id) ?? null,
-        hasOverride: overrideStaffIds.has(s.id),
-        hasPreviousDayOverride: previousOverrideStaffIds.has(s.id),
-      })),
+      crmOperators,
     });
 
     const body: LiveStationDutySignalsResponse = {
@@ -213,6 +245,7 @@ export async function GET(request: NextRequest) {
         : null,
       historicalOpenSessionsCount: historicalOpenSessions.length,
       signal,
+      dailyDutyEvidence,
     };
 
     if (openSession && signal.recommendedAlert) {

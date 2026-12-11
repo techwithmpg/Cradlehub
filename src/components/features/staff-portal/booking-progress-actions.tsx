@@ -1,6 +1,6 @@
 "use client";
 
-import { useTransition, useState } from "react";
+import { useTransition, useState, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { useNetworkStatus } from "@/hooks/use-network-status";
 import { Car, MapPin, Play, CheckCircle2, ClipboardCheck, UserX } from "lucide-react";
@@ -81,9 +81,9 @@ function getProgressFeedback(status: BookingProgressStatus): ProgressFeedback {
     case "travel_started":
       return {
         loadingTitle: "Starting travel...",
-        loadingDescription: "We're notifying the customer and front desk.",
+        loadingDescription: "Recording the travel status.",
         successTitle: "Travel started",
-        successDescription: "Customer and front desk have been notified.",
+        successDescription: "Travel status has been recorded.",
       };
     case "arrived":
       return {
@@ -154,7 +154,20 @@ export function BookingProgressActions({ booking, onSuccess }: BookingProgressAc
     title: "",
   });
 
+  const inFlight = useRef(false);
+  const [needsRefresh, setNeedsRefresh] = useState(false);
+
+  const [confirmedTransition, setConfirmedTransition] = useState<{
+    bookingId: string;
+    from: string;
+  } | null>(null);
+
   const currentStatus = booking.booking_progress_status;
+
+  const awaitingAuthoritativeUpdate =
+    confirmedTransition?.bookingId === booking.id && confirmedTransition.from === currentStatus;
+
+  const mutationBlocked = isPending || isOffline || needsRefresh || awaitingAuthoritativeUpdate;
   const nextStatus = getNextBookingProgressStatus({
     bookingType: (booking.delivery_type ?? "in_spa") as "home_service" | "in_spa",
     currentStatus,
@@ -162,7 +175,8 @@ export function BookingProgressActions({ booking, onSuccess }: BookingProgressAc
   const isTerminal = isBookingProgressTerminal(currentStatus);
 
   function handleAdvance(status: BookingProgressStatus) {
-    if (isPending || isOffline) return;
+    if (mutationBlocked || inFlight.current) return;
+    inFlight.current = true;
     const feedback = getProgressFeedback(status);
     setActionFeedback({
       type: "loading",
@@ -170,10 +184,28 @@ export function BookingProgressActions({ booking, onSuccess }: BookingProgressAc
       description: feedback.loadingDescription,
     });
     startTransition(async () => {
-      const result = await updateBookingProgressAction({
-        bookingId: booking.id,
-        nextStatus: status,
-      });
+      let result: Awaited<ReturnType<typeof updateBookingProgressAction>>;
+
+      try {
+        result = await updateBookingProgressAction({
+          bookingId: booking.id,
+          nextStatus: status,
+        });
+      } catch {
+        setNeedsRefresh(true);
+
+        setActionFeedback({
+          type: "error",
+          title: "Update outcome not confirmed",
+          description:
+            "The request may have been saved. Refresh the booking before taking another action.",
+          variant: "warning",
+        });
+
+        return;
+      } finally {
+        inFlight.current = false;
+      }
       if (!result.ok) {
         setActionFeedback({
           type: "error",
@@ -183,6 +215,11 @@ export function BookingProgressActions({ booking, onSuccess }: BookingProgressAc
         });
         setTimeout(() => setActionFeedback({ type: "idle", title: "" }), 4000);
       } else {
+        setConfirmedTransition({
+          bookingId: booking.id,
+          from: currentStatus,
+        });
+
         invalidateStaffSafeMemory(
           status === "completed" || status === "no_show"
             ? ["today", "progress", "schedule"]
@@ -191,7 +228,9 @@ export function BookingProgressActions({ booking, onSuccess }: BookingProgressAc
         setActionFeedback({
           type: "success",
           title: feedback.successTitle,
-          description: [feedback.successDescription,result.collectionWarning].filter(Boolean).join(" "),
+          description: [feedback.successDescription, result.collectionWarning]
+            .filter(Boolean)
+            .join(" "),
           variant: feedback.variant ?? "success",
         });
         if (onSuccess) {
@@ -224,6 +263,38 @@ export function BookingProgressActions({ booking, onSuccess }: BookingProgressAc
         variant={actionFeedback.variant}
       />
 
+      {needsRefresh || awaitingAuthoritativeUpdate ? (
+        <div
+          role="status"
+          className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950"
+        >
+          <p className="font-semibold">
+            {needsRefresh ? "Service update needs verification" : "Service update recorded"}
+          </p>
+
+          <p className="mt-1">
+            {needsRefresh
+              ? "The result is unknown. Check the latest booking status before repeating this action."
+              : "Waiting for the latest service status."}
+          </p>
+
+          <button
+            type="button"
+            disabled={isOffline || isPending}
+            onClick={() => window.location.reload()}
+            className="mt-2 min-h-11 rounded-lg border border-amber-300 bg-white px-3 font-semibold"
+          >
+            Refresh booking
+          </button>
+        </div>
+      ) : null}
+
+      {isOffline ? (
+        <p role="status" className="text-sm text-amber-700">
+          You are offline. Service changes require a connection.
+        </p>
+      ) : null}
+
       {/* Compact stepper */}
       <div
         style={{
@@ -237,7 +308,7 @@ export function BookingProgressActions({ booking, onSuccess }: BookingProgressAc
       >
         {stages.slice(1).map((stage, i) => {
           const stageIndex = i + 1;
-          const isDone = currentIndex >= stageIndex || isTerminal;
+          const isDone = currentStatus !== "no_show" && (currentIndex >= stageIndex || isTerminal);
           const isCurrent = currentIndex === stageIndex && !isTerminal;
           const dotState = isDone
             ? "done"
@@ -298,7 +369,7 @@ export function BookingProgressActions({ booking, onSuccess }: BookingProgressAc
         {nextStatus && !isTerminal && (
           <button
             onClick={() => handleAdvance(nextStatus)}
-            disabled={isPending || isOffline}
+            disabled={mutationBlocked}
             className="active:scale-[0.98]"
             style={{
               display: "inline-flex",
@@ -310,8 +381,8 @@ export function BookingProgressActions({ booking, onSuccess }: BookingProgressAc
               fontWeight: 600,
               borderRadius: "var(--cs-r-md)",
               border: "none",
-              cursor: isPending || isOffline ? "not-allowed" : "pointer",
-              opacity: isPending || isOffline ? 0.6 : 1,
+              cursor: mutationBlocked ? "not-allowed" : "pointer",
+              opacity: mutationBlocked ? 0.6 : 1,
               backgroundColor: "var(--cs-staff-accent)",
               color: "#fff",
               transition:
@@ -339,7 +410,7 @@ export function BookingProgressActions({ booking, onSuccess }: BookingProgressAc
           (currentStatus === "not_started" || currentStatus === "checked_in") && (
             <button
               onClick={() => handleAdvance("no_show")}
-              disabled={isPending || isOffline}
+              disabled={mutationBlocked}
               className="active:scale-[0.98]"
               style={{
                 display: "inline-flex",
@@ -351,8 +422,8 @@ export function BookingProgressActions({ booking, onSuccess }: BookingProgressAc
                 fontWeight: 600,
                 borderRadius: "var(--cs-r-md)",
                 border: "1px solid var(--cs-border-strong)",
-                cursor: isPending || isOffline ? "not-allowed" : "pointer",
-                opacity: isPending || isOffline ? 0.6 : 1,
+                cursor: mutationBlocked ? "not-allowed" : "pointer",
+                opacity: mutationBlocked ? 0.6 : 1,
                 backgroundColor: "var(--cs-surface)",
                 color: "var(--cs-text-muted)",
                 transition:

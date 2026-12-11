@@ -5,13 +5,16 @@ import { isDevAuthBypassEnabled, getDevBypassLayoutStaff } from "@/lib/dev-bypas
 import { resolveNotificationsForEntity } from "@/lib/notifications/create";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { createHash } from "node:crypto";
 import { canonicalizeSystemRole } from "@/constants/staff";
 import { canAccessCrmWorkspace } from "@/lib/auth/crm-permissions";
 import { resolveOwnerFrontDeskBranch } from "@/lib/queries/front-desk-branch";
 
 async function requireCrm() {
   const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
   if (!user) return null;
 
   if (isDevAuthBypassEnabled()) {
@@ -27,10 +30,10 @@ async function requireCrm() {
     .maybeSingle();
 
   const role = me ? canonicalizeSystemRole(me.system_role) : null;
-  if (!me || !role || !canAccessCrmWorkspace(role) || (!me.branch_id && role !== "owner")) return null;
-  const ownerBranch = role === "owner"
-    ? await resolveOwnerFrontDeskBranch(user.id, me.branch_id)
-    : null;
+  if (!me || !role || !canAccessCrmWorkspace(role) || (!me.branch_id && role !== "owner"))
+    return null;
+  const ownerBranch =
+    role === "owner" ? await resolveOwnerFrontDeskBranch(user.id, me.branch_id) : null;
   if (role === "owner" && !ownerBranch) return null;
   return { supabase, staffId: me.id as string, branchId: ownerBranch?.id ?? me.branch_id! };
 }
@@ -69,7 +72,8 @@ export async function updateWaitlistStatusAction(rawInput: unknown) {
   if (!ctx) return { ok: false as const, error: "Unauthorized" };
 
   const parsed = updateStatusSchema.safeParse(rawInput);
-  if (!parsed.success) return { ok: false as const, error: parsed.error.issues[0]?.message ?? "Invalid input" };
+  if (!parsed.success)
+    return { ok: false as const, error: parsed.error.issues[0]?.message ?? "Invalid input" };
 
   const d = parsed.data;
   const now = new Date().toISOString();
@@ -77,11 +81,11 @@ export async function updateWaitlistStatusAction(rawInput: unknown) {
   const { data: updatedRows, error } = await ctx.supabase
     .from("waitlist_requests")
     .update({
-      status:                   d.status,
-      contacted_by:             d.status === "contacted" || d.status === "converted" ? ctx.staffId : undefined,
-      contacted_at:             d.status === "contacted" || d.status === "converted" ? now : undefined,
-      converted_to_booking_id:  d.convertedToBookingId ?? undefined,
-      updated_at:               now,
+      status: d.status,
+      contacted_by: d.status === "contacted" || d.status === "converted" ? ctx.staffId : undefined,
+      contacted_at: d.status === "contacted" || d.status === "converted" ? now : undefined,
+      converted_to_booking_id: d.convertedToBookingId ?? undefined,
+      updated_at: now,
     })
     .eq("id", d.requestId)
     .eq("branch_id", ctx.branchId)
@@ -91,7 +95,8 @@ export async function updateWaitlistStatusAction(rawInput: unknown) {
   if (!updatedRows || updatedRows.length === 0) {
     return {
       ok: false as const,
-      error: "Waitlist request could not be updated. It may belong to a different branch or no longer exist.",
+      error:
+        "Waitlist request could not be updated. It may belong to a different branch or no longer exist.",
     };
   }
 
@@ -125,7 +130,9 @@ export async function findMatchingWaitlistForSlotAction(input: {
 
   const { data, error } = await ctx.supabase
     .from("waitlist_requests")
-    .select("id, customer_name, customer_phone, preferred_date, preferred_time, service_id, visit_type, status, services(name)")
+    .select(
+      "id, customer_name, customer_phone, preferred_date, preferred_time, service_id, visit_type, status, services(name)"
+    )
     .eq("branch_id", ctx.branchId)
     .in("status", ["waiting", "contacted"])
     .or(`preferred_date.eq.${input.bookingDate},preferred_date.is.null`)
@@ -159,6 +166,32 @@ export async function findMatchingWaitlistForSlotAction(input: {
   return { ok: true, candidates: candidates.slice(0, 3) };
 }
 
+// One logical in-spa booking per branch and waitlist request.
+// UUID v5 using the standard URL namespace.
+// This is an idempotency identifier, not an authorization credential.
+function getWaitlistConversionKey(branchId: string, waitlistId: string): string {
+  const namespace = Buffer.from("6ba7b8119dad11d180b400c04fd430c8", "hex");
+
+  const bytes = createHash("sha1")
+    .update(namespace)
+    .update("cradlehub:waitlist-conversion:v1:" + branchId + ":" + waitlistId)
+    .digest()
+    .subarray(0, 16);
+
+  bytes[6] = (bytes[6]! & 0x0f) | 0x50;
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+
+  const hex = bytes.toString("hex");
+
+  return [
+    hex.slice(0, 8),
+    hex.slice(8, 12),
+    hex.slice(12, 16),
+    hex.slice(16, 20),
+    hex.slice(20, 32),
+  ].join("-");
+}
+
 export async function convertWaitlistToBookingSlotAction(input: {
   waitlistId: string;
   date: string;
@@ -170,15 +203,40 @@ export async function convertWaitlistToBookingSlotAction(input: {
   const ctx = await requireCrm();
   if (!ctx) return { ok: false, message: "Unauthorized" };
 
-  const { data: wl } = await ctx.supabase
+  const { data: wl, error: waitlistError } = await ctx.supabase
     .from("waitlist_requests")
-    .select("id, customer_name, customer_phone, customer_email, service_id, visit_type, notes")
+    .select(
+      "id, customer_name, customer_phone, customer_email, service_id, visit_type, notes, status, converted_to_booking_id"
+    )
     .eq("id", input.waitlistId)
     .eq("branch_id", ctx.branchId)
     .maybeSingle();
 
+  if (waitlistError) {
+    return {
+      ok: false,
+      message: "Could not verify the waitlist request. Refresh before trying again.",
+    };
+  }
+
   if (!wl) {
     return { ok: false, message: "Waitlist request not found." };
+  }
+
+  if (wl.status === "converted" || wl.converted_to_booking_id) {
+    return {
+      ok: false,
+      bookingId: wl.converted_to_booking_id ?? undefined,
+      message:
+        "This waitlist request has already been converted or linked to a booking. Review the existing booking instead of creating another.",
+    };
+  }
+
+  if (wl.status !== "waiting" && wl.status !== "contacted") {
+    return {
+      ok: false,
+      message: "This waitlist request is no longer active. Refresh the waitlist before proceeding.",
+    };
   }
 
   const effectiveServiceId = wl.service_id ?? input.serviceId;
@@ -188,6 +246,11 @@ export async function convertWaitlistToBookingSlotAction(input: {
 
   const { createInhouseBookingMultiAction } = await import("@/lib/actions/inhouse-booking");
   const bookingRes = await createInhouseBookingMultiAction({
+    ...(wl.visit_type !== "home_service"
+      ? {
+          idempotencyKey: getWaitlistConversionKey(ctx.branchId, wl.id),
+        }
+      : {}),
     branchId: ctx.branchId,
     fullName: wl.customer_name,
     phone: wl.customer_phone,
@@ -208,15 +271,35 @@ export async function convertWaitlistToBookingSlotAction(input: {
     return { ok: false, message: bookingRes.message };
   }
 
-  await updateWaitlistStatusAction({
-    requestId: wl.id,
-    status: "converted",
-    convertedToBookingId: bookingRes.bookingId,
-  });
+  let conversionConfirmed = false;
+
+  try {
+    const conversionResult = await updateWaitlistStatusAction({
+      requestId: wl.id,
+      status: "converted",
+      convertedToBookingId: bookingRes.bookingId,
+    });
+
+    conversionConfirmed = conversionResult.ok;
+  } catch {
+    // The booking already exists. Do not recreate it
+    // merely because waitlist reconciliation failed.
+  }
 
   revalidatePath("/crm/today");
   revalidatePath("/crm/bookings");
   revalidatePath("/crm/waitlist");
+
+  if (!conversionConfirmed) {
+    return {
+      ok: false,
+      bookingId: bookingRes.bookingId,
+      message:
+        "Booking saved, but waitlist conversion could not be confirmed. Review booking " +
+        bookingRes.bookingId +
+        " and reconcile the waitlist. Do not create another booking.",
+    };
+  }
 
   return {
     ok: true,

@@ -3,6 +3,14 @@
 import { useCallback, useMemo, useState, useTransition } from "react";
 import { Loader2, RotateCcw, Save } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { updateCrmStaffWeeklyWindowScheduleAction } from "@/lib/actions/crm-schedule-availability";
 import { getStaffAdminName } from "@/lib/staff/display-name";
 import { EffectiveSchedulePreview } from "@/components/features/schedule-adjustment/effective-schedule-preview";
@@ -23,6 +31,12 @@ import {
   validateAdjustScheduleDraft,
 } from "@/components/features/schedule-adjustment/adjust-schedule-utils";
 import type { StaffScheduleItem } from "./staff-schedule-types";
+
+import {
+  ScheduleSetupRoster,
+  initialRosterFilter,
+  type RosterFilter,
+} from "./schedule-setup-roster";
 
 type IndividualScheduleEditorProps = {
   items: StaffScheduleItem[];
@@ -102,78 +116,53 @@ function getWorkingDays(draft: AdjustScheduleDraft): number {
 
 function Header({
   item,
-  items,
-  selectedStaffId,
   branchName,
   dirty,
   saving,
-  onSelectStaff,
+  hasErrors,
   onReset,
   onSave,
 }: {
   item: StaffScheduleItem;
-  items: StaffScheduleItem[];
-  selectedStaffId: string;
   branchName: string;
   dirty: boolean;
   saving: boolean;
-  onSelectStaff: (staffId: string) => void;
+  hasErrors: boolean;
   onReset: () => void;
   onSave: () => void;
 }) {
-  const staffName = getStaffAdminName(item.staff);
+  const name = getStaffAdminName(item.staff);
 
   return (
-    <section className="rounded-lg border border-[#e3dccf] bg-white p-4 shadow-sm">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex min-w-0 items-center gap-3">
-          <span className="grid size-12 shrink-0 place-items-center rounded-full bg-[#07552f] text-sm font-black text-white">
-            {initials(staffName)}
-          </span>
-          <div className="min-w-0">
-            <h2 className="truncate text-lg font-bold text-[#181713]">{staffName}</h2>
-            <p className="mt-1 text-xs font-semibold text-[#615c52]">
-              {roleLabel(item.staff.staff_type)} · {branchName}
-            </p>
-          </div>
+    <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-stone-200 bg-white p-3 shadow-sm">
+      <div className="flex min-w-0 items-center gap-3">
+        <span className="grid size-10 shrink-0 place-items-center rounded-full bg-emerald-900 text-sm font-bold text-white">
+          {initials(name)}
+        </span>
+        <div className="min-w-0">
+          <h2 className="break-words text-sm font-bold text-stone-900">{name}</h2>
+          <p className="text-xs text-stone-500">
+            {roleLabel(item.staff.staff_type)} - {branchName}
+          </p>
+          {dirty && <p className="text-[11px] text-amber-700">Unsaved changes</p>}
         </div>
+      </div>
 
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          <label className="flex items-center gap-2 text-xs font-semibold text-[#4f4a42]">
-            Staff
-            <select
-              value={selectedStaffId}
-              onChange={(event) => onSelectStaff(event.target.value)}
-              className="h-9 min-w-56 rounded-md border border-[#d9d1c2] bg-white px-2 text-xs font-semibold text-[#181713]"
-            >
-              {items.map((candidate) => (
-                <option key={candidate.staff.id} value={candidate.staff.id}>
-                  {getStaffAdminName(candidate.staff)}
-                  {!candidate.staff.is_active ? " [inactive]" : ""}
-                </option>
-              ))}
-            </select>
-          </label>
-          <Button
-            type="button"
-            variant="outline"
-            className="border-[#d9d1c2] bg-white"
-            disabled={!dirty || saving}
-            onClick={onReset}
-          >
-            <RotateCcw className="size-4" />
-            Reset
-          </Button>
-          <Button
-            type="button"
-            className="bg-[#07552f] text-white hover:bg-[#064525]"
-            disabled={!dirty || saving}
-            onClick={onSave}
-          >
-            {saving ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
-            Save
-          </Button>
-        </div>
+      <div className="flex items-center gap-2">
+        <Button type="button" variant="outline" disabled={!dirty || saving} onClick={onReset}>
+          <RotateCcw className="size-3.5" />
+          Reset
+        </Button>
+
+        <Button
+          type="button"
+          className="bg-emerald-800 text-white hover:bg-emerald-900"
+          disabled={!dirty || saving || hasErrors}
+          onClick={onSave}
+        >
+          {saving ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
+          Save
+        </Button>
       </div>
     </section>
   );
@@ -187,6 +176,8 @@ function EditorForm({
   branchName,
   onSelectStaff,
   onDataRefresh,
+  rosterFilter,
+  onRosterFilterChange,
 }: {
   item: StaffScheduleItem;
   items: StaffScheduleItem[];
@@ -195,6 +186,8 @@ function EditorForm({
   branchName: string;
   onSelectStaff: (staffId: string) => void;
   onDataRefresh?: () => void;
+  rosterFilter: RosterFilter;
+  onRosterFilterChange: (filter: RosterFilter) => void;
 }) {
   const [draft, setDraft] = useState<AdjustScheduleDraft>(() =>
     createDraftFromScheduleItem({ item, branchId })
@@ -203,6 +196,7 @@ function EditorForm({
     cloneDraft(createDraftFromScheduleItem({ item, branchId }))
   );
   const [feedback, setFeedback] = useState<Feedback>(null);
+  const [pendingStaffId, setPendingStaffId] = useState<string | null>(null);
   const [isSaving, startSaving] = useTransition();
 
   const allowedShiftKinds = useMemo(() => getAllowedShiftKinds(item.staff), [item.staff]);
@@ -226,7 +220,10 @@ function EditorForm({
   const reviewIssues = useCallback(() => {
     const firstIssue = issues.find((issue) => issue.level === "error") ?? issues[0];
     if (firstIssue) {
-      setFeedback({ tone: firstIssue.level === "error" ? "error" : "success", message: firstIssue.message });
+      setFeedback({
+        tone: firstIssue.level === "error" ? "error" : "success",
+        message: firstIssue.message,
+      });
     } else {
       setFeedback({ tone: "success", message: "No validation issues found." });
     }
@@ -249,76 +246,162 @@ function EditorForm({
   }, [dirty, draft, hasErrors, isSaving, onDataRefresh]);
 
   return (
-    <div className="space-y-4">
-      <Header
-        item={item}
-        items={items}
-        selectedStaffId={selectedStaffId}
-        branchName={branchName}
-        dirty={dirty}
-        saving={isSaving}
-        onSelectStaff={onSelectStaff}
-        onReset={resetDraft}
-        onSave={save}
-      />
+    <div
+      data-cradle-setup-grid
+      className="grid min-w-0 items-start gap-3 lg:grid-cols-[240px_minmax(0,1fr)] min-[1100px]:grid-cols-[minmax(240px,0.95fr)_minmax(0,1.9fr)_minmax(215px,0.85fr)]"
+    >
+      <aside data-cradle-setup-roster className="min-w-0">
+        <ScheduleSetupRoster
+          items={items}
+          branchId={branchId}
+          selectedStaffId={selectedStaffId}
+          filter={rosterFilter}
+          onFilterChange={onRosterFilterChange}
+          disabled={isSaving}
+          onSelect={(staffId) => {
+            if (staffId === selectedStaffId || isSaving) return;
+            if (dirty) {
+              setPendingStaffId(staffId);
+              return;
+            }
+            onSelectStaff(staffId);
+          }}
+        />
+      </aside>
 
-      {feedback ? (
-        <div
-          className={
-            feedback.tone === "success"
-              ? "rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-900"
-              : "rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-800"
-          }
-        >
-          {feedback.message}
-        </div>
-      ) : null}
+      <main data-cradle-setup-editor className="min-w-0 space-y-3">
+        <Header
+          item={item}
+          branchName={branchName}
+          dirty={dirty}
+          saving={isSaving}
+          hasErrors={hasErrors}
+          onReset={resetDraft}
+          onSave={save}
+        />
 
-      <div className="grid gap-4 xl:grid-cols-[240px_minmax(0,1fr)_300px]">
-        <aside className="space-y-4 xl:self-start">
-          <StaffShiftProfileCard
-            item={item}
-            allowedShiftKinds={allowedShiftKinds}
-            weeklyMinutes={weeklyMinutes}
-            workingDays={workingDays}
-            issues={issues}
-          />
-        </aside>
-        <main className="min-w-0">
+        {feedback && (
+          <div
+            role="status"
+            className={`rounded-lg border p-3 text-xs ${
+              feedback.tone === "success"
+                ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                : "border-red-200 bg-red-50 text-red-800"
+            }`}
+          >
+            {feedback.message}
+          </div>
+        )}
+
+        <fieldset disabled={isSaving} className="min-w-0 border-0 p-0">
           <WeeklyScheduleEditor
+            layout="stacked"
             draft={draft}
             allowedShiftKinds={allowedShiftKinds}
             issues={issues}
             onDraftChange={(nextDraft) => {
+              if (isSaving) return;
               setFeedback(null);
               setDraft(nextDraft);
             }}
-            onResetDraft={resetDraft}
+            onResetDraft={() => {
+              if (!isSaving) resetDraft();
+            }}
             onReviewIssues={reviewIssues}
           />
-        </main>
-        <aside className="space-y-4 xl:self-start">
-          <section className="rounded-lg border border-[#e3dccf] bg-white p-4 shadow-sm">
-            <p className="text-xs font-bold text-[#181713]">Schedule Status</p>
-            <dl className="mt-3 space-y-3 text-xs">
-              <div className="flex justify-between gap-3">
-                <dt className="text-[#615c52]">State</dt>
-                <dd className="text-right font-semibold text-[#181713]">{statusLabel}</dd>
-              </div>
-              <div className="flex justify-between gap-3">
-                <dt className="text-[#615c52]">Validation</dt>
-                <dd className="text-right font-semibold text-[#181713]">{validationLabel}</dd>
-              </div>
-              <div className="flex justify-between gap-3">
-                <dt className="text-[#615c52]">Last updated</dt>
-                <dd className="text-right font-semibold text-[#181713]">{lastUpdatedLabel ?? "Not saved yet"}</dd>
-              </div>
-            </dl>
-          </section>
-          <EffectiveSchedulePreview draft={draft} effectiveLabel="Current weekly pattern" />
-          <ScheduleImpactSummary dirty={dirty} issues={issues} />
-        </aside>
-      </div>
+        </fieldset>
+      </main>
+
+      <aside
+        data-cradle-setup-rail
+        className="grid min-w-0 gap-3 lg:col-span-2 min-[1100px]:col-span-1"
+      >
+        <section className="rounded-xl border border-stone-200 bg-white p-3 shadow-sm">
+          <h3 className="text-sm font-bold text-stone-900">Schedule Status</h3>
+
+          <dl className="mt-3 space-y-3 text-xs">
+            <div className="flex justify-between gap-2">
+              <dt className="text-stone-500">State</dt>
+              <dd className="text-right font-semibold">{dirty ? "Unsaved draft" : statusLabel}</dd>
+            </div>
+
+            <div className="flex justify-between gap-2">
+              <dt className="text-stone-500">Validation</dt>
+              <dd
+                className={
+                  hasErrors ? "font-semibold text-red-700" : "font-semibold text-emerald-700"
+                }
+              >
+                {validationLabel}
+              </dd>
+            </div>
+
+            <div className="flex justify-between gap-2">
+              <dt className="text-stone-500">Working days</dt>
+              <dd className="font-semibold">{workingDays}</dd>
+            </div>
+
+            <div className="flex justify-between gap-2">
+              <dt className="text-stone-500">Latest record</dt>
+              <dd className="text-right font-medium">{lastUpdatedLabel ?? "Not saved yet"}</dd>
+            </div>
+          </dl>
+        </section>
+
+        <EffectiveSchedulePreview
+          draft={draft}
+          effectiveLabel={dirty ? "Unsaved weekly draft" : "Current weekly pattern"}
+        />
+
+        <ScheduleImpactSummary dirty={dirty} issues={issues} />
+
+        <details className="rounded-xl border border-stone-200 bg-white p-3">
+          <summary className="cursor-pointer text-xs font-semibold">Staff shift profile</summary>
+
+          <div className="mt-3">
+            <StaffShiftProfileCard
+              item={item}
+              allowedShiftKinds={allowedShiftKinds}
+              weeklyMinutes={weeklyMinutes}
+              workingDays={workingDays}
+              issues={issues}
+            />
+          </div>
+        </details>
+      </aside>
+
+      <Dialog
+        open={Boolean(pendingStaffId)}
+        onOpenChange={(open) => {
+          if (!open) setPendingStaffId(null);
+        }}
+      >
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Discard unsaved schedule changes?</DialogTitle>
+            <DialogDescription>
+              You have unsaved edits for {getStaffAdminName(item.staff)}. Switching staff will
+              discard your current draft.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setPendingStaffId(null)}>
+              Keep Editing
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={() => {
+                const nextId = pendingStaffId;
+                setPendingStaffId(null);
+                if (nextId) onSelectStaff(nextId);
+              }}
+            >
+              Discard &amp; Switch
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
@@ -329,12 +412,11 @@ export function IndividualScheduleEditor({
   branchName,
   onDataRefresh,
 }: IndividualScheduleEditorProps) {
-  const activeItems = useMemo(
-    () => items.filter((item) => item.staff.is_active),
-    [items]
-  );
+  const activeItems = useMemo(() => items.filter((item) => item.staff.is_active), [items]);
   const selectableItems = activeItems.length > 0 ? activeItems : items;
   const [selectedStaffId, setSelectedStaffId] = useState(() => selectableItems[0]?.staff.id ?? "");
+  const [rosterFilter, setRosterFilter] = useState<RosterFilter>(initialRosterFilter);
+
   const selectedItem =
     selectableItems.find((item) => item.staff.id === selectedStaffId) ?? selectableItems[0] ?? null;
 
@@ -348,7 +430,7 @@ export function IndividualScheduleEditor({
 
   return (
     <EditorForm
-      key={selectedItem.staff.id}
+      key={`${branchId}:${selectedItem.staff.id}`}
       item={selectedItem}
       items={selectableItems}
       selectedStaffId={selectedItem.staff.id}
@@ -356,6 +438,8 @@ export function IndividualScheduleEditor({
       branchName={branchName}
       onSelectStaff={setSelectedStaffId}
       onDataRefresh={onDataRefresh}
+      rosterFilter={rosterFilter}
+      onRosterFilterChange={setRosterFilter}
     />
   );
 }

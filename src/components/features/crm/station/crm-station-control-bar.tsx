@@ -19,9 +19,6 @@ import {
   Clock,
   Lock,
   Monitor,
-  ShieldCheck,
-  Sparkles,
-  UserCheck,
   AlertTriangle,
   ChevronRight,
   X,
@@ -39,6 +36,7 @@ import {
   resolvePinnedIdempotencyKey,
   type PinnedAttemptState,
 } from "@/lib/idempotency/pinned-attempt";
+import { Popover, PopoverTrigger, PopoverContent, PopoverTitle } from "@/components/ui/popover";
 
 export type StationRole = "intake" | "cashier";
 
@@ -76,6 +74,12 @@ function getStationHeader() {
     : null;
 }
 
+function getStationLockHeader() {
+  return window.matchMedia(desktopHeaderQuery).matches
+    ? document.getElementById("crm-station-lock")
+    : null;
+}
+
 export function CrmStationControlBar(props: StationControlProps) {
   const pathname = usePathname();
   if (pathname.startsWith("/crm/live-operations")) return null;
@@ -85,13 +89,15 @@ export function CrmStationControlBar(props: StationControlProps) {
 function StationControls({
   branchId,
   branchName,
-  currentUserId,
   currentStaffId,
   currentStaffName,
-  role,
 }: StationControlProps) {
   const header = useSyncExternalStore(subscribeToHeaderVisibility, getStationHeader, () => null);
-  const variant = header ? "header" : "bar";
+  const lockHeader = useSyncExternalStore(
+    subscribeToHeaderVisibility,
+    getStationLockHeader,
+    () => null
+  );
   const pathname = usePathname();
   const router = useRouter();
 
@@ -132,6 +138,8 @@ function StationControls({
   const lastToastedSignalKeyRef = useRef<string | null>(null);
   const handoverKeyRef = useRef<PinnedAttemptState | null>(null);
   const dayCloseKeyRef = useRef<PinnedAttemptState | null>(null);
+  const [queueAuditAvailable, setQueueAuditAvailable] = useState(false);
+
   const [queueAudit, setQueueAudit] = useState({
     inServiceCount: 0,
     waitingCount: 0,
@@ -193,6 +201,8 @@ function StationControls({
         .limit(10),
       supabase.rpc("list_cash_handover_candidates", { p_branch_id: branchId }),
     ]);
+
+    setQueueAuditAvailable(!bookingsRes.error && Array.isArray(bookingsRes.data));
 
     const bList = bookingsRes.data ?? [];
     setQueueAudit({
@@ -536,8 +546,8 @@ function StationControls({
       setHandoverStep(1);
       toast.success(
         transfersCashCustody
-          ? `Drawer custody and station handover to ${incomingOperatorName} recorded.`
-          : `Station handover to ${incomingOperatorName} completed.`
+          ? `Cash custody transferred to ${incomingOperatorName}. Local station display updated.`
+          : `Local station display updated to ${incomingOperatorName}. Shared duty confirmation is not yet available.`
       );
       void loadOperationalSnapshot();
     } finally {
@@ -572,82 +582,149 @@ function StationControls({
         clearPinnedIdempotencyKey(dayCloseKeyRef);
       }
       setDayCloseWizardOpen(false);
-      toast.success("Cash drawer closed. Opening Daily Reconciliation...");
+      if (activeCashSessionId) {
+        toast.success("Cash drawer closed. Review and submit the daily reconciliation next.");
+      } else {
+        toast.info(
+          "No drawer closure was performed. Verify drawer status and continue to reconciliation."
+        );
+      }
       router.push("/crm/reconciliation");
     } finally {
       setBusy(false);
     }
   };
 
-  const controls = (
-    <>
-      <div
+  const lockControl = (
+    <button
+      type="button"
+      onClick={() => {
+        window.sessionStorage.setItem("cradlehub:workspace_soft_locked", "1");
+        window.dispatchEvent(new KeyboardEvent("keydown", { altKey: true, key: "l" }));
+      }}
+      title="Lock screen in-place (Alt+L) — preserves your current page"
+      className="inline-flex h-7 items-center gap-1 rounded-full border border-[#E2DDD5] bg-white px-2.5 text-[11px] font-semibold text-[#5C5349] transition hover:border-[#C9C1B6] hover:bg-[#FAF8F5] hover:text-[#1E1916]"
+    >
+      <Lock className="size-3 shrink-0" />
+      <span className="hidden 2xl:inline">Lock</span>
+    </button>
+  );
+
+  const [workstationOpenPath, setWorkstationOpenPath] = useState<string | null>(null);
+
+  const workstationOpen =
+    workstationOpenPath === pathname && !handoverWizardOpen && !dayCloseWizardOpen;
+
+  const hasWorkstationAdvisory = Boolean(
+    incomingClockInAlert ||
+    (liveAdvisoryAlert &&
+      (liveAdvisoryAlert.kind === "incoming_late" ||
+        liveAdvisoryAlert.kind === "shift_ended_open_drawer") &&
+      dismissedAdvisoryKey !== `${liveAdvisoryAlert.kind}:${liveAdvisoryAlert.staffId ?? ""}`)
+  );
+
+  const stationRoleSwitch = (
+    <div
+      role="group"
+      aria-label="Active PC Station Role"
+      className={
+        header
+          ? "inline-flex items-center gap-0.5 rounded-full border border-[#E2DDD5] bg-[#F7F4EF] p-0.5"
+          : "grid w-full grid-cols-2 gap-1 rounded-lg border border-[#E2DDD5] bg-[#F7F4EF] p-1"
+      }
+    >
+      <button
+        type="button"
+        aria-pressed={thisPcStation === "intake"}
+        onClick={() => void handleBindThisPc("intake")}
         className={
-          variant === "header"
-            ? "flex min-w-0 flex-1 items-center justify-between gap-2"
-            : "border-b border-[#E6DFD5] bg-[#FAF8F5] px-4 py-2 text-xs"
+          header
+            ? `inline-flex h-6 items-center gap-1 rounded-full px-2 text-[11px] font-bold tracking-tight transition ${
+                thisPcStation === "intake"
+                  ? "bg-[#164B36] text-white shadow-2xs"
+                  : "text-[#5C5349] hover:text-[#1E1916]"
+              }`
+            : `flex min-w-0 items-center justify-center gap-1 rounded-md px-1.5 py-2 text-[11px] font-bold tracking-tight transition ${
+                thisPcStation === "intake"
+                  ? "bg-[#164B36] text-white shadow-2xs"
+                  : "text-[#5C5349] hover:text-[#1E1916]"
+              }`
         }
+        title="Bind this PC as PC 1: Cradle Intake (Walk-ins, Bookings & Session Tracking)"
       >
-        <div
+        <Monitor className="size-3 shrink-0" />
+        <span>PC 1 · Intake</span>
+      </button>
+      <button
+        type="button"
+        aria-pressed={thisPcStation === "cashier"}
+        onClick={() => void handleBindThisPc("cashier")}
+        className={
+          header
+            ? `inline-flex h-6 items-center gap-1 rounded-full px-2 text-[11px] font-bold tracking-tight transition ${
+                thisPcStation === "cashier"
+                  ? "bg-[#164B36] text-white shadow-2xs"
+                  : "text-[#5C5349] hover:text-[#1E1916]"
+              }`
+            : `flex min-w-0 items-center justify-center gap-1 rounded-md px-1.5 py-2 text-[11px] font-bold tracking-tight transition ${
+                thisPcStation === "cashier"
+                  ? "bg-[#164B36] text-white shadow-2xs"
+                  : "text-[#5C5349] hover:text-[#1E1916]"
+              }`
+        }
+        title="Bind this PC as PC 2: Cashier Station (Payments, Drawer, Boutique POS & Ledger)"
+      >
+        <Banknote className="size-3 shrink-0" />
+        <span>PC 2 · Cashier</span>
+      </button>
+    </div>
+  );
+
+  const stationPanel = (
+    <section
+      data-cradle-workstation-panel
+      aria-label="Front desk workstation"
+      className={
+        header
+          ? "min-w-0 space-y-3 bg-white"
+          : "min-w-0 space-y-2 rounded-xl border border-[#E6DFD5] bg-[#FAF8F5] p-3"
+      }
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span
           className={
-            variant === "header"
-              ? "flex min-w-0 flex-1 items-center justify-between gap-2"
-              : "mx-auto flex flex-wrap items-center justify-between gap-2"
+            header ? "text-sm font-semibold text-[#26382E]" : "text-xs font-semibold text-[#493F37]"
           }
         >
-          {/* Left: Segmented PC Terminal Switcher + Unified Duty Pill */}
-          <div className="flex min-w-0 items-center gap-2">
-            <div
-              role="group"
-              aria-label="Active PC Station Role"
-              className="inline-flex shrink-0 items-center rounded-full border border-[#E2DDD5] bg-[#F7F4EF] p-0.5 shadow-2xs"
-            >
-              <button
-                type="button"
-                onClick={() => void handleBindThisPc("intake")}
-                className={`inline-flex h-6.5 items-center gap-1.5 rounded-full px-2.5 text-[11px] font-bold tracking-tight transition ${
-                  thisPcStation === "intake"
-                    ? "bg-[#164B36] text-white shadow-2xs"
-                    : "text-[#5C5349] hover:text-[#1E1916]"
-                }`}
-                title="Bind this PC as PC 1: Cradle Intake (Walk-ins, Bookings & Session Tracking)"
-              >
-                <Monitor className="size-3 shrink-0" />
-                <span>PC 1 · Intake</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleBindThisPc("cashier")}
-                className={`inline-flex h-6.5 items-center gap-1.5 rounded-full px-2.5 text-[11px] font-bold tracking-tight transition ${
-                  thisPcStation === "cashier"
-                    ? "bg-[#164B36] text-white shadow-2xs"
-                    : "text-[#5C5349] hover:text-[#1E1916]"
-                }`}
-                title="Bind this PC as PC 2: Cashier Station (Payments, Drawer, Boutique POS & Ledger)"
-              >
-                <Banknote className="size-3 shrink-0" />
-                <span>PC 2 · Cashier</span>
-              </button>
-            </div>
+          Workstation
+        </span>
 
-            {/* Unified Duty Status Capsule */}
-            <div className="hidden min-w-0 items-center gap-2 rounded-full border border-[#E6DFD5] bg-white px-2.5 py-1 text-[11px] text-[#3A322B] xl:inline-flex">
-              <span className="inline-flex items-center gap-1 truncate">
-                <span className="size-1.5 shrink-0 rounded-full bg-emerald-600" />
-                <span className="text-[#786D61]">Intake:</span>
-                <strong className="font-bold text-[#164B36]">{intakeOperator}</strong>
-              </span>
-              <span className="h-3 w-px bg-[#E6DFD5]" aria-hidden="true" />
-              <span className="inline-flex items-center gap-1 truncate">
-                <span className="size-1.5 shrink-0 rounded-full bg-blue-600" />
-                <span className="text-[#786D61]">Cashier:</span>
-                <strong className="font-bold text-[#164B36]">{cashierOperator}</strong>
-              </span>
-            </div>
+        {!lockHeader ? lockControl : null}
+      </div>
+
+      {!header ? stationRoleSwitch : null}
+
+      <div className="space-y-2">
+        <div className="space-y-2">
+          <div className="grid min-w-0 gap-2 rounded-lg border border-[#E6DFD5] bg-[#FAF8F5] p-2.5 text-[11px] text-[#3A322B]">
+            <span className="flex min-w-0 flex-wrap items-center gap-1">
+              <span className="size-1.5 shrink-0 rounded-full bg-emerald-600" />
+              <span className="text-[#786D61]">Intake:</span>
+              <strong className="min-w-0 break-words font-bold text-[#164B36]">
+                {intakeOperator}
+              </strong>
+            </span>
+            <span className="hidden" aria-hidden="true" />
+            <span className="flex min-w-0 flex-wrap items-center gap-1">
+              <span className="size-1.5 shrink-0 rounded-full bg-blue-600" />
+              <span className="text-[#786D61]">Cashier:</span>
+              <strong className="min-w-0 break-words font-bold text-[#164B36]">
+                {cashierOperator}
+              </strong>
+            </span>
           </div>
 
-          {/* Right: Sleek Station Operations Pill Group (Handover, Day Close, Lock) */}
-          <div className="flex shrink-0 items-center gap-1.5">
+          <div className="grid grid-cols-2 gap-1.5">
             <button
               type="button"
               onClick={() => {
@@ -655,6 +732,7 @@ function StationControls({
                 setIncomingStaffId("");
                 void loadOperationalSnapshot();
                 setHandoverStep(1);
+                setWorkstationOpenPath(null);
                 setHandoverWizardOpen(true);
               }}
               className="inline-flex h-7 items-center gap-1.5 rounded-full border border-[#D8E5DD] bg-[#F3F8F5] px-2.5 text-[11px] font-bold text-[#164B36] transition hover:border-[#164B36]/40 hover:bg-[#E5F1EA]"
@@ -663,12 +741,12 @@ function StationControls({
               <ArrowLeftRight className="size-3 shrink-0" />
               <span>Handover</span>
             </button>
-
             <button
               type="button"
               onClick={() => {
                 void loadOperationalSnapshot();
                 setDayCloseStep(1);
+                setWorkstationOpenPath(null);
                 setDayCloseWizardOpen(true);
               }}
               className="inline-flex h-7 items-center gap-1.5 rounded-full border border-amber-300/80 bg-amber-50/90 px-2.5 text-[11px] font-bold text-amber-950 transition hover:border-amber-400 hover:bg-amber-100/90"
@@ -677,101 +755,190 @@ function StationControls({
               <ClipboardCheck className="size-3 shrink-0 text-amber-800" />
               <span>Day Close</span>
             </button>
+          </div>
+        </div>
+      </div>
 
+      {incomingClockInAlert ? (
+        <div
+          className={
+            header
+              ? "mt-2 grid min-w-0 gap-2 rounded-lg border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-950"
+              : "fixed left-1/2 top-[58px] z-40 flex w-[min(92vw,760px)] -translate-x-1/2 flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50/95 px-4 py-2.5 text-xs text-amber-950 shadow-lg backdrop-blur-xs"
+          }
+        >
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="size-4 shrink-0 text-amber-700" />
+            <span>
+              <strong>Shift Change Detected:</strong>{" "}
+              <strong>{incomingClockInAlert.fullName}</strong> clocked in at{" "}
+              {incomingClockInAlert.clockedInAt}. Transfer station custody when ready.
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={() => {
-                window.sessionStorage.setItem("cradlehub:workspace_soft_locked", "1");
-                window.dispatchEvent(new KeyboardEvent("keydown", { altKey: true, key: "l" }));
+                setDrawerCountedCash("");
+                setIncomingStaffId(incomingClockInAlert.staffId);
+                setHandoverStep(1);
+                setWorkstationOpenPath(null);
+                setHandoverWizardOpen(true);
               }}
-              title="Lock screen in-place (Alt+L) — preserves your current page"
-              className="inline-flex h-7 items-center gap-1 rounded-full border border-[#E2DDD5] bg-white px-2.5 text-[11px] font-semibold text-[#5C5349] transition hover:border-[#C9C1B6] hover:bg-[#FAF8F5] hover:text-[#1E1916]"
+              className="rounded-lg bg-[#164B36] px-3 py-1 font-bold text-white hover:bg-[#113A2A]"
             >
-              <Lock className="size-3 shrink-0" />
-              <span className="hidden 2xl:inline">Lock</span>
+              Start Handover
+            </button>
+            <button
+              type="button"
+              onClick={() => setIncomingClockInAlert(null)}
+              className="rounded-lg border border-amber-300 bg-white px-2 py-1 text-[11px] font-semibold text-amber-900"
+            >
+              Dismiss
             </button>
           </div>
         </div>
-
-        {/* Floating Shift-Change Alert Strip below the global top bar */}
-        {incomingClockInAlert ? (
-          <div className="fixed left-1/2 top-[58px] z-40 flex w-[min(92vw,760px)] -translate-x-1/2 flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50/95 px-4 py-2.5 text-xs text-amber-950 shadow-lg backdrop-blur-xs">
-            <div className="flex items-center gap-2">
-              <AlertTriangle className="size-4 shrink-0 text-amber-700" />
-              <span>
-                <strong>Shift Change Detected:</strong>{" "}
-                <strong>{incomingClockInAlert.fullName}</strong> clocked in at{" "}
-                {incomingClockInAlert.clockedInAt}. Transfer station custody when ready.
-              </span>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setDrawerCountedCash("");
-                  setIncomingStaffId(incomingClockInAlert.staffId);
-                  setHandoverStep(1);
-                  setHandoverWizardOpen(true);
-                }}
-                className="rounded-lg bg-[#164B36] px-3 py-1 font-bold text-white hover:bg-[#113A2A]"
-              >
-                Start Handover
-              </button>
-              <button
-                type="button"
-                onClick={() => setIncomingClockInAlert(null)}
-                className="rounded-lg border border-amber-300 bg-white px-2 py-1 text-[11px] font-semibold text-amber-900"
-              >
-                Dismiss
-              </button>
-            </div>
+      ) : liveAdvisoryAlert &&
+        (liveAdvisoryAlert.kind === "incoming_late" ||
+          liveAdvisoryAlert.kind === "shift_ended_open_drawer") &&
+        dismissedAdvisoryKey !== `${liveAdvisoryAlert.kind}:${liveAdvisoryAlert.staffId ?? ""}` ? (
+        <div
+          className={
+            header
+              ? "mt-2 grid min-w-0 gap-2 rounded-lg border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-950"
+              : "fixed left-1/2 top-[58px] z-40 flex w-[min(92vw,760px)] -translate-x-1/2 flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50/95 px-4 py-2.5 text-xs text-amber-950 shadow-lg backdrop-blur-xs"
+          }
+        >
+          <div className="flex items-center gap-2">
+            <Clock className="size-4 shrink-0 text-amber-700" />
+            <span>
+              <strong>Handover Advisory:</strong> {liveAdvisoryAlert.message}
+            </span>
           </div>
-        ) : liveAdvisoryAlert &&
-          (liveAdvisoryAlert.kind === "incoming_late" ||
-            liveAdvisoryAlert.kind === "shift_ended_open_drawer") &&
-          dismissedAdvisoryKey !==
-            `${liveAdvisoryAlert.kind}:${liveAdvisoryAlert.staffId ?? ""}` ? (
-          <div className="fixed left-1/2 top-[58px] z-40 flex w-[min(92vw,760px)] -translate-x-1/2 flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50/95 px-4 py-2.5 text-xs text-amber-950 shadow-lg backdrop-blur-xs">
-            <div className="flex items-center gap-2">
-              <Clock className="size-4 shrink-0 text-amber-700" />
-              <span>
-                <strong>Handover Advisory:</strong> {liveAdvisoryAlert.message}
-              </span>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setDrawerCountedCash("");
-                  if (liveAdvisoryAlert.staffId && liveAdvisoryAlert.fullName) {
-                    setIncomingStaffId(liveAdvisoryAlert.staffId);
-                  }
-                  setHandoverStep(1);
-                  setHandoverWizardOpen(true);
-                }}
-                className="rounded-lg bg-[#164B36] px-3 py-1 font-bold text-white hover:bg-[#113A2A]"
-              >
-                Review Queue / Handover
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  setDismissedAdvisoryKey(
-                    `${liveAdvisoryAlert.kind}:${liveAdvisoryAlert.staffId ?? ""}`
-                  )
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setDrawerCountedCash("");
+                if (liveAdvisoryAlert.staffId && liveAdvisoryAlert.fullName) {
+                  setIncomingStaffId(liveAdvisoryAlert.staffId);
                 }
-                className="rounded-lg border border-amber-300 bg-white px-2 py-1 text-[11px] font-semibold text-amber-900"
-              >
-                Dismiss
-              </button>
-            </div>
+                setHandoverStep(1);
+                setWorkstationOpenPath(null);
+                setHandoverWizardOpen(true);
+              }}
+              className="rounded-lg bg-[#164B36] px-3 py-1 font-bold text-white hover:bg-[#113A2A]"
+            >
+              Review Queue / Handover
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                setDismissedAdvisoryKey(
+                  `${liveAdvisoryAlert.kind}:${liveAdvisoryAlert.staffId ?? ""}`
+                )
+              }
+              className="rounded-lg border border-amber-300 bg-white px-2 py-1 text-[11px] font-semibold text-amber-900"
+            >
+              Dismiss
+            </button>
           </div>
-        ) : null}
-      </div>
+        </div>
+      ) : null}
+    </section>
+  );
 
-      {/* =====================================================================
-          3-STEP SHIFT HANDOVER WIZARD MODAL
-         ===================================================================== */}
+  const controls = header ? (
+    <>
+      <style>{`
+      [data-testid="workspace-sidebar"]:has(
+        #crm-station-header [data-cradle-workstation-trigger]
+      ) > [data-cradle-workspace-identity] {
+        display: none;
+      }
+
+      #crm-station-header {
+        margin: 10px 12px 12px;
+      }
+
+      [data-cradle-workstation-trigger] {
+        min-height: 58px;
+      }
+    `}</style>
+
+      {!lockHeader && header ? (
+        <div className="mb-1 flex items-center justify-between gap-2">
+          {stationRoleSwitch}
+          {lockControl}
+        </div>
+      ) : null}
+
+      <Popover
+        open={workstationOpen}
+        onOpenChange={(nextOpen) => setWorkstationOpenPath(nextOpen ? pathname : null)}
+      >
+        <PopoverTrigger
+          type="button"
+          data-cradle-workstation-trigger
+          className="flex w-full min-w-0 items-center gap-2.5 rounded-xl border border-white/10 bg-[#343129] px-3 py-2.5 text-left transition hover:bg-[#403C34] focus-visible:outline-2 focus-visible:outline-emerald-400"
+          aria-label={
+            "Workstation controls: " +
+            (thisPcStation === "intake" ? "PC1 Intake" : "PC2 Cashier") +
+            (hasWorkstationAdvisory ? ", handover advisory available" : "")
+          }
+        >
+          <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-white/10 text-[#D8E7DC]">
+            <Monitor className="size-4" aria-hidden="true" />
+          </span>
+
+          <span className="min-w-0 flex-1">
+            <span className="block text-xs font-semibold text-white">
+              {thisPcStation === "intake" ? "PC1 · Intake" : "PC2 · Cashier"}
+            </span>
+
+            <span className="mt-1 block text-[10px] text-[#B9B6AA]">Front Desk Workspace</span>
+          </span>
+
+          {hasWorkstationAdvisory ? (
+            <span
+              title="Handover advisory available"
+              className="size-2 shrink-0 rounded-full bg-amber-400"
+              aria-hidden="true"
+            />
+          ) : null}
+
+          <ChevronRight className="size-3.5 shrink-0 text-[#C6C1B6]" aria-hidden="true" />
+        </PopoverTrigger>
+
+        <PopoverContent
+          side="right"
+          align="start"
+          sideOffset={12}
+          className="rounded-2xl border border-[#E5E1D9] bg-white p-4 shadow-xl"
+          style={{
+            width: "min(340px, calc(100vw - 24px))",
+            maxHeight: "min(75dvh, 600px)",
+            overflowY: "auto",
+          }}
+        >
+          <div className="border-b border-[#EDE9E2] pb-3">
+            <PopoverTitle className="text-base font-semibold text-[#26382E]">
+              Front desk operations
+            </PopoverTitle>
+
+            <p className="mt-1 text-xs text-[#81796E]">{branchName}</p>
+          </div>
+
+          {stationPanel}
+        </PopoverContent>
+      </Popover>
+    </>
+  ) : (
+    stationPanel
+  );
+
+  const floatingControls = (
+    <>
       {handoverWizardOpen ? (
         <div
           role="dialog"
@@ -831,25 +998,25 @@ function StationControls({
                     <div>
                       <span className="text-[11px] text-[#786D61]">In-Service Sessions</span>
                       <p className="text-base font-extrabold text-[#1E1916]">
-                        {queueAudit.inServiceCount}
+                        {queueAuditAvailable ? queueAudit.inServiceCount : "Unavailable"}
                       </p>
                     </div>
                     <div>
                       <span className="text-[11px] text-[#786D61]">Checked-In / Waiting</span>
                       <p className="text-base font-extrabold text-[#1E1916]">
-                        {queueAudit.waitingCount}
+                        {queueAuditAvailable ? queueAudit.waitingCount : "Unavailable"}
                       </p>
                     </div>
                     <div>
                       <span className="text-[11px] text-[#786D61]">Unpaid Completed</span>
                       <p className="text-base font-extrabold text-amber-800">
-                        {queueAudit.unpaidCompletedCount}
+                        {queueAuditAvailable ? queueAudit.unpaidCompletedCount : "Unavailable"}
                       </p>
                     </div>
                     <div>
                       <span className="text-[11px] text-[#786D61]">Pending Online Requests</span>
                       <p className="text-base font-extrabold text-[#164B36]">
-                        {queueAudit.pendingConfirmationCount}
+                        {queueAuditAvailable ? queueAudit.pendingConfirmationCount : "Unavailable"}
                       </p>
                     </div>
                   </div>
@@ -858,40 +1025,53 @@ function StationControls({
 
               {handoverStep === 2 ? (
                 <>
-                  <p className="text-[#5C5349]">
-                    <strong>Step 2 — Cash Drawer & Pending Collections Check:</strong> Confirm
-                    drawer cash before handing over custody.
-                  </p>
-                  <div className="rounded-xl border border-[#EAE4DC] bg-[#FAF8F5] p-3.5 space-y-2">
-                    <div className="flex justify-between">
-                      <span className="text-[#6B5D52]">Outgoing Operator:</span>
-                      <strong className="text-[#1E1916]">{currentStaffName}</strong>
+                  {targetStationForHandover === "intake" ? (
+                    <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-emerald-950">
+                      <p className="font-bold">Intake operational handover</p>
+                      <p className="mt-1">
+                        No cash custody transfer is required. Review outstanding customers and leave
+                        any necessary instructions below.
+                      </p>
                     </div>
-                    <div className="flex justify-between">
-                      <span className="text-[#6B5D52]">Opening Float:</span>
-                      <strong className="text-[#164B36]">
-                        {drawerOpeningFloat === null
-                          ? "Unavailable"
-                          : `₱${drawerOpeningFloat.toLocaleString()}`}
-                      </strong>
-                    </div>
-                  </div>
-                  <p className="text-xs text-[#6B5D52]">
-                    Check Cash Flow for the expected balance, then enter the cash physically counted
-                    in the drawer.
-                  </p>
-                  <label className="block font-bold text-[#493F37]">
-                    Physical Drawer Cash Counted (PHP)
-                    <input
-                      type="number"
-                      step="0.01"
-                      value={drawerCountedCash}
-                      onChange={(e) => {
-                        setDrawerCountedCash(e.target.value);
-                      }}
-                      className="mt-1 h-10 w-full rounded-xl border border-[#DCD4CA] bg-white px-3 text-sm font-bold"
-                    />
-                  </label>
+                  ) : (
+                    <>
+                      <p className="text-[#5C5349]">
+                        <strong>Step 2 — Cash Drawer & Pending Collections Check:</strong> Confirm
+                        drawer cash before handing over custody.
+                      </p>
+                      <div className="rounded-xl border border-[#EAE4DC] bg-[#FAF8F5] p-3.5 space-y-2">
+                        <div className="flex justify-between">
+                          <span className="text-[#6B5D52]">Outgoing Operator:</span>
+                          <strong className="text-[#1E1916]">{currentStaffName}</strong>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-[#6B5D52]">Opening Float:</span>
+                          <strong className="text-[#164B36]">
+                            {drawerOpeningFloat === null
+                              ? "Unavailable"
+                              : `₱${drawerOpeningFloat.toLocaleString()}`}
+                          </strong>
+                        </div>
+                      </div>
+                      <p className="text-xs text-[#6B5D52]">
+                        Check Cash Flow for the expected balance, then enter the cash physically
+                        counted in the drawer.
+                      </p>
+                      <label className="block font-bold text-[#493F37]">
+                        Physical Drawer Cash Counted (PHP)
+                        <input
+                          type="number"
+                          step="0.01"
+                          value={drawerCountedCash}
+                          onChange={(e) => {
+                            setDrawerCountedCash(e.target.value);
+                          }}
+                          className="mt-1 h-10 w-full rounded-xl border border-[#DCD4CA] bg-white px-3 text-sm font-bold"
+                        />
+                      </label>
+                    </>
+                  )}
+
                   <label className="block font-bold text-[#493F37]">
                     Shift Handover Notes (Optional)
                     <input
@@ -936,7 +1116,11 @@ function StationControls({
                   ) : null}
 
                   <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-emerald-950">
-                    <p className="font-bold">Ready to Transfer Custody</p>
+                    <p className="font-bold">
+                      {targetStationForHandover === "intake"
+                        ? "Review Intake Transfer"
+                        : "Review Station Transfer"}
+                    </p>
                     <p className="mt-0.5 text-[11px]">
                       {targetStationForHandover === "both"
                         ? "Both PC 1 (Cradle Intake) and PC 2 (Cashier)"
@@ -1011,10 +1195,6 @@ function StationControls({
           </div>
         </div>
       ) : null}
-
-      {/* =====================================================================
-          3-STEP END-OF-DAY (DAY CLOSE) WIZARD MODAL
-         ===================================================================== */}
       {dayCloseWizardOpen ? (
         <div
           role="dialog"
@@ -1051,24 +1231,45 @@ function StationControls({
                     <div>
                       <span className="text-[11px] text-[#786D61]">Still In-Service</span>
                       <p className="text-base font-extrabold text-[#1E1916]">
-                        {queueAudit.inServiceCount}
+                        {queueAuditAvailable ? queueAudit.inServiceCount : "Unavailable"}
                       </p>
                     </div>
                     <div>
                       <span className="text-[11px] text-[#786D61]">Unpaid Completed Sessions</span>
                       <p className="text-base font-extrabold text-rose-700">
-                        {queueAudit.unpaidCompletedCount}
+                        {queueAuditAvailable ? queueAudit.unpaidCompletedCount : "Unavailable"}
                       </p>
                     </div>
                   </div>
-                  {queueAudit.inServiceCount > 0 || queueAudit.unpaidCompletedCount > 0 ? (
+                  {!queueAuditAvailable ? (
+                    <div
+                      role="alert"
+                      className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-amber-950"
+                    >
+                      <p className="font-semibold">Operational review unavailable</p>
+
+                      <p className="mt-1">
+                        Refresh the outstanding booking counts before confirming today&apos;s
+                        operational status.
+                      </p>
+
+                      <button
+                        type="button"
+                        onClick={() => void loadOperationalSnapshot()}
+                        className="mt-2 rounded-lg border border-amber-300 bg-white px-3 py-2 font-semibold"
+                      >
+                        Refresh operational review
+                      </button>
+                    </div>
+                  ) : queueAudit.inServiceCount > 0 || queueAudit.unpaidCompletedCount > 0 ? (
                     <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-amber-950">
                       There are still open or unpaid sessions today. You can settle them in Cradle
                       Intake / Cash Flow or document a rollover reason in Step 2.
                     </div>
                   ) : (
                     <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 font-semibold text-emerald-950">
-                      All active sessions and completed bookings are settled!
+                      No active services or unpaid completed bookings were found in the loaded
+                      review.
                     </div>
                   )}
                 </>
@@ -1078,7 +1279,7 @@ function StationControls({
                 <>
                   <p className="text-[#5C5349]">
                     <strong>Step 2 — Final Cash Drawer Count:</strong> Enter the final physical cash
-                    in the drawer before sealing the business day.
+                    in the drawer before completing the cash-session closing operation.
                   </p>
                   <label className="block font-bold text-[#493F37]">
                     Final Physical Cash Count (PHP)
@@ -1107,8 +1308,8 @@ function StationControls({
               {dayCloseStep === 3 ? (
                 <>
                   <p className="text-[#5C5349]">
-                    <strong>Step 3 — Seal Ledger & Submit Day Close:</strong> Proceed to final
-                    reconciliation sign-off to lock today&apos;s Cash Flow & Close Drawer.
+                    <strong>Step 3 — Close Drawer & Continue to Reconciliation:</strong> Proceed to
+                    final reconciliation review. Management approval is a separate step.
                   </p>
                   <div className="rounded-xl border border-[#EAE4DC] bg-[#FAF8F5] p-3.5 space-y-1.5">
                     <div className="flex justify-between">
@@ -1192,5 +1393,22 @@ function StationControls({
       ) : null}
     </>
   );
-  return header ? createPortal(controls, header) : controls;
+
+  return (
+    <>
+      {header ? createPortal(controls, header) : controls}
+
+      {lockHeader
+        ? createPortal(
+            <div className="flex items-center gap-2">
+              {stationRoleSwitch}
+              {lockControl}
+            </div>,
+            lockHeader
+          )
+        : null}
+
+      {header ? createPortal(floatingControls, document.body) : floatingControls}
+    </>
+  );
 }

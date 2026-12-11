@@ -72,18 +72,22 @@ export function Header({
         padding: "0 20px",
         position: "sticky",
         top: 0,
-        zIndex: 30,
+        zIndex: 40,
         boxShadow: "var(--cs-shadow-xs)",
       }}
     >
       {/* Left – compact workspace label + docked CRM station controls */}
-      <div className="flex min-w-0 flex-1 items-center gap-3">
+      <div data-cradle-header-left className="flex min-w-0 flex-1 items-center gap-3">
         <WorkspaceBreadcrumb role={role} />
-        <div id="crm-station-header" className="flex min-w-0 flex-1 empty:hidden" />
+        <div id="crm-station-lock" className="flex shrink-0 empty:hidden" />
       </div>
 
       {/* Right – date + readiness + bell + user profile */}
-      <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
+      <div id="crm-alert-dock" className="empty:hidden" />
+      <div
+        data-cradle-header-utilities
+        style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}
+      >
         <div
           className="hidden 2xl:block"
           style={{
@@ -99,7 +103,10 @@ export function Header({
           })}
         </div>
 
-        <div className="hidden 2xl:block" style={{ width: 1, height: 16, background: "var(--cs-border)", margin: "0 2px" }} />
+        <div
+          className="hidden 2xl:block"
+          style={{ width: 1, height: 16, background: "var(--cs-border)", margin: "0 2px" }}
+        />
 
         <WorkspaceReadinessIndicator
           readiness={readiness ?? null}

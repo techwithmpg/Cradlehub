@@ -104,12 +104,106 @@ describe("Utility native task surfaces", () => {
     fireEvent.click(screen.getByRole("button", { name: "Start cleaning" }));
     await waitFor(() => expect(startCleaning).toHaveBeenCalledWith("task-open"));
     await screen.findByText("Cleaning started.");
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", {
+          name: "Mark room ready",
+        })
+      ).toHaveProperty("disabled", false);
+    });
     fireEvent.click(screen.getByRole("button", { name: "Mark room ready" }));
     expect(markReady).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Confirm ready" }));
     await waitFor(() => expect(markReady).toHaveBeenCalledWith("task-open"));
     await screen.findByText("Room ready");
     expect(refresh).toHaveBeenCalled();
+  });
+
+  it("requires refreshed evidence after an unknown cleaning outcome", async () => {
+    startCleaning.mockRejectedValueOnce(new Error("Simulated connection failure"));
+
+    render(<UtilityRoomDetail item={openItem} staffId="utility-a" />);
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Start cleaning",
+      })
+    );
+
+    await screen.findByText(
+      "Room update outcome is unknown. Refresh this task before trying again."
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", {
+          name: "Start cleaning",
+        })
+      ).toHaveProperty("disabled", true);
+
+      expect(
+        screen.getByRole("button", {
+          name: "Refresh room task",
+        })
+      ).toHaveProperty("disabled", false);
+    });
+
+    expect(startCleaning).toHaveBeenCalledTimes(1);
+    expect(markReady).not.toHaveBeenCalled();
+  });
+
+  it("does not claim room readiness when completion outcome is unknown", async () => {
+    markReady.mockRejectedValueOnce(new Error("Simulated response interruption"));
+
+    render(
+      <UtilityRoomDetail
+        item={{
+          ...openItem,
+          status: "in_progress",
+          assignedToStaffId: "utility-a",
+        }}
+        staffId="utility-a"
+      />
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Mark room ready",
+      })
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Confirm ready",
+      })
+    );
+
+    await screen.findByText(
+      "Room update outcome is unknown. Refresh this task before trying again."
+    );
+
+    expect(
+      screen.queryByRole("heading", {
+        name: "Room ready",
+      })
+    ).toBeNull();
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", {
+          name: "Mark room ready",
+        })
+      ).toHaveProperty("disabled", true);
+
+      expect(
+        screen.getByRole("button", {
+          name: "Refresh room task",
+        })
+      ).toHaveProperty("disabled", false);
+    });
+
+    expect(markReady).toHaveBeenCalledTimes(1);
   });
 
   it("shows the current active state when a room also has an older completed turnover", () => {

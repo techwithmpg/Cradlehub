@@ -47,7 +47,10 @@ import {
   postStandaloneRetailSaleAction,
   refundBoutiqueOrderAction,
 } from "@/lib/boutique/boutique-actions";
-import { isPaymentMethodCompatibleWithAccount, type FinancialPaymentMethod } from "@/lib/cash-flow/financial-contract";
+import {
+  isPaymentMethodCompatibleWithAccount,
+  type FinancialPaymentMethod,
+} from "@/lib/cash-flow/financial-contract";
 import { printThermalReceipt } from "@/lib/cash-flow/receipt-printer";
 import {
   clearPinnedIdempotencyKey,
@@ -80,6 +83,7 @@ export function BoutiqueOrdersTab({
 
   const [posOpen, setPosOpen] = useState(false);
   const [settleOrder, setSettleOrder] = useState<BoutiqueLiveOrderRow | null>(null);
+  const [pendingRefundOrder, setPendingRefundOrder] = useState<BoutiqueLiveOrderRow | null>(null);
 
   const defaultBranchId = currentBranchId || branches[0]?.id || "";
   const [selectedBranchId, setSelectedBranchId] = useState(defaultBranchId);
@@ -135,7 +139,9 @@ export function BoutiqueOrdersTab({
   }, [cart, physicalCatalog]);
 
   const activeTotal = settleOrder ? settleOrder.totalAmount : posSubtotal;
-  const voucherApplied = appliedVoucher ? Math.min(activeTotal, appliedVoucher.remainingBalance) : 0;
+  const voucherApplied = appliedVoucher
+    ? Math.min(activeTotal, appliedVoucher.remainingBalance)
+    : 0;
   const netDue = Math.max(0, activeTotal - voucherApplied);
 
   const filteredOrders = useMemo(() => {
@@ -188,7 +194,10 @@ export function BoutiqueOrdersTab({
       setErrorMsg(res.error);
       return;
     }
-    if (!["active", "partially_redeemed"].includes(res.voucher.status) || res.voucher.remainingBalance <= 0) {
+    if (
+      !["active", "partially_redeemed"].includes(res.voucher.status) ||
+      res.voucher.remainingBalance <= 0
+    ) {
       setErrorMsg("Gift voucher is already redeemed or inactive.");
       return;
     }
@@ -316,7 +325,9 @@ export function BoutiqueOrdersTab({
                 onClick={() => {
                   const ok = printThermalReceipt(lastReceipt);
                   if (!ok) {
-                    setErrorMsg("Receipt print dialog could not be opened. Check browser print permissions and retry.");
+                    setErrorMsg(
+                      "Receipt print dialog could not be opened. Check browser print permissions and retry."
+                    );
                   }
                 }}
               >
@@ -423,7 +434,9 @@ export function BoutiqueOrdersTab({
                           <div className="font-mono font-semibold text-[var(--cs-text)]">
                             {ord.orderNumber}
                           </div>
-                          <div className="text-[11px] text-[var(--cs-text-muted)]">{ord.source}</div>
+                          <div className="text-[11px] text-[var(--cs-text-muted)]">
+                            {ord.source}
+                          </div>
                         </td>
                         <td className="px-3 py-3">
                           <div className="font-medium text-[var(--cs-text)]">
@@ -521,25 +534,7 @@ export function BoutiqueOrdersTab({
                                 type="button"
                                 size="sm"
                                 variant="outline"
-                                onClick={async () => {
-                                  if (!window.confirm(`Refund ${ord.orderNumber} and restore stock?`))
-                                    return;
-                                  const res = await refundBoutiqueOrderAction({
-                                    orderId: ord.id,
-                                    idempotencyKey: resolvePinnedIdempotencyKey(
-                                      refundIdempotencyRef,
-                                      `ref_${ord.id}`,
-                                      { orderId: ord.id, reason: "Customer retail refund" }
-                                    ),
-                                    reason: "Customer retail refund",
-                                  });
-                                  if (!res.ok) setErrorMsg(res.error);
-                                  else {
-                                    clearPinnedIdempotencyKey(refundIdempotencyRef);
-                                    setMessage(`Refunded ${ord.orderNumber} and restored stock.`);
-                                    onOrdersChanged?.();
-                                  }
-                                }}
+                                onClick={() => setPendingRefundOrder(ord)}
                               >
                                 <RotateCcw className="size-3.5" aria-hidden="true" />
                                 <span>Refund</span>
@@ -632,7 +627,10 @@ export function BoutiqueOrdersTab({
                             onClick={() =>
                               setCart((prev) => ({
                                 ...prev,
-                                [item.product.id]: Math.min(avail, (prev[item.product.id] ?? 0) + 1),
+                                [item.product.id]: Math.min(
+                                  avail,
+                                  (prev[item.product.id] ?? 0) + 1
+                                ),
                               }))
                             }
                             className="grid size-6 place-items-center rounded border bg-white disabled:opacity-40"
@@ -669,10 +667,13 @@ export function BoutiqueOrdersTab({
             ) : (
               <div className="rounded-lg border border-[var(--cs-border-soft)] bg-[var(--cs-surface-warm)]/60 p-3">
                 <div className="font-semibold">
-                  {settleOrder.customerName} {settleOrder.customerPhone ? `· ${settleOrder.customerPhone}` : ""}
+                  {settleOrder.customerName}{" "}
+                  {settleOrder.customerPhone ? `· ${settleOrder.customerPhone}` : ""}
                 </div>
                 <div className="mt-1 text-[var(--cs-text-secondary)]">
-                  {settleOrder.items.map((it) => `${it.productName} ×${it.quantity} (${formatPhp(it.lineTotal)})`).join(" · ")}
+                  {settleOrder.items
+                    .map((it) => `${it.productName} ×${it.quantity} (${formatPhp(it.lineTotal)})`)
+                    .join(" · ")}
                 </div>
               </div>
             )}
@@ -777,6 +778,67 @@ export function BoutiqueOrdersTab({
             </Button>
             <Button type="button" size="sm" disabled={busy} onClick={handleCompleteSale}>
               {busy ? "Settling..." : `Complete Sale (${formatPhp(netDue)})`}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(pendingRefundOrder)}
+        onOpenChange={(open) => {
+          if (!open && !busy) setPendingRefundOrder(null);
+        }}
+      >
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Refund {pendingRefundOrder?.orderNumber}?</DialogTitle>
+            <DialogDescription>
+              This will refund order {pendingRefundOrder?.orderNumber} and restore deducted branch
+              boutique stock.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={busy}
+              onClick={() => setPendingRefundOrder(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              size="sm"
+              disabled={busy}
+              onClick={async () => {
+                if (!pendingRefundOrder || busy) return;
+                setBusy(true);
+                try {
+                  const res = await refundBoutiqueOrderAction({
+                    orderId: pendingRefundOrder.id,
+                    idempotencyKey: resolvePinnedIdempotencyKey(
+                      refundIdempotencyRef,
+                      `ref_${pendingRefundOrder.id}`,
+                      { orderId: pendingRefundOrder.id, reason: "Customer retail refund" }
+                    ),
+                    reason: "Customer retail refund",
+                  });
+                  if (!res.ok) {
+                    setErrorMsg(res.error);
+                  } else {
+                    clearPinnedIdempotencyKey(refundIdempotencyRef);
+                    setMessage(`Refunded ${pendingRefundOrder.orderNumber} and restored stock.`);
+                    setPendingRefundOrder(null);
+                    onOrdersChanged?.();
+                  }
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              {busy ? "Refunding..." : "Confirm Refund"}
             </Button>
           </DialogFooter>
         </DialogContent>

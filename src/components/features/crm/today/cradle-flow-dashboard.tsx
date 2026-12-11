@@ -7,7 +7,6 @@ import {
   crmStartServiceAction,
   markBookingArrivedAction,
 } from "@/app/(dashboard)/crm/bookings/actions";
-import { useAttendanceScanFeed } from "@/components/features/attendance/use-attendance-scan-feed";
 import { RoomAssignmentModal } from "@/components/features/bookings/room-assignment-modal";
 import { notifyBookingsChanged } from "@/lib/bookings/bookings-client-events";
 import type { FinancialEntryMode } from "@/components/features/cash-flow/record-financial-entry-modal";
@@ -33,13 +32,11 @@ import {
 import { CradleFlowTherapistDialog } from "./cradle-flow-therapist-dialog";
 import { CradleFlowDriverDialog } from "./cradle-flow-driver-dialog";
 import {
-  getCradleFlowDisplayCounts,
   groupCradleFlowBookings,
   type CradleFlowFilter,
   type CradleFlowGroup,
 } from "./cradle-flow-display";
 import { CradleFlowGroupDialog } from "./cradle-flow-group-dialog";
-import { CradleFlowSideRail } from "./cradle-flow-side-rail";
 import {
   CradleFlowAttendanceDialog,
   CradleFlowDayTotalsDialog,
@@ -106,7 +103,6 @@ export function CradleFlowDashboard(props: CradleFlowDashboardProps) {
   const [attendance, setAttendance] = useState<RecentAttendanceScan | null>(null);
   const [readinessOpen, setReadinessOpen] = useState(false);
   const [totalsOpen, setTotalsOpen] = useState(false);
-  const collected = props.snapshot.payment?.total_collected ?? 0;
   const [filter, setFilter] = useState<CradleFlowFilter>("all");
   const [financialRequest, setFinancialRequest] = useState<CradleFlowFinancialEntryRequest | null>(
     null
@@ -114,22 +110,6 @@ export function CradleFlowDashboard(props: CradleFlowDashboardProps) {
   const [isActing, startAction] = useTransition();
   const activeBookingRef = useRef<string | null>(null);
   const [activeBookingId, setActiveBookingId] = useState<string | null>(null);
-  const attendanceState = useAttendanceScanFeed({
-    workspace: "crm",
-    selectedDate: props.attendanceScanDate,
-    branchId: props.attendanceScanFeed.branchId,
-    initialFeed: props.attendanceScanFeed,
-    maxItems: 6,
-  });
-
-  const counts = useMemo(
-    () => getCradleFlowDisplayCounts(bookings, props.attendanceScanDate),
-    [bookings, props.attendanceScanDate]
-  );
-  const todayBookings = useMemo(
-    () => bookings.filter((booking) => booking.booking_date === props.attendanceScanDate),
-    [bookings, props.attendanceScanDate]
-  );
   const pendingBooking =
     bookings.find((booking) => ["pending", "pending_crm_confirmation"].includes(booking.status)) ??
     null;
@@ -205,6 +185,29 @@ export function CradleFlowDashboard(props: CradleFlowDashboardProps) {
     }
     activeBookingRef.current = booking.id;
     setActiveBookingId(booking.id);
+    const operation = ["pending", "pending_payment", "pending_crm_confirmation"].includes(
+      booking.status
+    )
+      ? {
+          success: "Booking confirmed successfully",
+          failure: "Booking confirmation unsuccessful",
+          description:
+            "Booking confirmation recorded. Review the assigned staff and room before proceeding.",
+        }
+      : booking.booking_progress_status === "checked_in"
+        ? {
+            success: "Service started successfully",
+            failure: "Service start unsuccessful",
+            description:
+              "Service start recorded. Review the live booking status and service timer.",
+          }
+        : {
+            success: "Customer arrival recorded",
+            failure: "Customer arrival could not be recorded",
+            description:
+              "Customer arrival recorded. Confirm the therapist assignment and room readiness before starting service.",
+          };
+
     startAction(async () => {
       try {
         let result: { success: boolean; error?: string };
@@ -219,14 +222,29 @@ export function CradleFlowDashboard(props: CradleFlowDashboardProps) {
           if (result.success && !booking.resource_id) openRoomAssignment(booking);
         }
         if (!result.success) {
-          toast.error(result.error ?? "Action could not be completed.");
+          toast.error(operation.failure, {
+            description:
+              result.error ??
+              "The system did not return a specific reason. Review the current booking status before retrying.",
+            duration: 12000,
+          });
           return;
         }
         setDialog(null);
         notifyBookingsChanged();
-        toast.success("Booking updated");
-      } catch (error) {
-        toast.error(error instanceof Error ? error.message : "Action could not be completed.");
+        toast.success(operation.success, {
+          description: operation.description,
+          duration: 5000,
+        });
+      } catch {
+        notifyBookingsChanged();
+
+        toast.warning("Booking operation outcome not confirmed", {
+          description:
+            operation.failure +
+            ". The request was interrupted or its result could not be confirmed. Review the current booking record before retrying.",
+          duration: 12000,
+        });
       } finally {
         activeBookingRef.current = null;
         setActiveBookingId(null);
@@ -235,7 +253,7 @@ export function CradleFlowDashboard(props: CradleFlowDashboardProps) {
   }
 
   return (
-    <div className="mx-auto grid w-full min-w-0 max-w-[1640px] grid-cols-[minmax(0,1fr)] gap-3 p-3 sm:p-4 lg:p-5">
+    <div className="mx-auto grid w-full min-w-0 max-w-none grid-cols-[minmax(0,1fr)] gap-3 p-3 sm:p-4 lg:p-5">
       <CradleFlowHeader
         branchName={props.branchName}
         fallbackDateLabel={props.dateLabel}
@@ -244,6 +262,7 @@ export function CradleFlowDashboard(props: CradleFlowDashboardProps) {
         isRefreshing={props.isRefreshing}
         onRefresh={handleHeaderRefresh}
         onReviewWarnings={() => setReadinessOpen(true)}
+        onViewTotals={() => setTotalsOpen(true)}
       />
       {props.refreshError ? (
         <div
@@ -289,53 +308,25 @@ export function CradleFlowDashboard(props: CradleFlowDashboardProps) {
         }}
         onAfterMutation={handleHeaderRefresh}
       />
-      <div className="flex min-w-0 flex-col gap-3 xl:flex-row xl:items-start">
-        <main
-          className={isActing ? "w-full min-w-0 opacity-80 xl:flex-1" : "w-full min-w-0 xl:flex-1"}
-        >
-          <CradleFlowWorkflow
-            bookings={bookings}
-            businessDate={props.attendanceScanDate}
-            staffAvailable={props.snapshot.staffReadiness.physicallyPresentNow}
-            pendingFollowUps={props.actionNotifications.length}
-            pendingBooking={pendingBooking}
-            onOpen={openBooking}
-            onOpenGroup={openGroup}
-            onPrimary={runPrimary}
-            onAssignRoom={openRoomAssignment}
-            onAssignTherapist={openTherapistAssignment}
-            onAssignDriver={openDriverAssignment}
-            activeBookingId={activeBookingId}
-            bookingConflictsById={bookingConflictsById}
-            filter={filter}
-            onFilterChange={setFilter}
-          />
-        </main>
-        <div className="w-full min-w-0 shrink-0 xl:w-76 2xl:w-80">
-          <CradleFlowSideRail
-            assistanceEnabled={props.assistanceEnabled ?? false}
-            branchName={props.branchName}
-            attendanceDate={props.attendanceScanDate}
-            attendanceFeed={attendanceState.feed}
-            attendanceRealtimeStatus={attendanceState.realtimeStatus}
-            attendanceRefreshing={attendanceState.isValidating}
-            attendanceRefreshError={attendanceState.error}
-            onAttendanceRefresh={attendanceState.refreshFeed}
-            bookings={todayBookings}
-            payment={props.snapshot.payment}
-            collected={collected}
-            readyToPayCount={counts.ready_to_pay}
-            readinessIssues={props.readinessIssues}
-            onAttendanceSelect={setAttendance}
-            onReviewReadiness={() => setReadinessOpen(true)}
-            onOpenBooking={openBooking}
-            onOpenGroup={openGroup}
-            onShowNeedsAction={() => setFilter("needs_action")}
-            onShowReadyToPay={() => setFilter("ready_to_pay")}
-            onViewTotals={() => setTotalsOpen(true)}
-          />
-        </div>
-      </div>
+      <main className={isActing ? "w-full min-w-0 opacity-80" : "w-full min-w-0"}>
+        <CradleFlowWorkflow
+          bookings={bookings}
+          businessDate={props.attendanceScanDate}
+          staffAvailable={props.snapshot.staffReadiness.physicallyPresentNow}
+          pendingFollowUps={props.actionNotifications.length}
+          pendingBooking={pendingBooking}
+          onOpen={openBooking}
+          onOpenGroup={openGroup}
+          onPrimary={runPrimary}
+          onAssignRoom={openRoomAssignment}
+          onAssignTherapist={openTherapistAssignment}
+          onAssignDriver={openDriverAssignment}
+          activeBookingId={activeBookingId}
+          bookingConflictsById={bookingConflictsById}
+          filter={filter}
+          onFilterChange={setFilter}
+        />
+      </main>
       <CradleFlowDialogs
         selected={selectedBooking}
         businessDate={props.attendanceScanDate}

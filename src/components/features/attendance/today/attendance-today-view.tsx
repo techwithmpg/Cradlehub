@@ -1,16 +1,8 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { readAttendanceCredit } from "@/lib/attendance/v2-policy";
-import {
-  AlertTriangle,
-  ArrowRight,
-  CalendarDays,
-  ChevronDown,
-  ChevronUp,
-  Clock3,
-  Users,
-} from "lucide-react";
+import { AlertTriangle, ArrowRight, CalendarDays, Clock3, Users } from "lucide-react";
 import { StaffAvatar } from "@/components/features/attendance/attendance-ui";
 import { LiveShiftClock } from "@/components/features/attendance/shared/live-shift-clock";
 import { AttendanceRecentActivity } from "@/components/features/attendance/today/attendance-recent-activity";
@@ -36,6 +28,13 @@ import type { AttendanceReviewItem } from "@/lib/attendance/crm-review";
 import type { AttendanceStaffDiagnostic } from "@/lib/attendance/staff-diagnostics";
 import type { AttendanceWorkspaceData } from "@/lib/attendance/types";
 import { cn } from "@/lib/utils";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+} from "@/components/ui/dialog";
 
 function formatDetectedShort(value: string, timezone: string): string {
   return new Intl.DateTimeFormat("en-US", {
@@ -67,7 +66,6 @@ export function AttendanceTodayView({
   onOpenPhone: (row?: AttendanceStaffDiagnostic) => void;
 }) {
   const [rosterExpanded, setRosterExpanded] = useState(false);
-  const rosterRef = useRef<HTMLDivElement | null>(null);
 
   const workingRows = useMemo(() => rows.filter((row) => row.working), [rows]);
   const notInCount = useMemo(() => rows.filter((row) => row.notScannedIn).length, [rows]);
@@ -93,10 +91,14 @@ export function AttendanceTodayView({
       onOpenAllReview();
       return;
     }
+
+    if (key === "working") {
+      document.getElementById("working-now-heading")?.scrollIntoView({ block: "nearest" });
+
+      return;
+    }
+
     setRosterExpanded(true);
-    window.setTimeout(() => {
-      rosterRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-    }, 50);
   }
 
   return (
@@ -109,9 +111,82 @@ export function AttendanceTodayView({
       />
 
       {/* Primary 2-Column Operations Grid matching Concept 1 (approx 60% / 40%) */}
-      <div className="grid grid-cols-1 gap-4 @[760px]:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] @[760px]:items-start">
+      <div
+        className="grid min-w-0 grid-cols-1 items-start gap-3 @[760px]:grid-cols-[minmax(0,57fr)_minmax(0,43fr)]"
+        data-cradle-attendance-dashboard-v3
+      >
         {/* Left Column: Working Now + Today's Schedule Overview */}
-        <div className="grid min-w-0 gap-4">
+        <div className="grid min-w-0 content-start gap-3">
+          <section
+            aria-labelledby="schedule-overview-heading"
+            className="rounded-2xl border border-[var(--cs-border-soft)] bg-white p-5 shadow-2xs"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h2
+                id="schedule-overview-heading"
+                className="flex items-center gap-2 text-sm font-bold text-[var(--cs-text)]"
+              >
+                <CalendarDays className="size-4 text-[#8A6347]" />
+                Today&apos;s Schedule Overview
+              </h2>
+              <span className="text-xs font-medium text-[var(--cs-text-muted)]">
+                {workingRows.length + notInCount + checkedOutCount + needsHelpCount} scheduled /
+                active
+              </span>
+            </div>
+
+            <div className="mt-4 flex h-4 w-full overflow-hidden rounded-full bg-[#F0ECE5]">
+              {workingRows.length > 0 ? (
+                <div
+                  className="h-full bg-[#2D6A45] transition-all"
+                  style={{ width: `${workingPct}%` }}
+                  title={`On shift (${workingRows.length})`}
+                />
+              ) : null}
+              {notInCount > 0 ? (
+                <div
+                  className="h-full bg-[#E1C993] transition-all"
+                  style={{ width: `${notInPct}%` }}
+                  title={`Not started (${notInCount})`}
+                />
+              ) : null}
+              {checkedOutCount > 0 ? (
+                <div
+                  className="h-full bg-[#8FB99C] transition-all"
+                  style={{ width: `${checkedOutPct}%` }}
+                  title={`Completed (${checkedOutCount})`}
+                />
+              ) : null}
+              {needsHelpCount > 0 && needsHelpPct > 0 ? (
+                <div
+                  className="h-full bg-[#D97A7A] transition-all"
+                  style={{ width: `${needsHelpPct}%` }}
+                  title={`Needs review (${needsHelpCount})`}
+                />
+              ) : null}
+            </div>
+
+            <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs font-semibold text-[var(--cs-text-secondary)]">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="size-2.5 rounded-full bg-[#2D6A45]" />
+                On shift ({workingRows.length})
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="size-2.5 rounded-full bg-[#E1C993]" />
+                Not started ({notInCount})
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="size-2.5 rounded-full bg-[#8FB99C]" />
+                Completed ({checkedOutCount})
+              </span>
+              {needsHelpCount > 0 ? (
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="size-2.5 rounded-full bg-[#D97A7A]" />
+                  Needs review ({needsHelpCount})
+                </span>
+              ) : null}
+            </div>
+          </section>
           <section
             aria-labelledby="working-now-heading"
             className="overflow-hidden rounded-2xl border border-[var(--cs-border-soft)] bg-white shadow-2xs"
@@ -132,15 +207,16 @@ export function AttendanceTodayView({
                   Live staff with ongoing shifts
                 </p>
               </div>
+
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() => setRosterExpanded((v) => !v)}
-                className="h-8 rounded-lg border-[var(--cs-border)] bg-[#FAF8F5] px-2.5 text-xs font-semibold text-[var(--cs-text-secondary)] hover:bg-white"
+                onClick={() => setRosterExpanded(true)}
+                className="h-8 shrink-0 gap-1.5 rounded-lg border-[var(--cs-border)] bg-white px-2.5 text-xs font-semibold text-[var(--cs-text-secondary)] hover:bg-[#FAF8F5]"
               >
-                <Users className="mr-1.5 size-3.5" />
-                {rosterExpanded ? "Hide Full Roster" : `Full Roster (${rows.length})`}
+                <Users className="size-3.5" aria-hidden="true" />
+                Staff lookup
               </Button>
             </div>
 
@@ -154,7 +230,13 @@ export function AttendanceTodayView({
                 </p>
               </div>
             ) : (
-              <div className="divide-y divide-[var(--cs-border-soft)]">
+              <div
+                className="min-w-0 max-h-[min(540px,48dvh)] divide-y divide-[var(--cs-border-soft)] overflow-y-auto overscroll-contain"
+                data-cradle-working-list
+                role="region"
+                aria-label="All working staff"
+                tabIndex={0}
+              >
                 {workingRows.map((row) => {
                   const win = getStaffShiftWindow(row);
                   const scheduleLabel =
@@ -275,80 +357,10 @@ export function AttendanceTodayView({
           </section>
 
           {/* Today's Schedule Overview Card */}
-          <section
-            aria-labelledby="schedule-overview-heading"
-            className="rounded-2xl border border-[var(--cs-border-soft)] bg-white p-5 shadow-2xs"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <h2
-                id="schedule-overview-heading"
-                className="flex items-center gap-2 text-sm font-bold text-[var(--cs-text)]"
-              >
-                <CalendarDays className="size-4 text-[#8A6347]" />
-                Today&apos;s Schedule Overview
-              </h2>
-              <span className="text-xs font-medium text-[var(--cs-text-muted)]">
-                {workingRows.length + notInCount + checkedOutCount + needsHelpCount} scheduled /
-                active
-              </span>
-            </div>
-
-            <div className="mt-4 flex h-4 w-full overflow-hidden rounded-full bg-[#F0ECE5]">
-              {workingRows.length > 0 ? (
-                <div
-                  className="h-full bg-[#2D6A45] transition-all"
-                  style={{ width: `${workingPct}%` }}
-                  title={`On shift (${workingRows.length})`}
-                />
-              ) : null}
-              {notInCount > 0 ? (
-                <div
-                  className="h-full bg-[#E1C993] transition-all"
-                  style={{ width: `${notInPct}%` }}
-                  title={`Not started (${notInCount})`}
-                />
-              ) : null}
-              {checkedOutCount > 0 ? (
-                <div
-                  className="h-full bg-[#8FB99C] transition-all"
-                  style={{ width: `${checkedOutPct}%` }}
-                  title={`Completed (${checkedOutCount})`}
-                />
-              ) : null}
-              {needsHelpCount > 0 && needsHelpPct > 0 ? (
-                <div
-                  className="h-full bg-[#D97A7A] transition-all"
-                  style={{ width: `${needsHelpPct}%` }}
-                  title={`Needs review (${needsHelpCount})`}
-                />
-              ) : null}
-            </div>
-
-            <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs font-semibold text-[var(--cs-text-secondary)]">
-              <span className="inline-flex items-center gap-1.5">
-                <span className="size-2.5 rounded-full bg-[#2D6A45]" />
-                On shift ({workingRows.length})
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="size-2.5 rounded-full bg-[#E1C993]" />
-                Not started ({notInCount})
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="size-2.5 rounded-full bg-[#8FB99C]" />
-                Completed ({checkedOutCount})
-              </span>
-              {needsHelpCount > 0 ? (
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="size-2.5 rounded-full bg-[#D97A7A]" />
-                  Needs review ({needsHelpCount})
-                </span>
-              ) : null}
-            </div>
-          </section>
         </div>
 
         {/* Right Column: Needs Attention Exception Panel */}
-        <div className="grid min-w-0 gap-4">
+        <div className="grid min-w-0 content-start gap-3">
           <section
             aria-labelledby="needs-attention-heading"
             className="overflow-hidden rounded-2xl border border-[var(--cs-border-soft)] bg-white shadow-2xs"
@@ -378,7 +390,7 @@ export function AttendanceTodayView({
                 </p>
               </div>
             ) : (
-              <div className="divide-y divide-[var(--cs-border-soft)] p-2">
+              <div className="min-w-0 max-h-[min(250px,25dvh)] divide-y divide-[var(--cs-border-soft)] overflow-y-auto overscroll-contain p-2">
                 {attentionPreview.map((item, idx) => {
                   const staffName = item.exception.staff_name ?? "Staff member";
                   const headline = getReviewIssueHeadline(item, data.timezone);
@@ -481,6 +493,7 @@ export function AttendanceTodayView({
               </button>
             </div>
           </section>
+          <AttendanceRecentActivity data={data} onViewHistory={() => onOpenHistory()} />
 
           {activeServiceContexts.length > 0 ? (
             <section
@@ -516,49 +529,44 @@ export function AttendanceTodayView({
       </div>
 
       {/* Expandable Full Roster Lookup & Scan Feed */}
-      <div ref={rosterRef} className="grid gap-4">
-        <div className="flex items-center justify-between rounded-2xl border border-[var(--cs-border-soft)] bg-white px-5 py-3 shadow-2xs">
-          <div>
-            <h2 className="text-sm font-bold text-[var(--cs-text)]">
-              Full Staff Roster & Scan Lookup ({rows.length})
-            </h2>
-            <p className="text-xs text-[var(--cs-text-muted)]">
-              Search scheduled, not-clocked-in, checked-out, and unscheduled staff members.
-            </p>
-          </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => setRosterExpanded((v) => !v)}
-            className="h-8 rounded-lg border-[var(--cs-border)] text-xs font-semibold"
-          >
-            {rosterExpanded ? (
-              <>
-                <ChevronUp className="mr-1.5 size-3.5" />
-                Collapse
-              </>
-            ) : (
-              <>
-                <ChevronDown className="mr-1.5 size-3.5" />
-                Show All Staff
-              </>
-            )}
-          </Button>
-        </div>
 
-        {rosterExpanded ? (
-          <>
-            <AttendanceStaffTable
-              rows={rows}
-              onOpen={onOpen}
-              onOpenHistory={onOpenHistory}
-              onOpenPhone={onOpenPhone}
-            />
-            <AttendanceRecentActivity data={data} onViewHistory={() => onOpenHistory()} />
-          </>
-        ) : null}
-      </div>
+      <Dialog open={rosterExpanded} onOpenChange={setRosterExpanded}>
+        <DialogContent
+          className="min-w-0 gap-3 rounded-2xl bg-white p-4"
+          style={{
+            width: "min(1320px, calc(100vw - 32px))",
+            maxWidth: "none",
+            maxHeight: "85dvh",
+            overflowY: "auto",
+            overscrollBehavior: "contain",
+          }}
+        >
+          <DialogHeader className="pr-10">
+            <DialogTitle>Staff lookup ({rows.length})</DialogTitle>
+
+            <DialogDescription>
+              Search staff, inspect attendance status and access attendance history or phone
+              management.
+            </DialogDescription>
+          </DialogHeader>
+
+          <AttendanceStaffTable
+            rows={rows}
+            onOpen={(row) => {
+              setRosterExpanded(false);
+              onOpen(row);
+            }}
+            onOpenHistory={(row) => {
+              setRosterExpanded(false);
+              onOpenHistory(row);
+            }}
+            onOpenPhone={(row) => {
+              setRosterExpanded(false);
+              onOpenPhone(row);
+            }}
+          />
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

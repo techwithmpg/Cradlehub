@@ -132,17 +132,11 @@ function makeUpdateChain(
   });
 }
 
-function makeCtx(role = "crm", branchId = BRANCH_MAIN) {
+function makeCtx(booking: ReturnType<typeof makeBooking>, role = "crm", branchId = BRANCH_MAIN) {
   const ctxChain: QueryChain = {
     eq: vi.fn(() => ctxChain),
     maybeSingle: vi.fn().mockResolvedValue({
-      data: {
-        id: BOOKING_ID,
-        branch_id: branchId,
-        status: "confirmed",
-        booking_progress_status: "pending",
-        customer_id: CUSTOMER_ID,
-      },
+      data: { ...booking },
       error: null,
     }),
   };
@@ -164,6 +158,7 @@ function makeCtx(role = "crm", branchId = BRANCH_MAIN) {
 function makeBooking(overrides: Record<string, unknown> = {}) {
   return {
     id: BOOKING_ID,
+    order_id: null,
     branch_id: BRANCH_MAIN,
     status: "confirmed",
     booking_progress_status: "pending",
@@ -171,6 +166,9 @@ function makeBooking(overrides: Record<string, unknown> = {}) {
     service_id: SERVICE_ID,
     staff_id: THERAPIST_OLD,
     resource_id: null,
+    driver_id: null,
+    checked_in_at: null,
+    session_started_at: null,
     booking_date: "2026-09-15",
     start_time: "10:00:00",
     end_time: "11:00:00",
@@ -246,7 +244,7 @@ describe("rescheduleBooking — Service-Level Combined Authority", () => {
       return {};
     });
 
-    const rejected = await rescheduleBooking(makeCtx(), {
+    const rejected = await rescheduleBooking(makeCtx(booking), {
       bookingId: BOOKING_ID,
       date: booking.booking_date,
       startTime: booking.start_time,
@@ -255,7 +253,7 @@ describe("rescheduleBooking — Service-Level Combined Authority", () => {
     expect(rejected.success).toBe(false);
     expect(updateMock).not.toHaveBeenCalled();
 
-    const corrected = await rescheduleBooking(makeCtx(), {
+    const corrected = await rescheduleBooking(makeCtx(booking), {
       bookingId: BOOKING_ID,
       date: booking.booking_date,
       startTime: booking.start_time,
@@ -294,7 +292,7 @@ describe("rescheduleBooking — Service-Level Combined Authority", () => {
       return {};
     });
 
-    const result = await rescheduleBooking(makeCtx(), {
+    const result = await rescheduleBooking(makeCtx(booking), {
       bookingId: BOOKING_ID,
       date: booking.booking_date,
       startTime: booking.start_time,
@@ -327,7 +325,7 @@ describe("rescheduleBooking — Service-Level Combined Authority", () => {
       return {};
     });
 
-    const result = await rescheduleBooking(makeCtx(), {
+    const result = await rescheduleBooking(makeCtx(booking), {
       bookingId: BOOKING_ID,
       date: booking.booking_date,
       startTime: booking.start_time,
@@ -352,18 +350,22 @@ describe("rescheduleBooking — Service-Level Combined Authority", () => {
     mockAdminClient.from.mockImplementation((table: string) => {
       if (table === "bookings")
         return {
-          select: vi.fn().mockImplementation((columns: string) =>
-            columns === "id" ? makeOrderLinesChain([BOOKING_ID]) : makeSelectChain(booking)
-          ),
+          select: vi
+            .fn()
+            .mockImplementation((columns: string) =>
+              columns === "id" ? makeOrderLinesChain([BOOKING_ID]) : makeSelectChain(booking)
+            ),
           update: updateMock,
         };
       if (table === "booking_orders")
-        return { select: vi.fn().mockReturnValue(makeSelectChain({ metadata: { home_service_fee: 300 } })) };
+        return {
+          select: vi.fn().mockReturnValue(makeSelectChain({ metadata: { home_service_fee: 300 } })),
+        };
       if (table === "staff") return setupDefaultStaffTable();
       return {};
     });
 
-    const result = await rescheduleBooking(makeCtx(), {
+    const result = await rescheduleBooking(makeCtx(booking), {
       bookingId: BOOKING_ID,
       date: booking.booking_date,
       startTime: booking.start_time,
@@ -418,18 +420,22 @@ describe("rescheduleBooking — Service-Level Combined Authority", () => {
     mockAdminClient.from.mockImplementation((table: string) => {
       if (table === "bookings")
         return {
-          select: vi.fn().mockImplementation((columns: string) =>
-            columns === "id" ? makeOrderLinesChain([BOOKING_ID]) : makeSelectChain(booking)
-          ),
+          select: vi
+            .fn()
+            .mockImplementation((columns: string) =>
+              columns === "id" ? makeOrderLinesChain([BOOKING_ID]) : makeSelectChain(booking)
+            ),
           update: updateMock,
         };
       if (table === "booking_orders")
-        return { select: vi.fn().mockReturnValue(makeSelectChain({ metadata: { home_service_fee: "" } })) };
+        return {
+          select: vi.fn().mockReturnValue(makeSelectChain({ metadata: { home_service_fee: "" } })),
+        };
       if (table === "staff") return setupDefaultStaffTable();
       return {};
     });
 
-    const result = await rescheduleBooking(makeCtx(), {
+    const result = await rescheduleBooking(makeCtx(booking), {
       bookingId: BOOKING_ID,
       date: booking.booking_date,
       startTime: booking.start_time,
@@ -454,18 +460,20 @@ describe("rescheduleBooking — Service-Level Combined Authority", () => {
     mockAdminClient.from.mockImplementation((table: string) => {
       if (table === "bookings")
         return {
-          select: vi.fn().mockImplementation((columns: string) =>
-            columns === "id"
-              ? makeOrderLinesChain([BOOKING_ID, "550e8400-e29b-41d4-a716-446655440016"])
-              : makeSelectChain(booking)
-          ),
+          select: vi
+            .fn()
+            .mockImplementation((columns: string) =>
+              columns === "id"
+                ? makeOrderLinesChain([BOOKING_ID, "550e8400-e29b-41d4-a716-446655440016"])
+                : makeSelectChain(booking)
+            ),
           update: updateMock,
         };
       if (table === "staff") return setupDefaultStaffTable();
       return {};
     });
 
-    const result = await rescheduleBooking(makeCtx(), {
+    const result = await rescheduleBooking(makeCtx(booking), {
       bookingId: BOOKING_ID,
       date: booking.booking_date,
       startTime: booking.start_time,
@@ -496,19 +504,23 @@ describe("rescheduleBooking — Service-Level Combined Authority", () => {
     mockAdminClient.from.mockImplementation((table: string) => {
       if (table === "bookings")
         return {
-          select: vi.fn().mockImplementation((columns: string) =>
-            columns === "id" ? makeOrderLinesChain([BOOKING_ID]) : makeSelectChain(booking)
-          ),
+          select: vi
+            .fn()
+            .mockImplementation((columns: string) =>
+              columns === "id" ? makeOrderLinesChain([BOOKING_ID]) : makeSelectChain(booking)
+            ),
           update: updateMock,
         };
       if (table === "booking_orders")
-        return { select: vi.fn().mockReturnValue(makeSelectChain({ metadata: { home_service_fee: 100 } })) };
+        return {
+          select: vi.fn().mockReturnValue(makeSelectChain({ metadata: { home_service_fee: 100 } })),
+        };
       if (table === "staff") return setupDefaultStaffTable();
       if (table === "booking_events") return { insert: vi.fn().mockResolvedValue({ error: null }) };
       return {};
     });
 
-    const result = await rescheduleBooking(makeCtx(), {
+    const result = await rescheduleBooking(makeCtx(booking), {
       bookingId: BOOKING_ID,
       date: booking.booking_date,
       startTime: booking.start_time,
@@ -555,7 +567,7 @@ describe("rescheduleBooking — Service-Level Combined Authority", () => {
       { staffId: THERAPIST_CURRENT, status: "unavailable", warnings: ["Therapist on break"] },
     ] as never);
 
-    const res = await rescheduleBooking(makeCtx(), {
+    const res = await rescheduleBooking(makeCtx(booking), {
       bookingId: BOOKING_ID,
       date: "2026-09-20",
       startTime: "14:00",
@@ -595,7 +607,7 @@ describe("rescheduleBooking — Service-Level Combined Authority", () => {
       { staffId: THERAPIST_NEW, status: "available", warnings: [] },
     ] as never);
 
-    const res = await rescheduleBooking(makeCtx(), {
+    const res = await rescheduleBooking(makeCtx(booking), {
       bookingId: BOOKING_ID,
       date: "2026-09-20",
       startTime: "14:00",
@@ -646,7 +658,7 @@ describe("rescheduleBooking — Service-Level Combined Authority", () => {
       { staffId: THERAPIST_NEW, status: "available", warnings: [] },
     ] as never);
 
-    const res = await rescheduleBooking(makeCtx(), {
+    const res = await rescheduleBooking(makeCtx(booking), {
       bookingId: BOOKING_ID,
       date: "2026-09-20",
       startTime: "14:00",
@@ -679,7 +691,7 @@ describe("rescheduleBooking — Service-Level Combined Authority", () => {
     mockedBuildRec.mockResolvedValueOnce({} as never);
     mockedScore.mockReturnValueOnce([] as never);
 
-    const res = await rescheduleBooking(makeCtx(), {
+    const res = await rescheduleBooking(makeCtx(booking), {
       bookingId: BOOKING_ID,
       date: "2026-09-20",
       startTime: "14:00",
@@ -713,7 +725,7 @@ describe("rescheduleBooking — Service-Level Combined Authority", () => {
     mockedBuildRec.mockResolvedValueOnce({} as never);
     mockedScore.mockReturnValueOnce([] as never);
 
-    const res = await rescheduleBooking(makeCtx(), {
+    const res = await rescheduleBooking(makeCtx(booking), {
       bookingId: BOOKING_ID,
       date: "2026-09-20",
       startTime: "14:00",
@@ -748,7 +760,7 @@ describe("rescheduleBooking — Service-Level Combined Authority", () => {
     // Unqualified therapist not in scored list
     mockedScore.mockReturnValueOnce([] as never);
 
-    const res = await rescheduleBooking(makeCtx(), {
+    const res = await rescheduleBooking(makeCtx(booking), {
       bookingId: BOOKING_ID,
       date: "2026-09-20",
       startTime: "14:00",
@@ -784,7 +796,7 @@ describe("rescheduleBooking — Service-Level Combined Authority", () => {
       { staffId: THERAPIST_BUSY, status: "unavailable", warnings: ["Therapist on leave"] },
     ] as never);
 
-    const res = await rescheduleBooking(makeCtx(), {
+    const res = await rescheduleBooking(makeCtx(booking), {
       bookingId: BOOKING_ID,
       date: "2026-09-20",
       startTime: "14:00",
@@ -861,7 +873,7 @@ describe("rescheduleBooking — Service-Level Combined Authority", () => {
       { staffId: THERAPIST_NEW, status: "available", warnings: [] },
     ] as never);
 
-    const res = await rescheduleBooking(makeCtx(), {
+    const res = await rescheduleBooking(makeCtx(booking), {
       bookingId: BOOKING_ID,
       date: "2026-09-20",
       startTime: "14:00",
