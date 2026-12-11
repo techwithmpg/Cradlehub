@@ -16,8 +16,8 @@ const duty = {
 describe("Front Desk duty reminder", () => {
   it("shows a non-blocking review link and lets staff dismiss it for the current view", () => {
     render(<FrontDeskDutyBanner duty={duty} handoverConfirmed={false} branchName="Main Branch" />);
-    expect(screen.getByText("Welcome, Maria")).toBeTruthy();
-    expect(screen.getByText(/Closing CSR duty · Main Branch/)).toBeTruthy();
+    expect(screen.getByText("Your Closing CSR duty may need a handover.")).toBeTruthy();
+    expect(screen.getByText(/The open cash session is still under Anna/)).toBeTruthy();
     expect(screen.getByRole("link", { name: "Review Handover" }).getAttribute("href")).toBe(
       "/crm/cash-flow?handover=session-1"
     );

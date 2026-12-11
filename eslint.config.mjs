@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     ".codex-artifacts/**",
     ".playwright-mcp/**",
     ".fix-backups/**",
+    ".gate32-release-476bedbf/**",
+    ".worktrees/**",
     ".next/**",
     ".tmp/**",
     "out/**",

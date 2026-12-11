@@ -2,8 +2,8 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { Sparkles, Send, Loader2, Bot, User, X } from "lucide-react";
+import { usePathname, useRouter } from "next/navigation";
+import { Send, Loader2, Bot, User, X } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -57,11 +57,7 @@ function useCoachChat() {
           content: "Sorry, something went wrong.",
         };
 
-        setHistory((prev) => [
-          ...prev,
-          { role: "user", content: message },
-          assistantMsg,
-        ]);
+        setHistory((prev) => [...prev, { role: "user", content: message }, assistantMsg]);
         if (data.sessionId) setSessionId(data.sessionId);
       } finally {
         setIsLoading(false);
@@ -81,7 +77,18 @@ function useCoachChat() {
     setHistory((prev) => [...prev, msg]);
   }, []);
 
-  return { open, setOpen, history, input, setInput, isLoading, sendMessage, addMessage, context, sessionId };
+  return {
+    open,
+    setOpen,
+    history,
+    input,
+    setInput,
+    isLoading,
+    sendMessage,
+    addMessage,
+    context,
+    sessionId,
+  };
 }
 
 function ActionButton({
@@ -139,7 +146,9 @@ function ActionButton({
         }),
       });
 
-      const result = (await res.json().catch(() => ({ ok: false, message: "Failed to run action." }))) as {
+      const result = (await res
+        .json()
+        .catch(() => ({ ok: false, message: "Failed to run action." }))) as {
         ok: boolean;
         message: string;
         data?: Record<string, unknown>;
@@ -206,7 +215,19 @@ function SuggestedActions({
   );
 }
 
+const COACH_SUPPRESSED_PREFIXES = [
+  "/crm/today",
+  "/crm/bookings",
+  "/crm/dispatch",
+  "/crm/schedule",
+  "/crm/operations-center",
+  "/crm/live-operations",
+  "/manager/live-operations",
+];
+
 export function CoachBubble() {
+  const pathname = usePathname() ?? "";
+  const suppressed = COACH_SUPPRESSED_PREFIXES.some((prefix) => pathname.startsWith(prefix));
   const {
     open,
     setOpen,
@@ -224,6 +245,8 @@ export function CoachBubble() {
   React.useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [history, isLoading]);
+
+  if (suppressed) return null;
 
   return (
     <div className="fixed bottom-5 right-22 z-40 flex flex-col items-end gap-3 md:bottom-7 md:right-24">
@@ -280,11 +303,7 @@ export function CoachBubble() {
                       msg.role === "user" ? "bg-muted" : "bg-primary/10 text-primary"
                     )}
                   >
-                    {msg.role === "user" ? (
-                      <User className="size-3" />
-                    ) : (
-                      <Bot className="size-3" />
-                    )}
+                    {msg.role === "user" ? <User className="size-3" /> : <Bot className="size-3" />}
                   </div>
                   <div
                     className={cn(
@@ -358,11 +377,11 @@ export function CoachBubble() {
           open && "rotate-0"
         )}
         size="icon-lg"
+        title="Cradle Coach"
         aria-label={open ? "Close Cradle Coach" : "Open Cradle Coach"}
       >
-        <Sparkles className="size-5" />
+        <Bot className="size-5" />
       </Button>
     </div>
   );
 }
-

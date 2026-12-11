@@ -283,6 +283,8 @@ function NavLink({
 }
 
 function NavPendingIndicator({ isActive, isSystem }: { isActive: boolean; isSystem: boolean }) {
+  const { pending } = useLinkStatus();
+
   return (
     <span
       aria-hidden="true"
@@ -295,7 +297,9 @@ function NavPendingIndicator({ isActive, isSystem }: { isActive: boolean; isSyst
         flexShrink: 0,
       }}
     >
-      {isActive && !isSystem ? (
+      {pending ? (
+        <span className="size-1.5 animate-pulse rounded-full bg-[var(--cs-sand)]" />
+      ) : isActive && !isSystem ? (
         <ChevronRight size={12} strokeWidth={2} style={{ color: "var(--cs-sidebar-muted)" }} />
       ) : null}
     </span>
@@ -415,7 +419,7 @@ function SidebarContent({
       </div>
 
       {/* Workspace identity badge */}
-      <div style={{ padding: "12px 16px 10px" }}>
+      <div data-cradle-workspace-identity style={{ padding: "12px 16px 10px" }}>
         <div
           style={{
             padding: "9px 11px",
@@ -471,6 +475,8 @@ function SidebarContent({
         </div>
       </div>
 
+      {!onNav ? <div id="crm-station-header" className="mx-3 mb-3 shrink-0 empty:hidden" /> : null}
+
       {/* Nav */}
       <nav style={{ flex: 1, padding: "0 8px", overflowY: "auto" }}>
         {nav.groups
@@ -502,21 +508,19 @@ function SidebarContent({
                 ))}
               </div>
             ))
-          : visibleNavItems(
-              nav.items ?? [],
-              canReviewMasterSheet,
-              canManageBoutique(role)
-            ).map((item: NavItem) => (
-              <NavLink
-                key={item.href}
-                item={item}
-                pathname={pathname}
-                search={search}
-                accent={meta.accent}
-                onNav={onNav}
-                hasUnsavedChanges={hasUnsavedChanges(item)}
-              />
-            ))}
+          : visibleNavItems(nav.items ?? [], canReviewMasterSheet, canManageBoutique(role)).map(
+              (item: NavItem) => (
+                <NavLink
+                  key={item.href}
+                  item={item}
+                  pathname={pathname}
+                  search={search}
+                  accent={meta.accent}
+                  onNav={onNav}
+                  hasUnsavedChanges={hasUnsavedChanges(item)}
+                />
+              )
+            )}
       </nav>
 
       {systemItems.length > 0 && (
@@ -756,6 +760,3 @@ export function Sidebar({
     </>
   );
 }
-
-
-

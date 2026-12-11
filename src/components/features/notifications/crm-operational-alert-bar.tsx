@@ -11,6 +11,7 @@ import {
 } from "@/lib/notifications/operational-event-contract";
 import { CrmAlertCard, type CrmCardTone } from "@/components/features/crm/shared/crm-cards";
 import { createClient } from "@/lib/supabase/client";
+import { CrmOperationalAlertIsland } from "./crm-operational-alert-island";
 
 function toneForSeverity(severity: OperationalEvent["severity"]): CrmCardTone {
   switch (severity) {
@@ -25,8 +26,12 @@ function toneForSeverity(severity: OperationalEvent["severity"]): CrmCardTone {
   }
 }
 
+function alertDismissSignature(event: OperationalEvent) {
+  return `${event.dedupeKey}::${event.severity}`;
+}
+
 function dismissStorageKey(branchId: string, event: OperationalEvent) {
-  return `crm-op-alert-dismiss:${branchId}:${event.dedupeKey}:${event.occurredAt}`;
+  return `crm-op-alert-dismiss:${branchId}:${alertDismissSignature(event)}`;
 }
 
 function readDismissedSet(branchId: string, events: readonly OperationalEvent[]): Set<string> {
@@ -34,7 +39,7 @@ function readDismissedSet(branchId: string, events: readonly OperationalEvent[])
   try {
     for (const event of events) {
       if (window.sessionStorage.getItem(dismissStorageKey(branchId, event)) === "1") {
-        out.add(`${event.dedupeKey}::${event.occurredAt}`);
+        out.add(alertDismissSignature(event));
       }
     }
   } catch {
@@ -133,7 +138,7 @@ export function CrmOperationalAlertBar({ branchId, role }: { branchId: string; r
   if (!canDisplay) return null;
 
   const activeEvents = deduplicateAndPrioritizeEvents(events, 20).allDeduplicated.filter(
-    (event) => !dismissedKeys.has(`${event.dedupeKey}::${event.occurredAt}`)
+    (event) => !dismissedKeys.has(alertDismissSignature(event))
   );
 
   if (activeEvents.length === 0) return null;
@@ -142,7 +147,7 @@ export function CrmOperationalAlertBar({ branchId, role }: { branchId: string; r
   const hiddenCount = Math.max(0, activeEvents.length - visibleEvents.length);
 
   function dismissLocally(event: OperationalEvent) {
-    const signature = `${event.dedupeKey}::${event.occurredAt}`;
+    const signature = alertDismissSignature(event);
     setDismissedKeys((prev) => new Set([...prev, signature]));
     try {
       window.sessionStorage.setItem(dismissStorageKey(branchId, event), "1");
@@ -152,11 +157,9 @@ export function CrmOperationalAlertBar({ branchId, role }: { branchId: string; r
   }
 
   return (
-    <section
-      className="mx-auto mb-3 grid max-w-screen-2xl gap-2 px-4 pt-2 sm:px-6"
-      aria-label="CRM operational alerts"
-    >
-      {visibleEvents.map((event) => {
+    <CrmOperationalAlertIsland
+      events={activeEvents}
+      cards={activeEvents.map((event) => {
         const presented = presentOperationalEventForSurface(event, "crm");
         const tone = toneForSeverity(event.severity);
         return (
@@ -198,27 +201,76 @@ export function CrmOperationalAlertBar({ branchId, role }: { branchId: string; r
           />
         );
       })}
-      {(hiddenCount > 0 || (expanded && activeEvents.length > 2)) && (
-        <div className="flex justify-end">
-          <button
-            type="button"
-            onClick={() => setExpanded((prev) => !prev)}
-            className="inline-flex items-center gap-1 rounded-full border border-[var(--cs-border)] bg-white px-3 py-1 text-xs font-medium text-[var(--cs-text-muted)] hover:bg-[#FAF8F5]"
-          >
-            {expanded ? (
-              <>
-                <ChevronUp className="size-3.5" />
-                Show fewer operational alerts
-              </>
-            ) : (
-              <>
-                <ChevronDown className="size-3.5" />
-                Show {hiddenCount} more operational alert{hiddenCount === 1 ? "" : "s"}
-              </>
-            )}
-          </button>
-        </div>
+      fallback={() => (
+        <section
+          className="mx-auto mb-3 grid max-w-screen-2xl gap-2 px-4 pt-2 sm:px-6"
+          aria-label="CRM operational alerts"
+        >
+          {visibleEvents.map((event) => {
+            const presented = presentOperationalEventForSurface(event, "crm");
+            const tone = toneForSeverity(event.severity);
+            return (
+              <CrmAlertCard
+                key={`${event.dedupeKey}::${event.occurredAt}`}
+                compact
+                tone={tone}
+                icon={
+                  event.severity === "info" ? (
+                    <Info className="size-4" />
+                  ) : (
+                    <AlertTriangle className="size-4" />
+                  )
+                }
+                badge={presented.moduleLabel}
+                title={presented.title}
+                description={`${presented.body} ${presented.systemResponse}`}
+                actions={
+                  <div className="flex flex-wrap items-center gap-2">
+                    {presented.actionHref ? (
+                      <Link
+                        href={presented.actionHref}
+                        className="rounded-lg bg-[#1F4E33] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#163B26]"
+                      >
+                        {presented.actionLabel ?? "Open Record"}
+                      </Link>
+                    ) : null}
+                    <button
+                      type="button"
+                      aria-label={`Dismiss ${presented.title}`}
+                      onClick={() => dismissLocally(event)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-black/10 bg-white px-2.5 py-1.5 text-xs font-medium text-[var(--cs-text)] hover:bg-black/5"
+                    >
+                      <X className="size-3.5" />
+                      Later
+                    </button>
+                  </div>
+                }
+              />
+            );
+          })}
+          {(hiddenCount > 0 || (expanded && activeEvents.length > 2)) && (
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setExpanded((prev) => !prev)}
+                className="inline-flex items-center gap-1 rounded-full border border-[var(--cs-border)] bg-white px-3 py-1 text-xs font-medium text-[var(--cs-text-muted)] hover:bg-[#FAF8F5]"
+              >
+                {expanded ? (
+                  <>
+                    <ChevronUp className="size-3.5" />
+                    Show fewer operational alerts
+                  </>
+                ) : (
+                  <>
+                    <ChevronDown className="size-3.5" />
+                    Show {hiddenCount} more operational alert{hiddenCount === 1 ? "" : "s"}
+                  </>
+                )}
+              </button>
+            </div>
+          )}
+        </section>
       )}
-    </section>
+    />
   );
 }

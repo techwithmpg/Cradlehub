@@ -31,8 +31,29 @@ describe("Attendance realtime resilience contract", () => {
     expect(card).toContain("realtimeStatus");
   });
 
-  it("uses one live feed for the side rail", () => {
-    expect(dashboard).toContain("const attendanceState = useAttendanceScanFeed");
-    expect(dashboard).toContain("attendanceFeed={attendanceState.feed}");
+  it("keeps the Intake workspace free of a permanent attendance feed", () => {
+    expect(dashboard).not.toContain("<CradleFlowSideRail");
+    expect(dashboard).not.toContain("useAttendanceScanFeed(");
+    expect(dashboard).toContain("<CradleFlowWorkflow");
+  });
+
+  it("preserves the reusable attendance feed", () => {
+    expect(card).toContain("useAttendanceScanFeed");
+  });
+
+  it("keeps operational attendance feedback at CRM layout level", () => {
+    const layout = readFileSync("src/app/(dashboard)/crm/layout.tsx", "utf8");
+
+    const bridge = readFileSync(
+      "src/components/features/bookings/crm-bookings-realtime-bridge.tsx",
+      "utf8"
+    );
+
+    expect(layout).toContain("<CrmBookingsRealtimeBridge");
+    expect(layout).toContain("<CrmOperationalAlertBar");
+    expect(bridge).toContain('table: "qr_scan_events"');
+    expect(bridge).toContain('table: "staff_shift_checkins"');
+    expect(bridge).toContain("getAttendanceFailureFeedback");
+    expect(bridge).toContain("getAttendanceOperationalFeedback");
   });
 });

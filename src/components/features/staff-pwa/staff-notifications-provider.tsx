@@ -187,6 +187,7 @@ export function StaffNotificationsProvider({
   useEffect(() => {
     if (!staffId) return;
     let active = true;
+    let subscribedOnce = false;
 
     const initialSyncTimer = window.setTimeout(() => {
       if (active) void refreshUnreadCount();
@@ -213,77 +214,119 @@ export function StaffNotificationsProvider({
         : `recipient_staff_id=eq.${staffId}`;
 
     const channel = supabase
-      ? supabase
-          .channel(`staff-layout-notices:${workspace}:${staffId}:${branchId ?? "any"}`)
-          .on(
-            "postgres_changes",
-            {
-              event: "*",
-              schema: "public",
-              table: "workspace_notifications",
-              filter: realtimeFilter,
-            },
-            (payload) => {
-              const row = (payload.new ?? payload.old ?? null) as {
-                id?: string;
-                dedupe_key?: string | null;
-                type?: string | null;
-                priority?: string | null;
-                requires_action?: boolean | null;
-                target_workspace?: string;
-                recipient_staff_id?: string | null;
-                branch_id?: string | null;
-                entity_type?: string | null;
-                entity_id?: string | null;
-                action_href?: string | null;
-                created_at?: string | null;
-                metadata?: unknown;
-                title?: string | null;
-                body?: string | null;
-              } | null;
-              if (row?.target_workspace && row.target_workspace !== workspace) return;
-              if (workspace === "crm") {
-                if (branchId && row?.branch_id && row.branch_id !== branchId) return;
-                if (row?.recipient_staff_id && row.recipient_staff_id !== staffId) return;
-              } else if (row?.recipient_staff_id && row.recipient_staff_id !== staffId) {
-                return;
-              }
-
-              void refreshUnreadCount();
-              if (payload.eventType === "INSERT" && row?.title) {
-                presentNotificationToast({
-                  id: row.id ?? null,
-                  dedupeKey: row.dedupe_key ?? null,
-                  type: row.type ?? null,
-                  priority: row.priority ?? null,
-                  requiresAction: row.requires_action ?? null,
-                  title: row.title,
-                  body: row.body ?? null,
-                  actionHref: row.action_href ?? null,
-                  createdAt: row.created_at ?? null,
-                  metadata: row.metadata,
-                  entityType: row.entity_type ?? null,
-                  entityId: row.entity_id ?? null,
-                  workspace,
-                  fallbackHref: defaultHrefRef.current,
-                });
-              }
-              routerRef.current.refresh();
-            }
-          )
-          .subscribe((status) => {
-            if (!active) return;
-            if (status === "SUBSCRIBED") {
-              setRealtimeStatus("connected");
-            } else if (
-              status === "CHANNEL_ERROR" ||
-              status === "TIMED_OUT" ||
-              status === "CLOSED"
-            ) {
-              setRealtimeStatus("disconnected");
-            }
-          })
+      ? supabase.channel(`staff-layout-notices:${workspace}:${staffId}:${branchId ?? "any"}`).on(
+          "postgres_changes",
+          {
+            event: "*",
+            schema: "public",
+            table: "workspace_notifications",
+            filter: realtimeFilter,
+          },
+          (payload) => handleRealtimeNotice(payload)
+        )
       : null;
+
+    function handleRealtimeNotice(
+      payload: {
+        eventType: string;
+        new?: unknown;
+        old?: unknown;
+      },
+      utilityBranchOnly = false
+    ) {
+      if (!active) return;
+      const row = (payload.new ?? payload.old ?? null) as {
+        id?: string;
+        dedupe_key?: string | null;
+        type?: string | null;
+        priority?: string | null;
+        requires_action?: boolean | null;
+        target_workspace?: string;
+        target_role?: string | null;
+        recipient_staff_id?: string | null;
+        branch_id?: string | null;
+        entity_type?: string | null;
+        entity_id?: string | null;
+        action_href?: string | null;
+        created_at?: string | null;
+        metadata?: unknown;
+        title?: string | null;
+        body?: string | null;
+      } | null;
+      if (row?.target_workspace && row.target_workspace !== workspace) return;
+
+      if (utilityBranchOnly) {
+        if (
+          !row ||
+          !branchId ||
+          row.branch_id !== branchId ||
+          row.recipient_staff_id ||
+          row.target_workspace !== "utility" ||
+          (row.target_role && row.target_role !== "utility") ||
+          row.entity_type !== "branch_resource" ||
+          row.type !== "booking_status_changed" ||
+          typeof row.dedupe_key !== "string" ||
+          !row.dedupe_key.startsWith("utility-turnover-alert:")
+        )
+          return;
+      }
+      if (workspace === "crm") {
+        if (branchId && row?.branch_id && row.branch_id !== branchId) return;
+        if (row?.recipient_staff_id && row.recipient_staff_id !== staffId) return;
+      } else if (row?.recipient_staff_id && row.recipient_staff_id !== staffId) {
+        return;
+      }
+
+      void refreshUnreadCount();
+      if (payload.eventType === "INSERT" && row?.title) {
+        presentNotificationToast({
+          id: row.id ?? null,
+          dedupeKey: row.dedupe_key ?? null,
+          type: row.type ?? null,
+          priority: row.priority ?? null,
+          requiresAction: row.requires_action ?? null,
+          title: row.title,
+          body: row.body ?? null,
+          actionHref: row.action_href ?? null,
+          createdAt: row.created_at ?? null,
+          metadata: row.metadata,
+          entityType: row.entity_type ?? null,
+          entityId: row.entity_id ?? null,
+          workspace,
+          fallbackHref: defaultHrefRef.current,
+        });
+      }
+      routerRef.current.refresh();
+    }
+
+    if (channel && workspace === "utility" && branchId) {
+      channel.on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "workspace_notifications",
+          filter: `branch_id=eq.${branchId}`,
+        },
+        (payload) => handleRealtimeNotice(payload, true)
+      );
+    }
+
+    channel?.subscribe((status) => {
+      if (!active) return;
+      if (status === "SUBSCRIBED") {
+        setRealtimeStatus("connected");
+
+        if (subscribedOnce) {
+          void refreshUnreadCount();
+          routerRef.current.refresh();
+        }
+
+        subscribedOnce = true;
+      } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
+        setRealtimeStatus("disconnected");
+      }
+    });
 
     const handleServiceWorkerMessage = (event: MessageEvent) => {
       const data = event.data as {
@@ -315,8 +358,9 @@ export function StaffNotificationsProvider({
     };
 
     const handleOnlineOrVisible = () => {
-      if (document.visibilityState === "visible") {
+      if (active && document.visibilityState === "visible") {
         void refreshUnreadCount();
+        routerRef.current.refresh();
       }
     };
 

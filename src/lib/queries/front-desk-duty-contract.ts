@@ -343,3 +343,52 @@ export function evaluateLiveHandoverSignal(input: {
     recommendedAlert: null,
   };
 }
+
+/**
+ * Read-only operational evidence.
+ *
+ * This is NOT a confirmed duty assignment, cash custody
+ * authorization, or substitute for mutation-time checks.
+ *
+ * Keep the result independent of the viewing workstation.
+ */
+export type DailyDutyOperatorEvidence = {
+  staffId: string;
+  fullName: string;
+  recordedPresent: boolean;
+  scheduledNow: boolean;
+  potentialDutyOperator: boolean;
+  checkedInAt: string | null;
+  shiftType: string | null;
+  shiftStart: string | null;
+  shiftEnd: string | null;
+};
+
+export function buildDailyDutyEvidence(
+  operators: readonly LiveHandoverOperatorInput[],
+  nowMinute: number
+): DailyDutyOperatorEvidence[] {
+  return operators
+    .filter((operator) => operator.systemRole === "crm")
+    .map((operator) => {
+      const window =
+        dutyWindowAt(operator.schedule, nowMinute, 0) ??
+        dutyWindowAt(operator.previousDaySchedule, nowMinute, 0, true);
+
+      const recordedPresent = operator.isCheckedIn;
+      const scheduledNow = Boolean(window);
+
+      return {
+        staffId: operator.staffId,
+        fullName: operator.fullName,
+        recordedPresent,
+        scheduledNow,
+        potentialDutyOperator: recordedPresent && scheduledNow,
+        checkedInAt: recordedPresent ? (operator.checkedInAt ?? null) : null,
+        shiftType: window?.shiftType ?? null,
+        shiftStart: window?.startTime ?? null,
+        shiftEnd: window?.endTime ?? null,
+      };
+    })
+    .sort((a, b) => a.staffId.localeCompare(b.staffId));
+}

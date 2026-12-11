@@ -17,7 +17,7 @@ export function AttendanceRecentActivity({
   const events = data.scanEvents.slice(0, 8);
   return (
     <section
-      className="overflow-hidden rounded-2xl border border-[var(--cs-border)] bg-white shadow-sm"
+      className="@container min-w-0 overflow-hidden rounded-xl border border-[var(--cs-border)] bg-white shadow-sm"
       aria-labelledby="recent-scan-heading"
     >
       <div className="flex items-center justify-between gap-3 border-b border-[var(--cs-border-soft)] px-4 py-3">
@@ -38,7 +38,7 @@ export function AttendanceRecentActivity({
           <EmptyState title="No scans yet" detail="Today’s Attendance scans will appear here." />
         </div>
       ) : (
-        <div className="divide-y divide-[var(--cs-border-soft)]">
+        <div className="max-h-[min(250px,25dvh)] divide-y divide-[var(--cs-border-soft)] overflow-y-auto overscroll-contain">
           {events.map((event) => {
             const presentation = presentAttendanceScanEvent(event);
             const Icon =
@@ -56,24 +56,24 @@ export function AttendanceRecentActivity({
             return (
               <div
                 key={event.id}
-                className="grid gap-2 px-4 py-3 sm:grid-cols-[32px_minmax(150px,1fr)_minmax(130px,.8fr)_120px_minmax(120px,.8fr)] sm:items-center"
+                className="grid min-w-0 grid-cols-[32px_minmax(0,1fr)] items-start gap-x-2.5 gap-y-1 px-3 py-2.5 @[360px]:grid-cols-[32px_minmax(0,1fr)_minmax(75px,auto)]"
               >
                 <span className={`flex size-8 items-center justify-center rounded-full ${tone}`}>
                   <Icon className="size-4" aria-hidden="true" />
                 </span>
                 <div className="min-w-0">
-                  <div className="truncate text-sm font-bold">
+                  <div className="whitespace-normal break-words text-sm font-semibold">
                     {event.staff_name ?? "Unknown phone"}
                   </div>
                   <div className="text-xs text-[var(--cs-text-muted)]">{presentation.label}</div>
                 </div>
-                <div className="text-xs text-[var(--cs-text-secondary)]">
+                <div className="col-start-2 break-words text-[0.68rem] tabular-nums text-[var(--cs-text-secondary)] @[360px]:col-start-3 @[360px]:row-start-1 @[360px]:text-right">
                   {formatAttendanceDateTime(event.created_at, data.timezone)}
                 </div>
-                <div className="truncate text-xs text-[var(--cs-text-muted)]">
+                <div className="col-start-2 break-words text-[0.68rem] text-[var(--cs-text-muted)]">
                   {event.point_label ?? data.branchName}
                 </div>
-                <details className="text-xs text-[var(--cs-text-muted)]">
+                <details className="col-start-2 min-w-0 text-[0.68rem] text-[var(--cs-text-muted)] @[360px]:col-start-3 @[360px]:text-right">
                   <summary className="cursor-pointer font-semibold text-[var(--cs-text-secondary)]">
                     System details
                   </summary>

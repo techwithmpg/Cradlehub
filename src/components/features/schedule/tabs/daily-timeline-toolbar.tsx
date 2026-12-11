@@ -1,5 +1,7 @@
 "use client";
 
+import type { ReactNode } from "react";
+
 import {
   BriefcaseBusiness,
   CalendarClock,
@@ -13,10 +15,7 @@ import {
   Users,
   Wrench,
 } from "lucide-react";
-import type {
-  StaffGroupKey,
-  TimelineFilters,
-} from "./daily-timeline-operations";
+import type { StaffGroupKey, TimelineFilters } from "./daily-timeline-operations";
 
 const GROUP_ICONS = {
   all: Users,
@@ -33,7 +32,6 @@ const GROUP_ICONS = {
 type GroupOption = { key: StaffGroupKey; label: string; count: number };
 
 type Props = {
-  branchName: string;
   groups: GroupOption[];
   activeGroup: StaffGroupKey;
   filters: TimelineFilters;
@@ -41,11 +39,10 @@ type Props = {
   onFiltersChange: (filters: TimelineFilters) => void;
   onCheckAvailability: () => void;
   onBlockStaffTime: () => void;
-  onOpenScheduleSetup: () => void;
+  extraActions?: ReactNode;
 };
 
 export function DailyTimelineToolbar({
-  branchName,
   groups,
   activeGroup,
   filters,
@@ -53,7 +50,7 @@ export function DailyTimelineToolbar({
   onFiltersChange,
   onCheckAvailability,
   onBlockStaffTime,
-  onOpenScheduleSetup,
+  extraActions,
 }: Props) {
   const setFilter = <Key extends keyof TimelineFilters>(key: Key, value: TimelineFilters[Key]) => {
     onFiltersChange({ ...filters, [key]: value });
@@ -61,11 +58,7 @@ export function DailyTimelineToolbar({
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 text-sm font-semibold text-[var(--cs-text)]">
-          <CalendarClock className="size-4 text-emerald-700" />
-          Daily operations
-        </div>
+      <div className="flex flex-wrap items-center justify-end gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
@@ -83,18 +76,11 @@ export function DailyTimelineToolbar({
             <CalendarClock className="size-3.5" />
             Block Staff Time
           </button>
-          <button
-            type="button"
-            onClick={onOpenScheduleSetup}
-            className="inline-flex h-9 items-center gap-2 rounded-md bg-emerald-800 px-3 text-xs font-semibold text-white transition hover:bg-emerald-900"
-          >
-            <Settings2 className="size-3.5" />
-            Open Schedule Setup
-          </button>
+          {extraActions}
         </div>
       </div>
 
-      <div className="flex gap-2 overflow-x-auto border-y border-[var(--cs-border-soft)] py-2">
+      <div className="flex gap-1 overflow-x-auto border-y border-[var(--cs-border-soft)] py-2">
         {groups.map((group) => {
           const Icon = GROUP_ICONS[group.key];
           const selected = activeGroup === group.key;
@@ -120,18 +106,10 @@ export function DailyTimelineToolbar({
         })}
       </div>
 
-      <div className="grid gap-2 rounded-lg border border-[var(--cs-border-soft)] bg-[var(--cs-surface)] p-2 md:grid-cols-[180px_150px_160px_minmax(220px,1fr)_auto]">
-        <label className="sr-only" htmlFor="daily-timeline-branch">Branch</label>
-        <select
-          id="daily-timeline-branch"
-          value={branchName}
-          disabled
-          className="h-10 min-w-0 rounded-md border border-[var(--cs-border-soft)] bg-[var(--cs-surface-warm)] px-3 text-xs font-semibold text-[var(--cs-text)] disabled:opacity-100"
-        >
-          <option value={branchName}>{branchName}</option>
-        </select>
-
-        <label className="sr-only" htmlFor="daily-timeline-shift">Shift</label>
+      <div className="grid gap-2 rounded-lg border border-[var(--cs-border-soft)] bg-[var(--cs-surface)] p-2 lg:grid-cols-[minmax(115px,140px)_minmax(150px,185px)_minmax(180px,1fr)_auto]">
+        <label className="sr-only" htmlFor="daily-timeline-shift">
+          Shift
+        </label>
         <select
           id="daily-timeline-shift"
           value={filters.shift}
@@ -145,7 +123,9 @@ export function DailyTimelineToolbar({
           <option value="off">Day Off</option>
         </select>
 
-        <label className="sr-only" htmlFor="daily-timeline-status">Status</label>
+        <label className="sr-only" htmlFor="daily-timeline-status">
+          Status
+        </label>
         <select
           id="daily-timeline-status"
           value={filters.status}
@@ -153,7 +133,7 @@ export function DailyTimelineToolbar({
           className="h-10 rounded-md border border-[var(--cs-border-soft)] bg-white px-3 text-xs font-semibold text-[var(--cs-text)]"
         >
           <option value="all">All Statuses</option>
-          <option value="available">Available Now</option>
+          <option value="available">Open scheduled time</option>
           <option value="busy">Busy Now</option>
           <option value="scheduled">Scheduled</option>
           <option value="off">Off Today</option>

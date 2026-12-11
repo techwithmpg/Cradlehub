@@ -32,10 +32,7 @@ import {
   validCrmActionHrefForConflict,
   type TieredCrmOperationsSummary,
 } from "@/lib/optimization/assistant-summary";
-import type {
-  PredictiveConflictItem,
-  RecommendedStaffAction,
-} from "@/lib/optimization/types";
+import type { PredictiveConflictItem, RecommendedStaffAction } from "@/lib/optimization/types";
 import { OptimizationConflictCard } from "./optimization-conflict-card";
 import {
   formatConflictIssueLabel,
@@ -149,10 +146,14 @@ const CONTEXT_CONFIG: Record<
 
 function isAllowedOperationsPath(pathname: string | null): boolean {
   if (!pathname) return false;
+  if (
+    pathname.startsWith("/crm/live-operations") ||
+    pathname.startsWith("/manager/live-operations")
+  ) {
+    return false;
+  }
   return (
-    pathname.startsWith("/crm") ||
-    pathname.startsWith("/manager") ||
-    pathname.startsWith("/owner")
+    pathname.startsWith("/crm") || pathname.startsWith("/manager") || pathname.startsWith("/owner")
   );
 }
 
@@ -165,10 +166,7 @@ function deriveContextFromPathname(pathname: string | null): OperationsAssistant
   return "operations";
 }
 
-function contextTagForConflict(
-  conflict: PredictiveConflictItem,
-  fallbackTag: string
-): string {
+function contextTagForConflict(conflict: PredictiveConflictItem, fallbackTag: string): string {
   const href = validCrmActionHrefForConflict(conflict);
   if (href.startsWith("/crm/dispatch")) return "Dispatch";
   if (href.startsWith("/crm/schedule")) return "Schedule";
@@ -216,7 +214,9 @@ type OperationsAssistantStoreValue = {
 };
 
 const OperationsAssistantStoreContext = createContext<OperationsAssistantStoreValue | null>(null);
-const OperationsAssistantSetterContext = createContext<React.Dispatch<React.SetStateAction<BridgeState>> | null>(null);
+const OperationsAssistantSetterContext = createContext<React.Dispatch<
+  React.SetStateAction<BridgeState>
+> | null>(null);
 
 export function OperationsAssistantProvider({
   branchId,
@@ -351,8 +351,7 @@ export function PersistentOperationsAssistant({
   const isOperationalRoute = isAllowedOperationsPath(pathname);
   const store = useContext(OperationsAssistantStoreContext);
   const bridge = store?.bridge ?? {};
-  const context: OperationsAssistantContext =
-    bridge.context ?? deriveContextFromPathname(pathname);
+  const context: OperationsAssistantContext = bridge.context ?? deriveContextFromPathname(pathname);
   const branchId = bridge.branchId ?? store?.defaultBranchId;
   const date = bridge.date;
   const selectedBookingId = bridge.selectedBookingId;
@@ -360,19 +359,14 @@ export function PersistentOperationsAssistant({
   const onAfterMutation = bridge.onAfterMutation;
   const onSummaryChange = bridge.onSummaryChange;
 
-  const {
-    summary,
-    isPending,
-    busyActionKey,
-    runManualCheck,
-    applyRecommendedAction,
-  } = useCrmOptimizationAssistant({
-    initialSummary: bridge.initialSummary ?? null,
-    branchId,
-    date,
-    toastEarlyWarnings: context === "intake",
-    onAfterMutation,
-  });
+  const { summary, isPending, busyActionKey, runManualCheck, applyRecommendedAction } =
+    useCrmOptimizationAssistant({
+      initialSummary: bridge.initialSummary ?? null,
+      branchId,
+      date,
+      toastEarlyWarnings: context === "intake",
+      onAfterMutation,
+    });
 
   useEffect(() => {
     onSummaryChange?.(summary);
@@ -622,9 +616,7 @@ export function PersistentOperationsAssistant({
                     <div
                       className={cn(
                         "mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg",
-                        isCritical
-                          ? "bg-red-50 text-red-600"
-                          : "bg-amber-50 text-amber-600"
+                        isCritical ? "bg-red-50 text-red-600" : "bg-amber-50 text-amber-600"
                       )}
                     >
                       <AlertTriangle className="size-4" />
@@ -639,9 +631,7 @@ export function PersistentOperationsAssistant({
                           <span
                             className={cn(
                               "rounded-full px-2 py-0.5 text-[10px] font-bold capitalize",
-                              isCritical
-                                ? "bg-red-100 text-red-800"
-                                : "bg-amber-100 text-amber-900"
+                              isCritical ? "bg-red-100 text-red-800" : "bg-amber-100 text-amber-900"
                             )}
                           >
                             {isCritical ? "Critical" : "Warning"}
@@ -682,9 +672,7 @@ export function PersistentOperationsAssistant({
                           <ArrowRight className="ml-1.5 size-3.5" />
                         </Button>
 
-                        {onSelectBooking &&
-                        firstBookingId &&
-                        !href.startsWith("/crm/dispatch") ? (
+                        {onSelectBooking && firstBookingId && !href.startsWith("/crm/dispatch") ? (
                           <Button
                             type="button"
                             size="sm"
@@ -847,5 +835,3 @@ export function FloatingOperationsAssistant(props: OperationsAssistantBridgeProp
     </OperationsAssistantProvider>
   );
 }
-
-

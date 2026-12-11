@@ -9,6 +9,11 @@
  * and the branch filter is derived from trusted server layout context.
  */
 import { useEffect } from "react";
+import { toast } from "sonner";
+import {
+  getAttendanceOperationalFeedback,
+  getAttendanceFailureFeedback,
+} from "@/lib/attendance/operational-feedback";
 import { notifyBookingsChanged } from "@/lib/bookings/bookings-client-events";
 import { notifyOptimizationChanged } from "@/lib/optimization/client-events";
 import { createClient } from "@/lib/supabase/client";
@@ -26,6 +31,7 @@ export function CrmBookingsRealtimeBridge({ branchId }: { branchId: string }) {
     let reconcileTimer: ReturnType<typeof setTimeout> | null = null;
     let optimizationTimer: ReturnType<typeof setTimeout> | null = null;
     let hadDisconnect = false;
+    const shownAttendanceEvents = new Map<string, number>();
     let lastRecoveryAt = Date.now();
 
     const triggerOptimizationSync = (reason: string, date?: string) => {
@@ -55,6 +61,50 @@ export function CrmBookingsRealtimeBridge({ branchId }: { branchId: string }) {
     const reconcileWithCooldown = () => {
       if (Date.now() - lastRecoveryAt < FOCUS_RECOVERY_COOLDOWN_MS) return;
       reconcile();
+    };
+
+    const presentAttendanceFeedback = (payload: { new: unknown }) => {
+      if (disposed) return;
+
+      const success = getAttendanceOperationalFeedback(payload.new, branchId);
+
+      const failure = success ? null : getAttendanceFailureFeedback(payload.new, branchId);
+
+      const feedback = success ?? failure;
+
+      if (!feedback) return;
+
+      // Only committed attendance success triggers this additional
+      // reconciliation. Existing check-in reconciliation is retained.
+      if (success) reconcile();
+
+      if (document.visibilityState !== "visible") return;
+
+      const now = Date.now();
+
+      for (const [id, shownAt] of shownAttendanceEvents) {
+        if (now - shownAt > 180_000) {
+          shownAttendanceEvents.delete(id);
+        }
+      }
+
+      if (shownAttendanceEvents.has(feedback.id)) return;
+
+      shownAttendanceEvents.set(feedback.id, now);
+
+      const options = {
+        id: feedback.id,
+        description: feedback.description,
+        duration: success ? 5000 : 12000,
+      };
+
+      if (success) {
+        toast.success(feedback.title, options);
+      } else if (failure?.severity === "error") {
+        toast.error(feedback.title, options);
+      } else {
+        toast.warning(feedback.title, options);
+      }
     };
 
     const channel = supabase
@@ -127,6 +177,26 @@ export function CrmBookingsRealtimeBridge({ branchId }: { branchId: string }) {
         },
         reconcile
       )
+      .on(
+        "postgres_changes",
+        {
+          event: "INSERT",
+          schema: "public",
+          table: "qr_scan_events",
+          filter,
+        },
+        presentAttendanceFeedback
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "UPDATE",
+          schema: "public",
+          table: "qr_scan_events",
+          filter,
+        },
+        presentAttendanceFeedback
+      )
       .subscribe((status) => {
         // Only trigger a full reconciliation when recovering from a dropped socket,
         // NOT on initial mount 200ms after SSR already delivered fresh bookings.
@@ -166,6 +236,7 @@ export function CrmBookingsRealtimeBridge({ branchId }: { branchId: string }) {
 
     return () => {
       disposed = true;
+      shownAttendanceEvents.clear();
       if (reconcileTimer) clearTimeout(reconcileTimer);
       if (optimizationTimer) clearTimeout(optimizationTimer);
       document.removeEventListener("visibilitychange", onVisibilityChange);

@@ -96,39 +96,38 @@ type SetupOptions = {
 };
 
 function setup(options: SetupOptions = {}) {
+  const defaultBooking = {
+    id: BOOKING_ID,
+    order_id: null,
+    branch_id: BRANCH_ID,
+    customer_id: null,
+    service_id: null,
+    booking_date: "2026-07-14",
+    start_time: "10:00:00",
+    end_time: "11:00:00",
+    type: "online",
+    delivery_type: "in_spa",
+    staff_id: STAFF_ID,
+    driver_id: null,
+    payment_status: options.paymentStatus ?? "paid",
+    status: "pending",
+    booking_progress_status: "not_started",
+    checked_in_at: null,
+    session_started_at: null,
+    resource_id: null,
+    metadata: {},
+  };
+
+  // The authenticated booking lookup owns the operational row.
+  // Explicit null still represents a missing or RLS-hidden booking.
   const baseData =
-    options.baseData === undefined
-      ? {
-          id: BOOKING_ID,
-          branch_id: BRANCH_ID,
-          status: "pending",
-          booking_progress_status: "not_started",
-          customer_id: null,
-        }
-      : options.baseData;
-  const details =
-    options.details === undefined
-      ? {
-          id: BOOKING_ID,
-          branch_id: BRANCH_ID,
-          customer_id: null,
-          service_id: null,
-          booking_date: "2026-07-14",
-          start_time: "10:00:00",
-          end_time: "11:00:00",
-          type: "online",
-          delivery_type: "in_spa",
-          staff_id: STAFF_ID,
-          driver_id: null,
-          payment_status: options.paymentStatus ?? "paid",
-          status: "pending",
-          booking_progress_status: "not_started",
-          checked_in_at: null,
-          session_started_at: null,
-          resource_id: null,
-          metadata: {},
-        }
-      : options.details;
+    options.baseData === null || options.details === null
+      ? null
+      : {
+          ...defaultBooking,
+          ...options.details,
+          ...options.baseData,
+        };
 
   const staffQuery = queryBuilder({
     maybeSingle: {
@@ -145,13 +144,15 @@ function setup(options: SetupOptions = {}) {
   const client = {
     auth: {
       getUser: vi.fn(async () => ({
-        data: { user: options.authUserId === null ? null : { id: options.authUserId ?? AUTH_USER_ID } },
+        data: {
+          user: options.authUserId === null ? null : { id: options.authUserId ?? AUTH_USER_ID },
+        },
       })),
     },
     from: vi.fn((table: string) => (table === "staff" ? staffQuery : baseQuery)),
   };
 
-  const detailsQuery = queryBuilder({ maybeSingle: { data: details, error: null } });
+  const detailsQuery = queryBuilder({ maybeSingle: { data: baseData, error: null } });
   const diagnosticQuery = queryBuilder({
     maybeSingle: { data: options.diagnostic ?? null, error: null },
   });
@@ -161,7 +162,6 @@ function setup(options: SetupOptions = {}) {
       : { data: [{ id: BOOKING_ID }], error: null },
   });
   const eventQuery = queryBuilder({ maybeSingle: { data: null, error: null } });
-  let bookingCalls = 0;
   const admin = {
     rpc: vi.fn(
       async () =>
@@ -173,10 +173,11 @@ function setup(options: SetupOptions = {}) {
     from: vi.fn((table: string) => {
       if (table === "booking_events") return eventQuery;
       if (table !== "bookings") return queryBuilder();
-      bookingCalls += 1;
-      if (!baseData) return diagnosticQuery;
-      if (bookingCalls === 1) return detailsQuery;
-      return updateQuery;
+      // Route by operation rather than obsolete query order.
+      return {
+        select: baseData ? detailsQuery.select : diagnosticQuery.select,
+        update: updateQuery.update,
+      };
     }),
   };
 
@@ -241,13 +242,18 @@ describe("CRM booking action identifier and lookup boundary", () => {
     expect(mocks.createClient).toHaveBeenCalled();
   });
 
-  it("starts with the real UUID and a base-only booking select", async () => {
+  it("loads the authoritative operational booking row through the authenticated client", async () => {
     const { baseQuery, updateQuery } = setup();
     const result = await markBookingConfirmedAction({ bookingId: BOOKING_ID });
 
-    expect(result).toEqual({ success: true, bookingId: BOOKING_ID, bookingDate: "2026-07-14", deliveryType: "in_spa" });
+    expect(result).toEqual({
+      success: true,
+      bookingId: BOOKING_ID,
+      bookingDate: "2026-07-14",
+      deliveryType: "in_spa",
+    });
     expect(baseQuery.select).toHaveBeenCalledWith(
-      "id, branch_id, status, booking_progress_status, customer_id"
+      "id, order_id, branch_id, customer_id, service_id, booking_date, start_time, end_time, type, delivery_type, staff_id, driver_id, status, payment_status, booking_progress_status, checked_in_at, session_started_at, resource_id, metadata"
     );
     expect(baseQuery.eq).toHaveBeenCalledWith("id", BOOKING_ID);
     expect(updateQuery.update).toHaveBeenCalledWith(
@@ -281,7 +287,10 @@ describe("CRM booking action identifier and lookup boundary", () => {
     });
 
     expect(await markBookingConfirmedAction({ bookingId: BOOKING_ID })).toEqual({
-      success: true, bookingId: BOOKING_ID, bookingDate: "2026-07-14", deliveryType: "home_service",
+      success: true,
+      bookingId: BOOKING_ID,
+      bookingDate: "2026-07-14",
+      deliveryType: "home_service",
     });
     expect(admin.rpc).toHaveBeenCalledTimes(1);
     expect(admin.rpc).toHaveBeenCalledWith("confirm_online_booking_order_atomic", {
@@ -307,7 +316,10 @@ describe("CRM booking action identifier and lookup boundary", () => {
     });
 
     expect(await markBookingConfirmedAction({ bookingId: BOOKING_ID })).toEqual({
-      success: true, bookingId: BOOKING_ID, bookingDate: undefined, deliveryType: "in_spa",
+      success: true,
+      bookingId: BOOKING_ID,
+      bookingDate: "2026-07-14",
+      deliveryType: "in_spa",
     });
     expect(admin.rpc).toHaveBeenCalledTimes(1);
     expect(updateQuery.update).not.toHaveBeenCalled();
@@ -391,12 +403,14 @@ describe("CRM direct follow-up and cancellation actions", () => {
     });
 
     expect(result).toEqual({ success: true });
-    expect(updateQuery.update).toHaveBeenCalledWith(expect.objectContaining({
-      status: "pending",
-      metadata: expect.objectContaining({
-        crm_followup: expect.objectContaining({ result: "not_arrived" }),
-      }),
-    }));
+    expect(updateQuery.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: "pending",
+        metadata: expect.objectContaining({
+          crm_followup: expect.objectContaining({ result: "not_arrived" }),
+        }),
+      })
+    );
     expect(eventQuery.insert).toHaveBeenCalled();
   });
 

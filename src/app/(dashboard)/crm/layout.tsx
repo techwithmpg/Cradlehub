@@ -26,6 +26,7 @@ import { getAgentCoachAvailability } from "@/lib/agents/config";
 import { RetainedWorkspaceProvider } from "@/components/features/dashboard/retained-workspace-provider";
 import { isRetainedWorkspaceEnabled } from "@/lib/config/mvp-flags";
 import { getFrontDeskContext } from "@/lib/queries/crm-context";
+import { CrmOperationalAlertOverlay } from "@/components/features/notifications/crm-operational-alert-overlay";
 
 export default async function CrmLayout({ children }: { children: React.ReactNode }) {
   const [frontDesk, staffCtx] = await Promise.all([
@@ -97,7 +98,11 @@ export default async function CrmLayout({ children }: { children: React.ReactNod
         />
       ) : null}
       {branchId ? <CrmBookingsRealtimeBridge branchId={branchId} /> : null}
-      {branchId ? <CrmOperationalAlertBar branchId={branchId} role={frontDesk.role} /> : null}
+      {branchId ? (
+        <CrmOperationalAlertOverlay>
+          <CrmOperationalAlertBar branchId={branchId} role={frontDesk.role} />
+        </CrmOperationalAlertOverlay>
+      ) : null}
       {branchId &&
       frontDesk.role === "crm" &&
       process.env.CRADLEHUB_PENDING_BOOKING_ALERTS_ENABLED === "true" ? (

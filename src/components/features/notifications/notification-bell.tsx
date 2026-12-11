@@ -10,8 +10,14 @@ import { cn } from "@/lib/utils";
 import { notifyBookingsChanged } from "@/lib/bookings/bookings-client-events";
 import { notifyOptimizationChanged } from "@/lib/optimization/client-events";
 import { getNotificationBellSnapshot } from "@/lib/notifications/queries";
-import { shouldPresentActionPopup } from "@/lib/notifications/presentation-policy";
-import { PENDING_CRM_QUEUE_EVENT, type PendingCrmQueueEvent } from "@/lib/notifications/pending-booking-client-events";
+import {
+  shouldPresentActionPopup,
+  isOperationalFeedbackToast,
+} from "@/lib/notifications/presentation-policy";
+import {
+  PENDING_CRM_QUEUE_EVENT,
+  type PendingCrmQueueEvent,
+} from "@/lib/notifications/pending-booking-client-events";
 import type { WorkspaceNotification } from "@/lib/notifications/types";
 import { NotificationBellDropdown } from "./notification-bell-dropdown";
 import { BookingNotificationSound } from "./booking-notification-sound";
@@ -84,7 +90,17 @@ function serviceTransitionEventId(notification: WorkspaceNotification): string |
   return typeof id === "string" ? id : null;
 }
 
-export function NotificationBell({ role, userId, toastOnly = false, smartPendingBookings = false }: { role: string; userId?: string; toastOnly?: boolean; smartPendingBookings?: boolean }) {
+export function NotificationBell({
+  role,
+  userId,
+  toastOnly = false,
+  smartPendingBookings = false,
+}: {
+  role: string;
+  userId?: string;
+  toastOnly?: boolean;
+  smartPendingBookings?: boolean;
+}) {
   const router = useRouter();
   const [count, setCount] = useState(0);
   const [items, setItems] = useState<WorkspaceNotification[]>([]);
@@ -106,8 +122,8 @@ export function NotificationBell({ role, userId, toastOnly = false, smartPending
   // stale or missing. Use the authenticated CRM snapshot to label the bell.
   useEffect(() => {
     if (!smartPendingBookings || canonicalRole !== "crm") {
-      setPendingCrmQueue(null);
-      return;
+      const resetTimer = window.setTimeout(() => setPendingCrmQueue(null), 0);
+      return () => window.clearTimeout(resetTimer);
     }
     const update = (event: Event) => {
       const value = (event as CustomEvent<PendingCrmQueueEvent>).detail;
@@ -147,50 +163,63 @@ export function NotificationBell({ role, userId, toastOnly = false, smartPending
   // informational popups. Pending action remains visible in the bell.
   const isSafePresentationMoment = useCallback(() => {
     if (document.visibilityState !== "visible") return false;
-    if (document.querySelector('[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]')) {
+    if (
+      document.querySelector(
+        '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]'
+      )
+    ) {
       return false;
     }
     const active = document.activeElement;
-    return !(active instanceof HTMLInputElement ||
+    return !(
+      active instanceof HTMLInputElement ||
       active instanceof HTMLTextAreaElement ||
       active instanceof HTMLSelectElement ||
-      (active instanceof HTMLElement && active.isContentEditable));
+      (active instanceof HTMLElement && active.isContentEditable)
+    );
   }, []);
 
-  const showActionPopup = useCallback((notification: WorkspaceNotification) => {
-    const display = getNotificationDisplay(notification);
-    const description = [notification.body?.trim() || display.detail, display.meta]
-      .filter(Boolean)
-      .join(" · ");
-    shownToastRef.current = notification.id;
-    displayedToastIdsRef.current.add(notification.id);
-    const release = () => {
-      if (shownToastRef.current === notification.id) shownToastRef.current = null;
-    };
-    toast(notification.title || display.title, {
-      id: notification.id,
-      description,
-      duration: notification.priority === "critical" ? 15_000 : 10_000,
-      action: {
-        label: display.actionLabel,
-        onClick: () => {
-          toast.dismiss(notification.id);
-          router.push(display.href);
+  const showActionPopup = useCallback(
+    (notification: WorkspaceNotification) => {
+      const display = getNotificationDisplay(notification);
+      const description = [notification.body?.trim() || display.detail, display.meta]
+        .filter(Boolean)
+        .join(" · ");
+      shownToastRef.current = notification.id;
+      displayedToastIdsRef.current.add(notification.id);
+      const release = () => {
+        if (shownToastRef.current === notification.id) shownToastRef.current = null;
+      };
+      toast(notification.title || display.title, {
+        id: notification.id,
+        description,
+        duration: isOperationalFeedbackToast(notification)
+          ? 5000
+          : notification.priority === "critical"
+            ? 15000
+            : 10000,
+        action: {
+          label: display.actionLabel,
+          onClick: () => {
+            toast.dismiss(notification.id);
+            router.push(display.href);
+          },
         },
-      },
-      // Close affects this desktop popup only; it must not dismiss the
-      // shared branch notification or resolve any underlying work.
-      cancel: {
-        label: "Close",
-        onClick: () => toast.dismiss(notification.id),
-      },
-      onDismiss: release,
-      onAutoClose: release,
-    });
-    if (isBookingNotification(notification)) {
-      dispatchBookingNotificationSound(notification.id);
-    }
-  }, [router]);
+        // Close affects this desktop popup only; it must not dismiss the
+        // shared branch notification or resolve any underlying work.
+        cancel: {
+          label: "Close",
+          onClick: () => toast.dismiss(notification.id),
+        },
+        onDismiss: release,
+        onAutoClose: release,
+      });
+      if (isBookingNotification(notification) && !isOperationalFeedbackToast(notification)) {
+        dispatchBookingNotificationSound(notification.id);
+      }
+    },
+    [router]
+  );
 
   const flushDeferred = useCallback(() => {
     if (!isSafePresentationMoment() || shownToastRef.current) return;
@@ -218,25 +247,30 @@ export function NotificationBell({ role, userId, toastOnly = false, smartPending
   }, [flushDeferred]);
 
   useEffect(() => {
+    const deferred = deferredRef.current;
+    const displayedToastIds = displayedToastIdsRef.current;
+
     return () => {
-      // Never leave a previous account's popup visible after the bell unmounts.
-      deferredRef.current.clear();
-      for (const id of displayedToastIdsRef.current) toast.dismiss(id);
-      displayedToastIdsRef.current.clear();
+      deferred.clear();
+
+      for (const id of displayedToastIds) {
+        toast.dismiss(id);
+      }
+
+      displayedToastIds.clear();
       shownToastRef.current = null;
     };
   }, [presentationScope]);
 
-  const expectedTargetWorkspace =
-    ownerOnly
-      ? "owner"
-      : canonicalRole === "manager" || canonicalRole === "crm"
-        ? "crm"
-        : canonicalRole === "driver"
-          ? "driver"
-          : canonicalRole === "utility"
-            ? "utility"
-            : "staff";
+  const expectedTargetWorkspace = ownerOnly
+    ? "owner"
+    : canonicalRole === "manager" || canonicalRole === "crm"
+      ? "crm"
+      : canonicalRole === "driver"
+        ? "driver"
+        : canonicalRole === "utility"
+          ? "utility"
+          : "staff";
 
   const handleRealtimeInsert = useCallback(
     (notification: WorkspaceNotification, { present }: { present: boolean }) => {
@@ -252,7 +286,8 @@ export function NotificationBell({ role, userId, toastOnly = false, smartPending
         }
         // All authorized tabs need the booking and optimization refresh, even when
         // another tab owns the single visible popup presentation.
-        if (serviceTransitionEventId(notification)) notifyBookingsChanged();
+        if (serviceTransitionEventId(notification) || isOperationalFeedbackToast(notification))
+          notifyBookingsChanged();
         if (isOptimizationNotification(notification)) {
           notifyOptimizationChanged({ reason: "notification_insert" });
         }
@@ -267,8 +302,14 @@ export function NotificationBell({ role, userId, toastOnly = false, smartPending
       }
       // Smart CRM booking confirmation owns single-vs-grouped presentation.
       // Existing bell storage/realtime still owns the underlying shared notice.
-      if (smartPendingBookings && canonicalRole === "crm" && notification.type === "booking_created") return;
-      if (!shouldPresentActionPopup(notification)) return;
+      if (
+        smartPendingBookings &&
+        canonicalRole === "crm" &&
+        notification.type === "booking_created"
+      )
+        return;
+      if (!shouldPresentActionPopup(notification) && !isOperationalFeedbackToast(notification))
+        return;
       if (knownStatusRef.current.get(notification.id) !== "unread") return;
 
       if (!isSafePresentationMoment() || shownToastRef.current) {
@@ -277,36 +318,45 @@ export function NotificationBell({ role, userId, toastOnly = false, smartPending
       }
       showActionPopup(notification);
     },
-    [expectedTargetWorkspace, canonicalRole, smartPendingBookings, isSafePresentationMoment, showActionPopup]
+    [
+      expectedTargetWorkspace,
+      canonicalRole,
+      smartPendingBookings,
+      isSafePresentationMoment,
+      showActionPopup,
+    ]
   );
 
-  const handleRealtimeUpdate = useCallback((notification: WorkspaceNotification) => {
-    if (notification.target_workspace !== expectedTargetWorkspace) return;
-    const previousStatus = knownStatusRef.current.get(notification.id);
-    knownStatusRef.current.set(notification.id, notification.status);
-    if (previousStatus === undefined) {
-      // Rows outside the 20 visible items may still contribute to the unread
-      // total. Reconcile instead of guessing the badge delta.
-      void refreshNotifications();
-    }
-    if (notification.status === "resolved" || notification.status === "dismissed") {
-      deferredRef.current.delete(notification.id);
-      displayedToastIdsRef.current.delete(notification.id);
-      toast.dismiss(notification.id);
-    }
-    if (isOptimizationNotification(notification)) {
-      notifyOptimizationChanged({ reason: `notification_update_${notification.status}` });
-    }
-    setItems((current) =>
-      notification.status === "resolved" || notification.status === "dismissed"
-        ? current.filter((item) => item.id !== notification.id)
-        : current.some((item) => item.id === notification.id)
-          ? upsertNotificationItems(current, notification)
-          : current
-    );
-    const delta = notificationUnreadDelta(previousStatus, notification.status);
-    if (delta !== 0) setCount((current) => Math.max(0, current + delta));
-  }, [expectedTargetWorkspace, refreshNotifications]);
+  const handleRealtimeUpdate = useCallback(
+    (notification: WorkspaceNotification) => {
+      if (notification.target_workspace !== expectedTargetWorkspace) return;
+      const previousStatus = knownStatusRef.current.get(notification.id);
+      knownStatusRef.current.set(notification.id, notification.status);
+      if (previousStatus === undefined) {
+        // Rows outside the 20 visible items may still contribute to the unread
+        // total. Reconcile instead of guessing the badge delta.
+        void refreshNotifications();
+      }
+      if (notification.status === "resolved" || notification.status === "dismissed") {
+        deferredRef.current.delete(notification.id);
+        displayedToastIdsRef.current.delete(notification.id);
+        toast.dismiss(notification.id);
+      }
+      if (isOptimizationNotification(notification)) {
+        notifyOptimizationChanged({ reason: `notification_update_${notification.status}` });
+      }
+      setItems((current) =>
+        notification.status === "resolved" || notification.status === "dismissed"
+          ? current.filter((item) => item.id !== notification.id)
+          : current.some((item) => item.id === notification.id)
+            ? upsertNotificationItems(current, notification)
+            : current
+      );
+      const delta = notificationUnreadDelta(previousStatus, notification.status);
+      if (delta !== 0) setCount((current) => Math.max(0, current + delta));
+    },
+    [expectedTargetWorkspace, refreshNotifications]
+  );
 
   useWorkspaceNotificationRealtime({
     presentationScope,
@@ -402,7 +452,11 @@ export function NotificationBell({ role, userId, toastOnly = false, smartPending
           <NotificationBellDropdown
             items={items}
             smartPendingBookings={smartPendingBookings && canonicalRole === "crm"}
-            pendingCrmCount={pendingCrmQueue?.onDuty ? pendingCrmQueue.count : 0}
+            pendingCrmCount={
+              smartPendingBookings && canonicalRole === "crm" && pendingCrmQueue?.onDuty
+                ? pendingCrmQueue.count
+                : 0
+            }
             roleHref={href}
             unreadCount={count}
             isLoading={fetching}
@@ -416,4 +470,3 @@ export function NotificationBell({ role, userId, toastOnly = false, smartPending
     </Popover>
   );
 }
-

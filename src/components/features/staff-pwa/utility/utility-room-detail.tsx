@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState, useTransition, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, CheckCircle2, Clock3 } from "lucide-react";
@@ -24,7 +24,8 @@ function displayTime(value: string | null) {
   const date = new Date(value);
   return Number.isNaN(date.getTime())
     ? null
-    : date.toLocaleString([], {
+    : date.toLocaleString("en-PH", {
+        timeZone: "Asia/Manila",
         month: "short",
         day: "numeric",
         hour: "numeric",
@@ -44,6 +45,8 @@ export function UtilityRoomDetail({
   const [owned, setOwned] = useState(item.assignedToStaffId === staffId);
   const [confirmReady, setConfirmReady] = useState(false);
   const [pending, startTransition] = useTransition();
+  const [needsRefresh, setNeedsRefresh] = useState(false);
+  const inFlight = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const isTeammateTask = status === "in_progress" && !owned;
@@ -57,38 +60,56 @@ export function UtilityRoomDetail({
     router.refresh();
   }
 
-  function startCleaning() {
+  function runRoomAction(next: "in_progress" | "completed") {
+    if (pending || needsRefresh || inFlight.current) return;
+
+    inFlight.current = true;
+
     setError(null);
     setFeedback(null);
+
     startTransition(async () => {
-      const result = await startRoomCleaningAction(item.taskId);
-      if (result.ok) {
-        updateAfterMutation("in_progress");
-        toast.success("Cleaning started", { description: item.roomName });
-      } else {
-        const msg = result.error ?? "Could not start cleaning. Refresh the task and try again.";
-        setError(msg);
-        toast.error(msg);
+      try {
+        const result =
+          next === "completed"
+            ? await markRoomReadyAction(item.taskId)
+            : await startRoomCleaningAction(item.taskId);
+
+        if (result.ok) {
+          updateAfterMutation(next);
+
+          toast.success(next === "completed" ? "Room marked ready" : "Cleaning started", {
+            description: item.roomName,
+          });
+        } else {
+          setConfirmReady(false);
+
+          const message =
+            result.error ?? "The room update could not be confirmed. Refresh the task.";
+
+          setError(message);
+          toast.error(message);
+        }
+      } catch {
+        setNeedsRefresh(true);
+        setConfirmReady(false);
+
+        const message = "Room update outcome is unknown. Refresh this task before trying again.";
+
+        setError(message);
+        toast.error(message);
+      } finally {
+        inFlight.current = false;
       }
     });
   }
 
+  function startCleaning() {
+    runRoomAction("in_progress");
+  }
+
   function markReady() {
-    setError(null);
-    setFeedback(null);
-    startTransition(async () => {
-      const result = await markRoomReadyAction(item.taskId);
-      if (result.ok) {
-        updateAfterMutation("completed");
-        toast.success("Room marked ready", { description: item.roomName });
-      } else {
-        setConfirmReady(false);
-        const msg =
-          result.error ?? "Could not mark this room ready. Refresh the task and try again.";
-        setError(msg);
-        toast.error(msg);
-      }
-    });
+    runRoomAction("completed");
   }
 
   return (
@@ -128,7 +149,9 @@ export function UtilityRoomDetail({
             </div>
           </div>
           <div className="sp-timeline-item">
-            <span className={`sp-timeline-dot ${item.startedAt || status !== "open" ? "is-done" : "is-current"}`} />
+            <span
+              className={`sp-timeline-dot ${item.startedAt || status !== "open" ? "is-done" : "is-current"}`}
+            />
             <div className="text-sm font-semibold text-[#163A2B]">Cleaning in progress</div>
             <div className="mt-0.5 text-xs text-[#6B766E]">
               {item.startedAt
@@ -155,6 +178,17 @@ export function UtilityRoomDetail({
           {error}
         </StaffFeedback>
       ) : null}
+      {needsRefresh ? (
+        <StaffButton
+          variant="secondary"
+          className="mt-3 w-full"
+          disabled={pending}
+          onClick={() => window.location.reload()}
+        >
+          Refresh room task
+        </StaffButton>
+      ) : null}
+
       {feedback ? <StaffFeedback className="mt-4">{feedback}</StaffFeedback> : null}
 
       {status === "completed" ? (
@@ -174,7 +208,11 @@ export function UtilityRoomDetail({
           This room is being cleaned by another Utility team member.
         </StaffFeedback>
       ) : status === "open" ? (
-        <StaffButton className="mt-5 w-full" onClick={startCleaning} disabled={pending}>
+        <StaffButton
+          className="mt-5 w-full"
+          onClick={startCleaning}
+          disabled={pending || needsRefresh}
+        >
           {pending ? "Starting…" : "Start cleaning"}
         </StaffButton>
       ) : confirmReady ? (
@@ -188,17 +226,21 @@ export function UtilityRoomDetail({
               variant="secondary"
               className="flex-1"
               onClick={() => setConfirmReady(false)}
-              disabled={pending}
+              disabled={pending || needsRefresh}
             >
               Cancel
             </StaffButton>
-            <StaffButton className="flex-1" onClick={markReady} disabled={pending}>
+            <StaffButton className="flex-1" onClick={markReady} disabled={pending || needsRefresh}>
               {pending ? "Saving…" : "Confirm ready"}
             </StaffButton>
           </div>
         </StaffCard>
       ) : (
-        <StaffButton className="mt-5 w-full" onClick={() => setConfirmReady(true)}>
+        <StaffButton
+          className="mt-5 w-full"
+          onClick={() => setConfirmReady(true)}
+          disabled={pending || needsRefresh}
+        >
           Mark room ready
         </StaffButton>
       )}

@@ -8,6 +8,14 @@ export default defineConfig({
     },
   },
   test: {
-    exclude: ["**/node_modules/**", "**/.next/**", "**/.tmp/**", "**/.claude/**", "**/.git/**"],
+    exclude: [
+      "**/node_modules/**",
+      "**/.next/**",
+      "**/.tmp/**",
+      "**/.claude/**",
+      "**/.git/**",
+      "**/.worktrees/**",
+      "**/.gate32-release-476bedbf/**",
+    ],
   },
 });

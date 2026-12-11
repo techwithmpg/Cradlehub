@@ -1,7 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 vi.mock("server-only", () => ({}));
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 vi.mock("next/cache", () => ({
   revalidatePath: vi.fn(),
 }));
@@ -276,7 +280,10 @@ describe("OPS01-D01 resolveExactCrmBookingTime & room adapter self-exclusion", (
             error: null,
           });
         case "staff_services":
-          return createQueryChain({ data: [{ staff_id: STAFF_OLD, service_id: SERVICE_ID }], error: null });
+          return createQueryChain({
+            data: [{ staff_id: STAFF_OLD, service_id: SERVICE_ID }],
+            error: null,
+          });
         case "services":
           return createQueryChain({
             data: [
@@ -292,15 +299,36 @@ describe("OPS01-D01 resolveExactCrmBookingTime & room adapter self-exclusion", (
             error: null,
           });
         case "branch_services":
-          return createQueryChain({ data: [{ service_id: SERVICE_ID, custom_duration_minutes: null }], error: null });
+          return createQueryChain({
+            data: [{ service_id: SERVICE_ID, custom_duration_minutes: null }],
+            error: null,
+          });
         case "staff_shift_checkins":
           return createQueryChain({
-            data: [{ staff_id: STAFF_OLD, status: "checked_in", checked_in_at: "2099-12-20T01:00:00Z", checked_out_at: null }],
+            data: [
+              {
+                staff_id: STAFF_OLD,
+                status: "checked_in",
+                checked_in_at: "2099-12-20T01:00:00Z",
+                checked_out_at: null,
+              },
+            ],
             error: null,
           });
         case "staff_schedules":
           return createQueryChain({
-            data: [{ id: "sched-1", staff_id: STAFF_OLD, shift_type: "regular", start_time: "09:00:00", end_time: "21:00:00", is_active: true, window_order: 1, ends_next_day: false }],
+            data: [
+              {
+                id: "sched-1",
+                staff_id: STAFF_OLD,
+                shift_type: "regular",
+                start_time: "09:00:00",
+                end_time: "21:00:00",
+                is_active: true,
+                window_order: 1,
+                ends_next_day: false,
+              },
+            ],
             error: null,
           });
         case "schedule_overrides":
@@ -451,6 +479,7 @@ describe("OPS01-D02, OPS01-D10, OPS01-D15 crm-booking-operations", () => {
   }
 
   it("OPS01-D02: atomically commits schedule + therapist + resource in one single UPDATE and notifies unpaid confirmed in-spa staff", async () => {
+    vi.stubEnv("CRADLEHUB_SERVICE_ROOM_ELIGIBILITY_ENABLED", "true");
     let capturedUpdate: Record<string, unknown> | null = null;
     let bookingUpdateCount = 0;
 
@@ -462,13 +491,30 @@ describe("OPS01-D02, OPS01-D10, OPS01-D15 crm-booking-operations", () => {
     mocks.adminFrom.mockImplementation((table: string) => {
       if (table === "staff") {
         return createQueryChain({
-          data: { id: STAFF_NEW, branch_id: BRANCH_ID, full_name: "New Therapist", is_active: true },
+          data: {
+            id: STAFF_NEW,
+            branch_id: BRANCH_ID,
+            full_name: "New Therapist",
+            is_active: true,
+          },
           error: null,
         });
       }
+      if (table === "branch_service_resources") {
+        return createQueryChain({
+          data: [
+            {
+              service_id: SERVICE_ID,
+              resource_id: ROOM_NEW,
+            },
+          ],
+          error: null,
+        });
+      }
+
       if (table === "branch_resources") {
         return createQueryChain({
-          data: { id: ROOM_NEW, branch_id: BRANCH_ID, is_active: true },
+          data: { id: ROOM_NEW, branch_id: BRANCH_ID, type: "room", is_active: true },
           error: null,
         });
       }
@@ -530,32 +576,52 @@ describe("OPS01-D02, OPS01-D10, OPS01-D15 crm-booking-operations", () => {
   });
 
   it("OPS01-D02: maps PostgreSQL 23P01 trigger conflicts to clean SLOT_CONFLICT errors", async () => {
+    vi.stubEnv("CRADLEHUB_SERVICE_ROOM_ELIGIBILITY_ENABLED", "true");
     mocks.buildRecommendationContext.mockResolvedValueOnce({} as never);
     mocks.scoreTherapistCandidates.mockReturnValueOnce([
       { staffId: STAFF_NEW, status: "available", warnings: [] },
     ] as never);
 
+    const conflictUpdate = vi.fn(() =>
+      createQueryChain({
+        data: null,
+        error: { code: "23P01", message: "BOOKING_RESOURCE_TIME_CONFLICT: room busy" },
+      })
+    );
+
     mocks.adminFrom.mockImplementation((table: string) => {
       if (table === "staff") {
         return createQueryChain({
-          data: { id: STAFF_NEW, branch_id: BRANCH_ID, full_name: "New Therapist", is_active: true },
+          data: {
+            id: STAFF_NEW,
+            branch_id: BRANCH_ID,
+            full_name: "New Therapist",
+            is_active: true,
+          },
           error: null,
         });
       }
+      if (table === "branch_service_resources") {
+        return createQueryChain({
+          data: [
+            {
+              service_id: SERVICE_ID,
+              resource_id: ROOM_NEW,
+            },
+          ],
+          error: null,
+        });
+      }
+
       if (table === "branch_resources") {
         return createQueryChain({
-          data: { id: ROOM_NEW, branch_id: BRANCH_ID, is_active: true },
+          data: { id: ROOM_NEW, branch_id: BRANCH_ID, type: "room", is_active: true },
           error: null,
         });
       }
       if (table === "bookings") {
         return {
-          update: vi.fn(() =>
-            createQueryChain({
-              data: null,
-              error: { code: "23P01", message: "BOOKING_RESOURCE_TIME_CONFLICT: room busy" },
-            })
-          ),
+          update: conflictUpdate,
         };
       }
       return createQueryChain({ data: { full_name: "Test", name: "Room" }, error: null });
@@ -572,6 +638,7 @@ describe("OPS01-D02, OPS01-D10, OPS01-D15 crm-booking-operations", () => {
     expect(result.success).toBe(false);
     expect(result.code).toBe("SLOT_CONFLICT");
     expect(result.error).toContain("selected room");
+    expect(conflictUpdate).toHaveBeenCalledTimes(1);
   });
 
   it("OPS01-D15: notifies therapist on cancel/reschedule for unpaid confirmed in-spa, skips pending unpaid holds", () => {
@@ -713,7 +780,10 @@ describe("OPS01-D05 session extension order_payable_items ledger synchronization
             error: null,
           });
         case "staff_services":
-          return createQueryChain({ data: [{ staff_id: STAFF_OLD, service_id: SERVICE_ID }], error: null });
+          return createQueryChain({
+            data: [{ staff_id: STAFF_OLD, service_id: SERVICE_ID }],
+            error: null,
+          });
         case "services":
           return createQueryChain({
             data: [
@@ -729,7 +799,10 @@ describe("OPS01-D05 session extension order_payable_items ledger synchronization
             error: null,
           });
         case "branch_services":
-          return createQueryChain({ data: [{ service_id: SERVICE_ID, custom_duration_minutes: null }], error: null });
+          return createQueryChain({
+            data: [{ service_id: SERVICE_ID, custom_duration_minutes: null }],
+            error: null,
+          });
         case "staff_shift_checkins":
           return createQueryChain({ data: [], error: null });
         case "staff_schedules":
@@ -854,7 +927,9 @@ describe("OPS01-D14 assignTherapistsForOrder index-0 preference isolation & OPS0
       "utf8"
     );
     expect(src).toContain("attendees.map(async (attendee, idx) =>");
-    expect(src).toContain("if (idx === 0 && preferredStaffId && staffIds.includes(preferredStaffId))");
+    expect(src).toContain(
+      "if (idx === 0 && preferredStaffId && staffIds.includes(preferredStaffId))"
+    );
   });
 
   it("OPS01-D16e: includes crm-cash-flow in legacyBookingModules('crm')", () => {
@@ -1131,10 +1206,12 @@ describe("OPS01 Release Gate: Legacy payment guard & transactional integrity sce
   });
 
   it("maps concurrent assignBookingRoomAction 23P01 room constraint errors to SLOT_CONFLICT message", async () => {
+    vi.stubEnv("CRADLEHUB_SERVICE_ROOM_ELIGIBILITY_ENABLED", "true");
     const bookingRow = {
       id: BOOKING_ID,
       branch_id: BRANCH_ID,
-      booking_date: "2026-12-20",
+      service_id: SERVICE_ID,
+      booking_date: "2099-12-20",
       start_time: "14:00:00",
       end_time: "15:00:00",
       status: "confirmed",
@@ -1155,21 +1232,42 @@ describe("OPS01 Release Gate: Legacy payment guard & transactional integrity sce
       return createQueryChain({ data: null, error: null });
     });
     mocks.isResourceAvailable.mockResolvedValueOnce(true);
+    const conflictUpdate = vi.fn(() =>
+      createQueryChain({
+        data: null,
+        error: { code: "23P01", message: "BOOKING_RESOURCE_TIME_CONFLICT: race" },
+      })
+    );
+
     mocks.adminFrom.mockImplementation((table: string) => {
       if (table === "bookings") {
         return {
           select: vi.fn(() => createQueryChain({ data: bookingRow, error: null })),
-          update: vi.fn(() =>
-            createQueryChain({
-              data: null,
-              error: { code: "23P01", message: "BOOKING_RESOURCE_TIME_CONFLICT: race" },
-            })
-          ),
+          update: conflictUpdate,
         };
       }
+      if (table === "branch_service_resources") {
+        return createQueryChain({
+          data: [
+            {
+              service_id: SERVICE_ID,
+              resource_id: ROOM_NEW,
+            },
+          ],
+          error: null,
+        });
+      }
+
       if (table === "branch_resources") {
         return createQueryChain({
-          data: { id: ROOM_NEW, name: "Suite B", branch_id: BRANCH_ID, is_active: true, capacity: 1 },
+          data: {
+            id: ROOM_NEW,
+            name: "Suite B",
+            branch_id: BRANCH_ID,
+            type: "room",
+            is_active: true,
+            capacity: 1,
+          },
           error: null,
         });
       }
@@ -1183,6 +1281,7 @@ describe("OPS01 Release Gate: Legacy payment guard & transactional integrity sce
 
     expect(res.success).toBe(false);
     expect(res.error).toContain("selected room");
+    expect(conflictUpdate).toHaveBeenCalledTimes(1);
   });
 
   it("tests deposit-followed-by-extension, multiple sequential extensions, duplicate concurrent rejection, and failed compensating rollback disclosure", async () => {
@@ -1225,7 +1324,10 @@ describe("OPS01 Release Gate: Legacy payment guard & transactional integrity sce
             error: null,
           });
         case "staff_services":
-          return createQueryChain({ data: [{ staff_id: STAFF_OLD, service_id: SERVICE_ID }], error: null });
+          return createQueryChain({
+            data: [{ staff_id: STAFF_OLD, service_id: SERVICE_ID }],
+            error: null,
+          });
         case "services":
           return createQueryChain({
             data: [
@@ -1241,7 +1343,10 @@ describe("OPS01 Release Gate: Legacy payment guard & transactional integrity sce
             error: null,
           });
         case "branch_services":
-          return createQueryChain({ data: [{ service_id: SERVICE_ID, custom_duration_minutes: null }], error: null });
+          return createQueryChain({
+            data: [{ service_id: SERVICE_ID, custom_duration_minutes: null }],
+            error: null,
+          });
         case "staff_shift_checkins":
         case "staff_schedules":
         case "schedule_overrides":
@@ -1257,7 +1362,10 @@ describe("OPS01 Release Gate: Legacy payment guard & transactional integrity sce
             update: vi.fn((payload: Record<string, unknown>) => {
               // Compensating rollback writes original session_extensions/end_time ("16:00:00" when rolling back step 4)
               if (forceBookingRollbackFailure && payload.end_time === "16:00:00") {
-                return createQueryChain({ data: null, error: { message: "network timeout during rollback" } });
+                return createQueryChain({
+                  data: null,
+                  error: { message: "network timeout during rollback" },
+                });
               }
               // Concurrent optimistic guard check when extending
               if (forceConcurrentEmptyBookingUpdate && payload.end_time !== bookingState.end_time) {
@@ -1267,9 +1375,15 @@ describe("OPS01 Release Gate: Legacy payment guard & transactional integrity sce
                 bookingState = {
                   ...bookingState,
                   end_time: String(payload.end_time),
-                  ...(payload.session_due_at ? { session_due_at: String(payload.session_due_at) } : {}),
-                  ...(payload.payment_status ? { payment_status: String(payload.payment_status) } : {}),
-                  ...(payload.metadata ? { metadata: payload.metadata as typeof bookingState.metadata } : {}),
+                  ...(payload.session_due_at
+                    ? { session_due_at: String(payload.session_due_at) }
+                    : {}),
+                  ...(payload.payment_status
+                    ? { payment_status: String(payload.payment_status) }
+                    : {}),
+                  ...(payload.metadata
+                    ? { metadata: payload.metadata as typeof bookingState.metadata }
+                    : {}),
                 };
               }
               return createQueryChain({ data: [{ id: BOOKING_ID }], error: null });
@@ -1277,7 +1391,9 @@ describe("OPS01 Release Gate: Legacy payment guard & transactional integrity sce
           };
         case "booking_orders":
           return {
-            select: vi.fn(() => createQueryChain({ data: { id: ORDER_ID, metadata: orderMeta }, error: null })),
+            select: vi.fn(() =>
+              createQueryChain({ data: { id: ORDER_ID, metadata: orderMeta }, error: null })
+            ),
             update: vi.fn((payload: { metadata: typeof orderMeta }) => {
               orderMeta = payload.metadata;
               return createQueryChain({ data: [{ id: ORDER_ID }], error: null });
@@ -1324,7 +1440,10 @@ describe("OPS01 Release Gate: Legacy payment guard & transactional integrity sce
     // 4. Payable insert failure + compensating booking rollback failure logs critical error & discloses risk
     forcePayableInsertFailure = true;
     forceBookingRollbackFailure = true;
-    const rbFailRes = await commitSessionExtensionAction({ bookingId: BOOKING_ID, extraMinutes: 30 });
+    const rbFailRes = await commitSessionExtensionAction({
+      bookingId: BOOKING_ID,
+      extraMinutes: 30,
+    });
     expect(rbFailRes.ok).toBe(false);
     expect(rbFailRes.message).toContain("compensating rollback failed");
     expect(mocks.logError).toHaveBeenCalledWith(

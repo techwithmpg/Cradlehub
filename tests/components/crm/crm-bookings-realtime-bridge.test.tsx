@@ -7,51 +7,89 @@ import { BOOKINGS_CHANGED_EVENT } from "@/lib/bookings/bookings-client-events";
 
 const realtime = vi.hoisted(() => ({
   handlers: [] as Array<{
+    channel: string;
+    topic: string;
     event: string;
-    filter: string;
-    table: string;
-    handler: () => void;
+    filter?: string;
+    table?: string;
+    handler: (payload?: unknown) => void;
   }>,
-  subscribeCallback: null as ((status: string) => void) | null,
+  subscribeCallbacks: new Map<string, (status: string) => void>(),
   removeChannel: vi.fn(),
   channelNames: [] as string[],
+  optimizationChanged: vi.fn(),
+}));
+
+vi.mock("@/lib/optimization/client-events", () => ({
+  notifyOptimizationChanged: realtime.optimizationChanged,
 }));
 
 vi.mock("@/lib/supabase/client", () => ({
-  createClient: () => {
-    const channel = {
-      on: (
-        _topic: string,
-        config: { event: string; filter: string; table: string },
-        handler: () => void,
-      ) => {
-        realtime.handlers.push({ ...config, handler });
-        return channel;
-      },
-      subscribe: (callback: (status: string) => void) => {
-        realtime.subscribeCallback = callback;
-        return channel;
-      },
-    };
-    return {
-      channel: (name: string) => {
-        realtime.channelNames.push(name);
-        return channel;
-      },
-      removeChannel: realtime.removeChannel,
-    };
-  },
+  createClient: () => ({
+    channel: (name: string) => {
+      realtime.channelNames.push(name);
+
+      const channel = {
+        name,
+        on: (
+          topic: string,
+          config: {
+            event: string;
+            filter?: string;
+            table?: string;
+          },
+          handler: (payload?: unknown) => void
+        ) => {
+          realtime.handlers.push({
+            channel: name,
+            topic,
+            ...config,
+            handler,
+          });
+          return channel;
+        },
+        subscribe: (callback?: (status: string) => void) => {
+          if (callback) {
+            realtime.subscribeCallbacks.set(name, callback);
+          }
+          return channel;
+        },
+      };
+
+      return channel;
+    },
+    removeChannel: realtime.removeChannel,
+  }),
 }));
 
 describe("CrmBookingsRealtimeBridge", () => {
   const onBookingChange = vi.fn();
+
+  const bookingChannel = "crm-booking-reconciliation:branch-a";
+  const opsChannel = "crm-ops-sync:branch-a";
+
+  function getHandler(table: string, event: string) {
+    const matches = realtime.handlers.filter(
+      (item) => item.topic === "postgres_changes" && item.table === table && item.event === event
+    );
+
+    expect(matches).toHaveLength(1);
+    return matches[0]!.handler;
+  }
+
+  function emitStatus(status: string) {
+    const callback = realtime.subscribeCallbacks.get(bookingChannel);
+    expect(callback).toBeDefined();
+    callback!(status);
+  }
 
   beforeEach(() => {
     vi.useFakeTimers();
     vi.clearAllMocks();
     realtime.handlers.length = 0;
     realtime.channelNames.length = 0;
-    realtime.subscribeCallback = null;
+    realtime.subscribeCallbacks.clear();
+
     window.addEventListener(BOOKINGS_CHANGED_EVENT, onBookingChange);
   });
 
@@ -61,58 +99,112 @@ describe("CrmBookingsRealtimeBridge", () => {
     vi.useRealTimers();
   });
 
-  it("subscribes only to branch-scoped booking inserts and updates", () => {
+  it("registers the complete operational subscription contract", () => {
     render(<CrmBookingsRealtimeBridge branchId="branch-a" />);
 
-    expect(realtime.channelNames).toEqual(["crm-booking-reconciliation:branch-a"]);
-    expect(realtime.handlers.map(({ event }) => event)).toEqual(["INSERT", "UPDATE"]);
-    for (const handler of realtime.handlers) {
-      expect(handler.filter).toBe("branch_id=eq.branch-a");
-      expect(handler.table).toBe("bookings");
+    expect(realtime.channelNames).toEqual([bookingChannel, opsChannel]);
+
+    const postgres = realtime.handlers.filter((item) => item.topic === "postgres_changes");
+
+    expect(postgres.map(({ table, event }) => `${table}:${event}`).sort()).toEqual(
+      [
+        "bookings:INSERT",
+        "bookings:UPDATE",
+        "schedule_overrides:*",
+        "blocked_times:*",
+        "branch_resources:*",
+        "staff_shift_checkins:INSERT",
+        "staff_shift_checkins:UPDATE",
+        "qr_scan_events:INSERT",
+        "qr_scan_events:UPDATE",
+      ].sort()
+    );
+
+    for (const item of postgres) {
+      expect(item.channel).toBe(bookingChannel);
+
+      if (item.table === "schedule_overrides" || item.table === "blocked_times") {
+        expect(item.filter).toBeUndefined();
+      } else {
+        expect(item.filter).toBe("branch_id=eq.branch-a");
+      }
     }
+
+    const broadcasts = realtime.handlers.filter((item) => item.topic === "broadcast");
+
+    expect(broadcasts).toHaveLength(1);
+    expect(broadcasts[0]).toMatchObject({
+      channel: opsChannel,
+      event: "ops_updated",
+    });
   });
 
-  it("invalidates CRM data once for a burst of public and CRM booking writes", () => {
+  it("invalidates CRM once for a burst of booking writes", () => {
     render(<CrmBookingsRealtimeBridge branchId="branch-a" />);
 
     act(() => {
-      realtime.handlers[0]!.handler(); // public INSERT
-      realtime.handlers[1]!.handler(); // CRM UPDATE
+      getHandler("bookings", "INSERT")();
+      getHandler("bookings", "UPDATE")();
       vi.advanceTimersByTime(200);
     });
 
     expect(onBookingChange).toHaveBeenCalledTimes(1);
   });
 
-  it("reconciles after subscribing, reconnecting, and returning online", () => {
+  it("refreshes availability for staff and resource changes", () => {
     render(<CrmBookingsRealtimeBridge branchId="branch-a" />);
 
     act(() => {
-      realtime.subscribeCallback?.("SUBSCRIBED");
+      getHandler("staff_shift_checkins", "INSERT")();
+      getHandler("staff_shift_checkins", "UPDATE")();
+      getHandler("branch_resources", "*")();
       vi.advanceTimersByTime(200);
     });
+
     expect(onBookingChange).toHaveBeenCalledTimes(1);
+    expect(realtime.optimizationChanged).toHaveBeenCalled();
+  });
+
+  it("avoids redundant initial reconciliation and recovers after reconnect", () => {
+    render(<CrmBookingsRealtimeBridge branchId="branch-a" />);
 
     act(() => {
-      realtime.subscribeCallback?.("TIMED_OUT");
+      emitStatus("SUBSCRIBED");
       vi.advanceTimersByTime(200);
     });
-    expect(onBookingChange).toHaveBeenCalledTimes(2);
+
+    expect(onBookingChange).not.toHaveBeenCalled();
+
+    act(() => {
+      emitStatus("TIMED_OUT");
+      vi.advanceTimersByTime(200);
+    });
+
+    expect(onBookingChange).not.toHaveBeenCalled();
+
+    act(() => {
+      emitStatus("SUBSCRIBED");
+      vi.advanceTimersByTime(200);
+    });
+
+    expect(onBookingChange).toHaveBeenCalledTimes(1);
 
     act(() => {
       window.dispatchEvent(new Event("online"));
       vi.advanceTimersByTime(200);
     });
-    expect(onBookingChange).toHaveBeenCalledTimes(3);
+
+    expect(onBookingChange).toHaveBeenCalledTimes(2);
   });
 
-  it("throttles repeated foreground-focus reconciliations without throttling realtime writes", () => {
+  it("throttles focus recovery without throttling realtime writes", () => {
     render(<CrmBookingsRealtimeBridge branchId="branch-a" />);
 
     act(() => {
       window.dispatchEvent(new Event("focus"));
       vi.advanceTimersByTime(200);
     });
+
     expect(onBookingChange).not.toHaveBeenCalled();
 
     act(() => {
@@ -120,29 +212,81 @@ describe("CrmBookingsRealtimeBridge", () => {
       window.dispatchEvent(new Event("focus"));
       vi.advanceTimersByTime(200);
     });
+
     expect(onBookingChange).toHaveBeenCalledTimes(1);
 
     act(() => {
-      realtime.handlers[0]!.handler();
+      getHandler("bookings", "INSERT")();
       vi.advanceTimersByTime(200);
     });
+
     expect(onBookingChange).toHaveBeenCalledTimes(2);
   });
 
-  it("removes the subscription and prevents stale updates after unmount", () => {
+  it("routes operational broadcasts to optimization reconciliation", () => {
+    render(<CrmBookingsRealtimeBridge branchId="branch-a" />);
+
+    const broadcast = realtime.handlers.find(
+      (item) => item.channel === opsChannel && item.event === "ops_updated"
+    );
+
+    expect(broadcast).toBeDefined();
+
+    act(() => {
+      broadcast!.handler({
+        payload: {
+          date: "2026-12-11",
+          reason: "room_assigned",
+        },
+      });
+
+      vi.advanceTimersByTime(200);
+    });
+
+    expect(realtime.optimizationChanged).toHaveBeenCalledWith({
+      branchId: "branch-a",
+      date: "2026-12-11",
+      reason: "room_assigned",
+    });
+  });
+
+  it("ignores incomplete attendance events", () => {
+    render(<CrmBookingsRealtimeBridge branchId="branch-a" />);
+
+    act(() => {
+      getHandler("qr_scan_events", "INSERT")({ new: {} });
+      getHandler("qr_scan_events", "UPDATE")({ new: {} });
+      vi.advanceTimersByTime(200);
+    });
+
+    expect(onBookingChange).not.toHaveBeenCalled();
+  });
+
+  it("removes both channels and prevents stale updates after unmount", () => {
     const view = render(<CrmBookingsRealtimeBridge branchId="branch-a" />);
-    const insert = realtime.handlers[0]!.handler;
+
+    const insert = getHandler("bookings", "INSERT");
 
     act(() => insert());
+
     view.unmount();
+
     act(() => vi.advanceTimersByTime(300));
+
     expect(onBookingChange).not.toHaveBeenCalled();
-    expect(realtime.removeChannel).toHaveBeenCalledTimes(1);
+    expect(realtime.removeChannel).toHaveBeenCalledTimes(2);
+
+    expect(realtime.removeChannel.mock.calls.map(([channel]) => channel.name)).toEqual([
+      bookingChannel,
+      opsChannel,
+    ]);
 
     act(() => {
       insert();
       vi.advanceTimersByTime(300);
     });
+
     expect(onBookingChange).not.toHaveBeenCalled();
+    expect(realtime.optimizationChanged).not.toHaveBeenCalled();
   });
 });

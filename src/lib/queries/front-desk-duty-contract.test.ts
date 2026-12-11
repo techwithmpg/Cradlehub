@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   dutyWindowAt,
+  buildDailyDutyEvidence,
   evaluateLiveHandoverSignal,
   isFreshStationCheckin,
   shouldRemindHandover,
@@ -63,7 +64,13 @@ describe("Front Desk handover evidence", () => {
       viewedBranchId: "branch-1",
       activeCashSession: session,
       crmOperators: [
-        { staffId: "csr-open", fullName: "Open CSR", systemRole: "crm", schedule: opening, isCheckedIn: true },
+        {
+          staffId: "csr-open",
+          fullName: "Open CSR",
+          systemRole: "crm",
+          schedule: opening,
+          isCheckedIn: true,
+        },
         {
           staffId: "csr-close",
           fullName: "Close CSR",
@@ -86,8 +93,20 @@ describe("Front Desk handover evidence", () => {
       viewedBranchId: "branch-1",
       activeCashSession: session,
       crmOperators: [
-        { staffId: "csr-open", fullName: "Open CSR", systemRole: "crm", schedule: opening, isCheckedIn: true },
-        { staffId: "csr-close", fullName: "Close CSR", systemRole: "crm", schedule: closing, isCheckedIn: false },
+        {
+          staffId: "csr-open",
+          fullName: "Open CSR",
+          systemRole: "crm",
+          schedule: opening,
+          isCheckedIn: true,
+        },
+        {
+          staffId: "csr-close",
+          fullName: "Close CSR",
+          systemRole: "crm",
+          schedule: closing,
+          isCheckedIn: false,
+        },
       ],
     });
     expect(lateIncoming.recommendedAlert?.kind).toBe("incoming_late");
@@ -102,7 +121,13 @@ describe("Front Desk handover evidence", () => {
       viewedBranchId: "branch-1",
       activeCashSession: session,
       crmOperators: [
-        { staffId: "csr-open", fullName: "Open CSR", systemRole: "crm", schedule: opening, isCheckedIn: true },
+        {
+          staffId: "csr-open",
+          fullName: "Open CSR",
+          systemRole: "crm",
+          schedule: opening,
+          isCheckedIn: true,
+        },
       ],
     });
     expect(shiftEndedDrawerOpen.outgoingShiftEndedWithDrawer).toBe(true);
@@ -115,8 +140,20 @@ describe("Front Desk handover evidence", () => {
       viewedBranchId: "branch-1",
       activeCashSession: { ...session, custodianId: "csr-close", custodianName: "Close CSR" },
       crmOperators: [
-        { staffId: "csr-open", fullName: "Open CSR", systemRole: "crm", schedule: opening, isCheckedIn: true },
-        { staffId: "csr-close", fullName: "Close CSR", systemRole: "crm", schedule: closing, isCheckedIn: true },
+        {
+          staffId: "csr-open",
+          fullName: "Open CSR",
+          systemRole: "crm",
+          schedule: opening,
+          isCheckedIn: true,
+        },
+        {
+          staffId: "csr-close",
+          fullName: "Close CSR",
+          systemRole: "crm",
+          schedule: closing,
+          isCheckedIn: true,
+        },
       ],
     });
     expect(custodyTransferred.recommendedAlert).toBeNull();
@@ -138,7 +175,13 @@ describe("Front Desk handover evidence", () => {
       },
       crmOperators: [
         { staffId: "outgoing", fullName: "Outgoing CSR", systemRole: "crm", isCheckedIn: true },
-        { staffId: "incoming", fullName: "Incoming CSR", systemRole: "crm", schedule: overnight, isCheckedIn: false },
+        {
+          staffId: "incoming",
+          fullName: "Incoming CSR",
+          systemRole: "crm",
+          schedule: overnight,
+          isCheckedIn: false,
+        },
       ],
     };
 
@@ -163,10 +206,112 @@ describe("Front Desk handover evidence", () => {
     const afterShiftEnd = evaluateLiveHandoverSignal({
       ...base,
       nowMinute: 7 * 60,
-      crmOperators: [
-        { ...base.crmOperators[0]!, previousDaySchedule: overnight },
-      ],
+      crmOperators: [{ ...base.crmOperators[0]!, previousDaySchedule: overnight }],
     });
     expect(afterShiftEnd.outgoingShiftEndedWithDrawer).toBe(true);
+  });
+});
+
+describe("FD-2 daily operator evidence", () => {
+  const operator = {
+    staffId: "csr-a",
+    fullName: "CSR A",
+    systemRole: "crm",
+    schedule: opening,
+    isCheckedIn: true,
+    checkedInAt: "2026-12-10T00:50:00Z",
+  };
+
+  it("identifies a present CSR within an active shift", () => {
+    const result = buildDailyDutyEvidence([operator], 10 * 60);
+
+    expect(result).toHaveLength(1);
+    expect(result[0]).toMatchObject({
+      staffId: "csr-a",
+      recordedPresent: true,
+      scheduledNow: true,
+      potentialDutyOperator: true,
+    });
+  });
+
+  it("distinguishes a scheduled but absent employee", () => {
+    const result = buildDailyDutyEvidence([{ ...operator, isCheckedIn: false }], 10 * 60);
+
+    expect(result[0]).toMatchObject({
+      recordedPresent: false,
+      scheduledNow: true,
+      potentialDutyOperator: false,
+      checkedInAt: null,
+    });
+  });
+
+  it("does not treat early arrival as an active duty window", () => {
+    const result = buildDailyDutyEvidence([operator], 8 * 60 + 50);
+
+    expect(result[0]).toMatchObject({
+      recordedPresent: true,
+      scheduledNow: false,
+      potentialDutyOperator: false,
+    });
+  });
+
+  it("does not recommend an employee whose shift ended", () => {
+    const result = buildDailyDutyEvidence([operator], 15 * 60);
+
+    expect(result[0]?.potentialDutyOperator).toBe(false);
+  });
+
+  it("returns stable branch evidence regardless of input order", () => {
+    const second = {
+      ...operator,
+      staffId: "csr-b",
+      fullName: "CSR B",
+    };
+
+    expect(buildDailyDutyEvidence([operator, second], 10 * 60)).toEqual(
+      buildDailyDutyEvidence([second, operator], 10 * 60)
+    );
+  });
+
+  it("supports a previous-day overnight shift", () => {
+    const overnight = {
+      status: "resolved",
+      windows: [
+        {
+          shiftType: "closing",
+          startTime: "22:00",
+          endTime: "06:00",
+        },
+      ],
+    } as ResolvedStaffSchedule;
+
+    const result = buildDailyDutyEvidence(
+      [
+        {
+          ...operator,
+          schedule: undefined,
+          previousDaySchedule: overnight,
+        },
+      ],
+      2 * 60
+    );
+
+    expect(result[0]?.potentialDutyOperator).toBe(true);
+  });
+
+  it("does not present unresolved schedules as active", () => {
+    const result = buildDailyDutyEvidence([{ ...operator, schedule: undefined }], 10 * 60);
+
+    expect(result[0]?.potentialDutyOperator).toBe(false);
+  });
+
+  it("keeps routine CSR candidates separate from managers", () => {
+    const result = buildDailyDutyEvidence([{ ...operator, systemRole: "manager" }], 10 * 60);
+
+    expect(result).toEqual([]);
+  });
+
+  it("returns an empty list for an empty operator roster", () => {
+    expect(buildDailyDutyEvidence([], 600)).toEqual([]);
   });
 });

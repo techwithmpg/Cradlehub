@@ -1,9 +1,6 @@
 import { CalendarClock, CalendarDays, Sparkles, UserRound } from "lucide-react";
 import type { DailyScheduleBooking, DailyScheduleStaffRow } from "@/lib/queries/schedule";
-import {
-  databaseShiftToUi,
-  getScheduleShiftLabel,
-} from "@/lib/schedule/schedule-domain";
+import { databaseShiftToUi, getScheduleShiftLabel } from "@/lib/schedule/schedule-domain";
 import { formatScheduleTime } from "@/lib/utils/schedule-timeline";
 import {
   getScheduleDisplayLabel,
@@ -24,14 +21,22 @@ type Props = {
 };
 
 function getInitials(name: string): string {
-  return name.split(" ").filter(Boolean).slice(0, 2).map((word) => word[0]).join("").toUpperCase();
+  return name
+    .split(" ")
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((word) => word[0])
+    .join("")
+    .toUpperCase();
 }
 
 function DetailRow({ label, value }: { label: string; value: React.ReactNode }) {
   return (
     <div className="flex items-start justify-between gap-3 border-t border-[var(--cs-border-soft)] py-2 text-[11px]">
       <span className="shrink-0 text-[var(--cs-text-muted)]">{label}</span>
-      <span className="min-w-0 text-right font-semibold text-[var(--cs-text)]">{value}</span>
+      <span className="min-w-0 break-words text-right font-semibold text-[var(--cs-text)]">
+        {value}
+      </span>
     </div>
   );
 }
@@ -73,7 +78,7 @@ export function DailyTimelineSelectionCard({
           <button
             type="button"
             disabled
-            className="flex h-8 items-center justify-center gap-2 rounded-md bg-stone-50 text-[10px] font-semibold text-[var(--cs-text-muted)] disabled:opacity-60"
+            className="flex min-h-10 items-center justify-center gap-2 px-2 rounded-md bg-stone-50 text-[10px] font-semibold text-[var(--cs-text-muted)] disabled:opacity-60"
           >
             <UserRound className="size-3" />
             Edit Profile
@@ -81,7 +86,7 @@ export function DailyTimelineSelectionCard({
           <button
             type="button"
             disabled
-            className="flex h-8 items-center justify-center gap-2 rounded-md bg-stone-50 text-[10px] font-semibold text-[var(--cs-text-muted)] disabled:opacity-60"
+            className="flex min-h-10 items-center justify-center gap-2 px-2 rounded-md bg-stone-50 text-[10px] font-semibold text-[var(--cs-text-muted)] disabled:opacity-60"
           >
             <Sparkles className="size-3" />
             Edit Capabilities
@@ -89,7 +94,7 @@ export function DailyTimelineSelectionCard({
           <button
             type="button"
             disabled
-            className="flex h-8 items-center justify-center gap-2 rounded-md bg-stone-50 text-[10px] font-semibold text-[var(--cs-text-muted)] disabled:opacity-60"
+            className="flex min-h-10 items-center justify-center gap-2 px-2 rounded-md bg-stone-50 text-[10px] font-semibold text-[var(--cs-text-muted)] disabled:opacity-60"
           >
             <CalendarDays className="size-3" />
             View Full Schedule
@@ -97,7 +102,7 @@ export function DailyTimelineSelectionCard({
           <button
             type="button"
             disabled
-            className="flex h-8 items-center justify-center gap-2 rounded-md bg-stone-50 text-[10px] font-semibold text-[var(--cs-text-muted)] disabled:opacity-60"
+            className="flex min-h-10 items-center justify-center gap-2 px-2 rounded-md bg-stone-50 text-[10px] font-semibold text-[var(--cs-text-muted)] disabled:opacity-60"
           >
             <CalendarClock className="size-3" />
             Adjust Schedule
@@ -110,24 +115,38 @@ export function DailyTimelineSelectionCard({
   const status = getTimelineStatus(staff, date, now);
   return (
     <section className="rounded-lg border border-[var(--cs-border)] bg-white p-4 shadow-sm">
-      <h3 className="text-sm font-bold text-[var(--cs-text)]">{booking ? "Selected Booking" : "Selected Staff"}</h3>
+      <h3 className="text-sm font-bold text-[var(--cs-text)]">
+        {booking ? "Booking Overview" : "Staff Overview"}
+      </h3>
       <div className="mt-3 flex items-center gap-2">
         <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-amber-50 text-xs font-bold text-amber-900">
           {getInitials(staff.staff_name)}
         </span>
         <div className="min-w-0 flex-1">
-          <p className="truncate text-xs font-bold text-[var(--cs-text)]">{staff.staff_name}</p>
-          <p className="truncate text-[10px] text-[var(--cs-text-muted)]">{getStaffTypeLabel(staffType)}</p>
+          <p className="break-words text-sm font-semibold text-[var(--cs-text)]">
+            {staff.staff_name}
+          </p>
+          <p className="break-words text-xs text-[var(--cs-text-muted)]">
+            {getStaffTypeLabel(staffType)}
+          </p>
         </div>
-        <span className="rounded-full bg-emerald-50 px-2 py-1 text-[9px] font-bold capitalize text-emerald-800">{status}</span>
+        <span className="rounded-full bg-emerald-50 px-2 py-1 text-[9px] font-bold capitalize text-emerald-800">
+          {status}
+        </span>
       </div>
 
       {booking ? (
         <div className="mt-3">
           <DetailRow label="Service" value={booking.service} />
           <DetailRow label="Customer" value={booking.customer} />
-          <DetailRow label="Time" value={`${formatScheduleTime(booking.start_time)} - ${formatScheduleTime(booking.end_time)}`} />
-          <DetailRow label="Status" value={<span className="capitalize">{booking.status.replaceAll("_", " ")}</span>} />
+          <DetailRow
+            label="Time"
+            value={`${formatScheduleTime(booking.start_time)} - ${formatScheduleTime(booking.end_time)}`}
+          />
+          <DetailRow
+            label="Status"
+            value={<span className="capitalize">{booking.status.replaceAll("_", " ")}</span>}
+          />
           {booking.resource_name ? <DetailRow label="Room" value={booking.resource_name} /> : null}
         </div>
       ) : (
@@ -143,7 +162,10 @@ export function DailyTimelineSelectionCard({
           <DetailRow label="Attendance" value={getAttendanceLabel(staff)} />
           <DetailRow label="Bookings" value={staff.bookings.length} />
           <DetailRow label="Blocked periods" value={staff.blocks.length} />
-          <DetailRow label="Schedule source" value={<span className="capitalize">{staff.schedule_source}</span>} />
+          <DetailRow
+            label="Schedule source"
+            value={<span className="capitalize">{staff.schedule_source}</span>}
+          />
         </div>
       )}
 
@@ -152,7 +174,7 @@ export function DailyTimelineSelectionCard({
           <button
             type="button"
             onClick={onEditProfile}
-            className="flex h-8 items-center justify-center gap-2 rounded-md bg-stone-50 text-[10px] font-semibold text-[var(--cs-text-secondary)] transition hover:bg-stone-100 hover:text-emerald-800"
+            className="flex min-h-10 items-center justify-center gap-2 px-2 rounded-md bg-stone-50 text-[10px] font-semibold text-[var(--cs-text-secondary)] transition hover:bg-stone-100 hover:text-emerald-800"
           >
             <UserRound className="size-3" />
             Edit Profile
@@ -160,7 +182,7 @@ export function DailyTimelineSelectionCard({
           <button
             type="button"
             onClick={onEditCapabilities}
-            className="flex h-8 items-center justify-center gap-2 rounded-md bg-stone-50 text-[10px] font-semibold text-[var(--cs-text-secondary)] transition hover:bg-stone-100 hover:text-emerald-800"
+            className="flex min-h-10 items-center justify-center gap-2 px-2 rounded-md bg-stone-50 text-[10px] font-semibold text-[var(--cs-text-secondary)] transition hover:bg-stone-100 hover:text-emerald-800"
           >
             <Sparkles className="size-3" />
             Edit Capabilities
@@ -170,7 +192,7 @@ export function DailyTimelineSelectionCard({
           <button
             type="button"
             onClick={onViewFullSchedule}
-            className="flex h-8 items-center justify-center gap-2 rounded-md bg-stone-50 text-[10px] font-semibold text-[var(--cs-text-secondary)] transition hover:bg-stone-100 hover:text-emerald-800"
+            className="flex min-h-10 items-center justify-center gap-2 px-2 rounded-md bg-stone-50 text-[10px] font-semibold text-[var(--cs-text-secondary)] transition hover:bg-stone-100 hover:text-emerald-800"
           >
             <CalendarDays className="size-3" />
             View Full Schedule
@@ -178,7 +200,7 @@ export function DailyTimelineSelectionCard({
           <button
             type="button"
             onClick={onAdjustSchedule}
-            className="flex h-8 items-center justify-center gap-2 rounded-md bg-stone-50 text-[10px] font-semibold text-[var(--cs-text-secondary)] transition hover:bg-stone-100 hover:text-emerald-800"
+            className="flex min-h-10 items-center justify-center gap-2 px-2 rounded-md bg-stone-50 text-[10px] font-semibold text-[var(--cs-text-secondary)] transition hover:bg-stone-100 hover:text-emerald-800"
           >
             <CalendarClock className="size-3" />
             Adjust Schedule

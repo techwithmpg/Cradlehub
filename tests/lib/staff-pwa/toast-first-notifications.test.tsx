@@ -53,7 +53,11 @@ vi.mock("@/hooks/use-network-status", () => ({
 
 vi.mock("@/components/features/notifications/notification-settings-dialog", () => ({
   NotificationSettingsPanel: ({ role, compact }: { role: string; compact?: boolean }) => (
-    <div data-testid="inline-notification-settings" data-role={role} data-compact={String(Boolean(compact))}>
+    <div
+      data-testid="inline-notification-settings"
+      data-role={role}
+      data-compact={String(Boolean(compact))}
+    >
       Inline notification settings
     </div>
   ),
@@ -62,10 +66,12 @@ vi.mock("@/components/features/notifications/notification-settings-dialog", () =
 vi.mock("@/lib/supabase/client", () => ({
   createClient: () => {
     const channelObj = {
-      on: vi.fn((_event: string, _opts: unknown, cb: (payload: Record<string, unknown>) => void) => {
-        hoisted.realtimeCallbacks.push(cb);
-        return channelObj;
-      }),
+      on: vi.fn(
+        (_event: string, _opts: unknown, cb: (payload: Record<string, unknown>) => void) => {
+          hoisted.realtimeCallbacks.push(cb);
+          return channelObj;
+        }
+      ),
       subscribe: vi.fn(() => channelObj),
     };
     return {
@@ -82,6 +88,10 @@ import {
   MAX_SIMULTANEOUS_STAFF_TOASTS,
   StaffNotificationToastController,
 } from "@/lib/staff-pwa/toast-notifications";
+import {
+  isOperationalFeedbackToast,
+  shouldPresentActionPopup,
+} from "@/lib/notifications/presentation-policy";
 import { computeAnchoredPopoverPosition } from "@/lib/staff-pwa/popover-position";
 import { StaffNoticesBellLink } from "@/components/features/staff-portal/staff-notices-bell-link";
 import { StaffNotificationsProvider } from "@/components/features/staff-pwa/staff-notifications-provider";
@@ -274,6 +284,140 @@ describe("Toast-first Staff PWA notification system", () => {
     await waitFor(() => {
       expect(screen.queryByRole("dialog")).toBeNull();
     });
+  });
+
+  it("presents CRM room-ready events as operational feedback", () => {
+    const event = {
+      status: "unread",
+      type: "booking_status_changed",
+      dedupe_key: "utility-room-ready:task-1",
+      entity_type: "branch_resource",
+      target_workspace: "crm",
+      requires_action: false,
+      priority: "normal",
+    } as const;
+
+    expect(shouldPresentActionPopup(event)).toBe(false);
+    expect(isOperationalFeedbackToast(event)).toBe(true);
+
+    expect(
+      isOperationalFeedbackToast({
+        ...event,
+        status: "resolved",
+      })
+    ).toBe(false);
+
+    expect(
+      isOperationalFeedbackToast({
+        ...event,
+        dedupe_key: "unrelated-message",
+      })
+    ).toBe(false);
+
+    expect(
+      isOperationalFeedbackToast({
+        ...event,
+        target_workspace: "utility",
+      })
+    ).toBe(false);
+  });
+
+  it("receives scoped Utility events and rejects unrelated staff notices", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          items: [],
+          unreadCount: 0,
+          error: null,
+        }),
+      })
+    );
+
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      value: "visible",
+    });
+
+    render(
+      <StaffNotificationsProvider staffId="utility-a" branchId="branch-1" workspace="utility">
+        <div>Utility workspace</div>
+      </StaffNotificationsProvider>
+    );
+
+    await waitFor(() => {
+      expect(hoisted.realtimeCallbacks).toHaveLength(2);
+    });
+
+    const event = {
+      id: "turnover-1",
+      dedupe_key: "utility-turnover-alert:booking-1:room-1",
+      type: "booking_status_changed",
+      target_workspace: "utility",
+      branch_id: "branch-1",
+      recipient_staff_id: null,
+      entity_type: "branch_resource",
+      entity_id: "room-1",
+      title: "Room Turnover Needed",
+      body: "Treatment Room 1 requires cleaning.",
+    };
+
+    act(() => {
+      hoisted.realtimeCallbacks[1]!({
+        eventType: "INSERT",
+        new: event,
+      });
+    });
+
+    expect(hoisted.toastCustom).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      hoisted.realtimeCallbacks[1]!({
+        eventType: "INSERT",
+        new: event,
+      });
+    });
+
+    expect(hoisted.toastCustom).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      hoisted.realtimeCallbacks[1]!({
+        eventType: "INSERT",
+        new: {
+          ...event,
+          id: "other-branch",
+          dedupe_key: "utility-turnover-alert:other-branch:room-2",
+          branch_id: "branch-2",
+        },
+      });
+
+      hoisted.realtimeCallbacks[1]!({
+        eventType: "INSERT",
+        new: {
+          ...event,
+          id: "private-notice",
+          dedupe_key: "utility-turnover-alert:private-notice:room-1",
+          recipient_staff_id: "utility-b",
+        },
+      });
+    });
+
+    expect(hoisted.toastCustom).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      hoisted.realtimeCallbacks[0]!({
+        eventType: "INSERT",
+        new: {
+          ...event,
+          id: "direct-notice",
+          dedupe_key: "direct-utility-notice",
+          recipient_staff_id: "utility-a",
+        },
+      });
+    });
+
+    expect(hoisted.toastCustom).toHaveBeenCalledTimes(2);
   });
 
   it("deduplicates live Realtime INSERT and SW CRADLEHUB_PUSH_RECONCILE without duplicate toasts", async () => {

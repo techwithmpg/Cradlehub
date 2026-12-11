@@ -26,6 +26,14 @@ vi.mock("@/app/(dashboard)/manager/bookings/actions", () => ({
   updateBookingStatusAction: vi.fn(),
 }));
 
+vi.mock("@/app/(dashboard)/crm/waitlist/actions", () => ({
+  findMatchingWaitlistForSlotAction: vi.fn(async () => ({
+    ok: true,
+    candidates: [],
+  })),
+  convertWaitlistToBookingSlotAction: vi.fn(),
+}));
+
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
 }));
@@ -163,7 +171,7 @@ describe("focused cancellation dialog", () => {
       />
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Cancel Booking" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel Only" }));
     expect((await screen.findByRole("alert")).textContent).toContain(
       "Select a cancellation reason."
     );
@@ -175,7 +183,7 @@ describe("focused cancellation dialog", () => {
     fireEvent.change(screen.getByLabelText(/Note/i), {
       target: { value: "Customer asked for another day." },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Cancel Booking" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel Only" }));
 
     await waitFor(() => {
       expect(actionMocks.followup).toHaveBeenCalledWith({
