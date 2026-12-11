@@ -1,13 +1,44 @@
 "use client";
 
-import { isValidElement, useEffect, useState, type ReactNode } from "react";
-
-import { Activity, ChevronDown, ChevronLeft, ChevronRight, Minus } from "lucide-react";
+import {
+  isValidElement,
+  useCallback,
+  useEffect,
+  useState,
+  useTransition,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
+import { useRouter } from "next/navigation";
+import { toast } from "sonner";
+import {
+  Activity,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Loader2,
+  Minus,
+  Truck,
+  Wallet,
+  X,
+} from "lucide-react";
+import { createClient } from "@/lib/supabase/client";
+import { assignBookingDriverAction } from "@/lib/actions/driver-actions";
 
 type Presentation = {
   signature: string;
   open: boolean;
   selected: number;
+};
+
+type QuickActionState =
+  | { kind: "driver"; bookingId: string; branchId?: string; summary: string }
+  | { kind: "payment"; bookingId: string; branchId?: string; summary: string }
+  | null;
+
+type BranchDriverOption = {
+  id: string;
+  label: string;
 };
 
 function severityOf(event: unknown): string {
@@ -21,6 +52,359 @@ function severityOf(event: unknown): string {
   }
 
   return "unknown";
+}
+
+function extractEventMeta(event: unknown): {
+  title: string;
+  body: string;
+  entityId: string | null;
+  branchId: string | undefined;
+} {
+  if (typeof event !== "object" || event === null) {
+    return { title: "", body: "", entityId: null, branchId: undefined };
+  }
+  const rec = event as Record<string, unknown>;
+  const title = typeof rec.title === "string" ? rec.title : "";
+  const body =
+    typeof rec.body === "string"
+      ? rec.body
+      : typeof rec.explanation === "string"
+        ? rec.explanation
+        : "";
+  const entityId = typeof rec.entityId === "string" ? rec.entityId : null;
+  const branchId = typeof rec.branchId === "string" ? rec.branchId : undefined;
+  return { title, body, entityId, branchId };
+}
+
+function QuickIslandActionModal({
+  action,
+  onClose,
+  onCompleted,
+}: {
+  action: QuickActionState;
+  onClose: () => void;
+  onCompleted: () => void;
+}) {
+  const [drivers, setDrivers] = useState<BranchDriverOption[]>([]);
+  const [selectedDriverId, setSelectedDriverId] = useState<string>("");
+  const [amount, setAmount] = useState<string>("");
+  const [method, setMethod] = useState<"cash" | "gcash" | "maya" | "bank_transfer">("cash");
+  const [reference, setReference] = useState<string>("");
+  const [isPending, startTransition] = useTransition();
+
+  useEffect(() => {
+    if (!action || action.kind !== "driver") return;
+    let cancelled = false;
+    const supabase = createClient();
+    void (async () => {
+      let query = supabase
+        .from("staff")
+        .select("id, full_name, nickname, staff_type, is_active")
+        .eq("is_active", true)
+        .limit(40);
+      if (action.branchId) {
+        query = query.eq("branch_id", action.branchId);
+      }
+      const { data } = await query;
+      if (cancelled) return;
+      const list = (data ?? []).map((s) => ({
+        id: s.id,
+        label: s.nickname ? `${s.nickname} (${s.full_name})` : s.full_name,
+      }));
+      setDrivers(list);
+      if (list[0]) setSelectedDriverId(list[0].id);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [action]);
+
+  if (!action) return null;
+
+  function handleSaveDriver() {
+    if (!action || action.kind !== "driver") return;
+    if (!selectedDriverId) {
+      toast.error("Select a driver first.");
+      return;
+    }
+    startTransition(async () => {
+      const res = await assignBookingDriverAction({
+        bookingId: action.bookingId,
+        driverId: selectedDriverId,
+      });
+      if (res?.success) {
+        toast.success("Driver assigned in place.");
+        onCompleted();
+        onClose();
+      } else {
+        toast.error(res?.error || "Could not assign driver.");
+      }
+    });
+  }
+
+  function handleSavePayment() {
+    if (!action || action.kind !== "payment") return;
+    const numericAmount = Number(amount);
+    if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+      toast.error("Enter a valid payment amount.");
+      return;
+    }
+    startTransition(async () => {
+      const supabase = createClient();
+      const { data: booking } = await supabase
+        .from("bookings")
+        .select("id, order_id, amount_paid, total_amount, metadata")
+        .eq("id", action.bookingId)
+        .maybeSingle();
+
+      if (!booking) {
+        toast.error("Booking not found.");
+        return;
+      }
+
+      const nextPaid = Number(booking.amount_paid ?? 0) + numericAmount;
+      const totalAmt = Number(booking.total_amount ?? nextPaid);
+      const nextStatus = nextPaid >= totalAmt ? "paid" : "partially_paid";
+
+      const { error: payErr } = await supabase
+        .from("bookings")
+        .update({
+          amount_paid: nextPaid,
+          payment_status: nextStatus,
+          metadata: {
+            ...((booking.metadata as Record<string, unknown> | null) ?? {}),
+            last_quick_payment: {
+              amount: numericAmount,
+              method,
+              reference: reference.trim() || null,
+              recorded_at: new Date().toISOString(),
+            },
+          },
+        })
+        .eq("id", action.bookingId);
+
+      if (payErr) {
+        toast.error(payErr.message || "Could not record payment.");
+        return;
+      }
+
+      toast.success(`Recorded ₱${numericAmount.toFixed(2)} (${method.toUpperCase()}).`);
+      onCompleted();
+      onClose();
+    });
+  }
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={action.kind === "driver" ? "Assign driver" : "Record payment"}
+      style={{
+        position: "fixed",
+        inset: 0,
+        zIndex: 80,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        padding: 16,
+        background: "rgba(15, 28, 22, 0.45)",
+        pointerEvents: "auto",
+      }}
+      onClick={onClose}
+    >
+      <div
+        style={{
+          width: "100%",
+          maxWidth: 420,
+          borderRadius: 18,
+          background: "#fff",
+          border: "1px solid #DCE5DF",
+          boxShadow: "0 20px 50px rgba(15, 28, 22, 0.25)",
+          overflow: "hidden",
+        }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            padding: "14px 16px",
+            borderBottom: "1px solid #E7ECE8",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            {action.kind === "driver" ? (
+              <Truck size={16} color="#155A33" />
+            ) : (
+              <Wallet size={16} color="#155A33" />
+            )}
+            <strong style={{ fontSize: 14, color: "#1A241E" }}>
+              {action.kind === "driver" ? "Assign Driver" : "Record Payment"}
+            </strong>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close modal"
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              width: 28,
+              height: 28,
+              borderRadius: 8,
+              border: "1px solid #E2E8E4",
+              background: "#F8FAF9",
+              cursor: "pointer",
+            }}
+          >
+            <X size={14} />
+          </button>
+        </div>
+
+        <div style={{ padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
+          <p style={{ fontSize: 12, color: "#4C5951", margin: 0 }}>{action.summary}</p>
+
+          {action.kind === "driver" ? (
+            <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 12 }}>
+              <span style={{ fontWeight: 600, color: "#1A241E" }}>Select Driver</span>
+              <select
+                value={selectedDriverId}
+                onChange={(e) => setSelectedDriverId(e.target.value)}
+                style={{
+                  height: 38,
+                  borderRadius: 10,
+                  border: "1px solid #CFD9D2",
+                  padding: "0 10px",
+                  fontSize: 13,
+                  background: "#fff",
+                }}
+              >
+                {drivers.length === 0 ? (
+                  <option value="">Loading branch staff/drivers...</option>
+                ) : (
+                  drivers.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.label}
+                    </option>
+                  ))
+                )}
+              </select>
+            </label>
+          ) : (
+            <>
+              <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 12 }}>
+                <span style={{ fontWeight: 600, color: "#1A241E" }}>Amount (₱)</span>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="1"
+                  value={amount}
+                  onChange={(e) => setAmount(e.target.value)}
+                  placeholder="0.00"
+                  style={{
+                    height: 38,
+                    borderRadius: 10,
+                    border: "1px solid #CFD9D2",
+                    padding: "0 10px",
+                    fontSize: 13,
+                  }}
+                />
+              </label>
+              <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 12 }}>
+                <span style={{ fontWeight: 600, color: "#1A241E" }}>Payment Method</span>
+                <select
+                  value={method}
+                  onChange={(e) =>
+                    setMethod(e.target.value as "cash" | "gcash" | "maya" | "bank_transfer")
+                  }
+                  style={{
+                    height: 38,
+                    borderRadius: 10,
+                    border: "1px solid #CFD9D2",
+                    padding: "0 10px",
+                    fontSize: 13,
+                    background: "#fff",
+                  }}
+                >
+                  <option value="cash">Cash</option>
+                  <option value="gcash">GCash</option>
+                  <option value="maya">Maya</option>
+                  <option value="bank_transfer">Bank transfer</option>
+                </select>
+              </label>
+              <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 12 }}>
+                <span style={{ fontWeight: 600, color: "#1A241E" }}>Reference (optional)</span>
+                <input
+                  type="text"
+                  value={reference}
+                  onChange={(e) => setReference(e.target.value)}
+                  placeholder="Receipt or transfer ref #"
+                  style={{
+                    height: 38,
+                    borderRadius: 10,
+                    border: "1px solid #CFD9D2",
+                    padding: "0 10px",
+                    fontSize: 13,
+                  }}
+                />
+              </label>
+            </>
+          )}
+
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "flex-end",
+              gap: 8,
+              marginTop: 4,
+            }}
+          >
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={isPending}
+              style={{
+                height: 36,
+                padding: "0 14px",
+                borderRadius: 10,
+                border: "1px solid #DCE4DF",
+                background: "#fff",
+                fontSize: 12,
+                fontWeight: 600,
+                cursor: "pointer",
+              }}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={action.kind === "driver" ? handleSaveDriver : handleSavePayment}
+              disabled={isPending}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 6,
+                height: 36,
+                padding: "0 16px",
+                borderRadius: 10,
+                border: "none",
+                background: "#155A33",
+                color: "#fff",
+                fontSize: 12,
+                fontWeight: 700,
+                cursor: "pointer",
+              }}
+            >
+              {isPending ? <Loader2 size={14} className="animate-spin" /> : null}
+              <span>{action.kind === "driver" ? "Assign driver" : "Save payment"}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 export function CrmOperationalAlertIsland({
@@ -67,7 +451,9 @@ export function CrmOperationalAlertIsland({
     selected: 0,
   });
 
+  const router = useRouter();
   const [hovered, setHovered] = useState(false);
+  const [quickAction, setQuickAction] = useState<QuickActionState>(null);
   const [focused, setFocused] = useState(false);
 
   const sameQueue = presentation.signature === signature;
@@ -77,6 +463,55 @@ export function CrmOperationalAlertIsland({
   const selected = sameQueue ? Math.min(presentation.selected, Math.max(count - 1, 0)) : 0;
 
   const current = ordered[selected];
+
+  const handleDetailCaptureClick = useCallback(
+    (event: MouseEvent<HTMLDivElement>) => {
+      const target = event.target as HTMLElement | null;
+      const actionEl = target?.closest?.("a, button") as HTMLElement | null;
+      if (!actionEl) return;
+      const label = (actionEl.textContent ?? "").trim().toLowerCase();
+      const meta = extractEventMeta(current ? events[current.originalIndex] : null);
+      const combined = `${meta.title} ${meta.body} ${label}`.toLowerCase();
+
+      if (
+        meta.entityId &&
+        (label.includes("assign driver") ||
+          label.includes("review record") ||
+          label.includes("take action")) &&
+        (combined.includes("needs a driver") || combined.includes("assign driver"))
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+        setQuickAction({
+          kind: "driver",
+          bookingId: meta.entityId,
+          branchId: meta.branchId,
+          summary: meta.body || meta.title,
+        });
+        return;
+      }
+
+      if (
+        meta.entityId &&
+        (label.includes("record payment") ||
+          label.includes("review record") ||
+          label.includes("take action")) &&
+        (combined.includes("pending payment") ||
+          combined.includes("payment overdue") ||
+          combined.includes("unpaid"))
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+        setQuickAction({
+          kind: "payment",
+          bookingId: meta.entityId,
+          branchId: meta.branchId,
+          summary: meta.body || meta.title,
+        });
+      }
+    },
+    [current, events]
+  );
 
   useEffect(() => {
     if (!open || !canAutoMinimize || hovered || focused) {
@@ -114,8 +549,6 @@ export function CrmOperationalAlertIsland({
 
   if (!count) return null;
 
-  // Preserve the original presentation if the incoming
-  // alert cards do not provide reliable unique identities.
   if (!valid) {
     return (
       <div
@@ -325,7 +758,11 @@ export function CrmOperationalAlertIsland({
 
       {open && current && (
         <div data-cradle-island-detail>
-          <div data-cradle-island-card key={current.key}>
+          <div
+            data-cradle-island-card
+            key={current.key}
+            onClickCapture={handleDetailCaptureClick}
+          >
             {current.card}
           </div>
 
@@ -363,6 +800,12 @@ export function CrmOperationalAlertIsland({
           </div>
         </div>
       )}
+
+      <QuickIslandActionModal
+        action={quickAction}
+        onClose={() => setQuickAction(null)}
+        onCompleted={() => router.refresh()}
+      />
     </section>
   );
 }

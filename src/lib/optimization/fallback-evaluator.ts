@@ -26,11 +26,13 @@ function overlaps(a0: number, a1: number, b0: number, b1: number): boolean {
   return a0 < b1 && a1 > b0;
 }
 
-function fmtMinute(minute: number): string {
-  const m = Math.max(0, Math.round(minute));
-  const hh = Math.floor(m / 60) % 24;
-  const mm = m % 60;
-  return `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
+function fmtMinute(m: number): string {
+  const total = Math.max(0, Math.round(m));
+  const hour24 = Math.floor(total / 60) % 24;
+  const mm = String(total % 60).padStart(2, "0");
+  const suffix = hour24 >= 12 ? "PM" : "AM";
+  const hour12 = hour24 % 12 || 12;
+  return `${hour12}:${mm} ${suffix}`;
 }
 
 function buildLineWindows(
@@ -1342,5 +1344,6 @@ export function evaluateUnifiedOperationsFallback(
     evaluator_latency_ms: Math.round((performance.now() - t0) * 100) / 100,
   };
 }
+
 
 

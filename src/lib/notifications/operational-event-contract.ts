@@ -195,6 +195,42 @@ export function buildPastDayBookingsEvent(input: {
   };
 }
 
+function normalizeAlertTextTo12Hour(text: string): string {
+  if (!text) return text;
+  // Convert parenthesized (HH:mm) or standalone 24-hour HH:mm (not followed by AM/PM or :ss) to h:mm AM/PM
+  return text.replace(
+    /\b([01]?\d|2[0-3]):([0-5]\d)(?!:[0-5]\d|\s*(?:AM|PM|am|pm)\b)/g,
+    (_match, hStr: string, mStr: string) => {
+      const hour24 = Number(hStr);
+      const suffix = hour24 >= 12 ? "PM" : "AM";
+      const hour12 = hour24 % 12 || 12;
+      return `${hour12}:${mStr} ${suffix}`;
+    }
+  );
+}
+function deriveActionLabelForEvent(event: OperationalEvent): string {
+  const combined = `${event.title} ${event.explanation} ${event.systemResponse}`.toLowerCase();
+  const driverMatch = combined.match(/assign driver\s+([a-z0-9_-]{1,24})/i);
+  if (combined.includes("needs a driver") || combined.includes("assign driver") || combined.includes("missing driver")) {
+    return driverMatch ? `Assign driver ${driverMatch[1].toUpperCase()}` : "Assign driver";
+  }
+  if (combined.includes("pending payment") || combined.includes("payment overdue") || combined.includes("unpaid")) {
+    return "Record payment";
+  }
+  if (combined.includes("therapist")) {
+    return "Assign therapist";
+  }
+  if (combined.includes("room") || combined.includes("space")) {
+    return "Assign room";
+  }
+  if (event.category === "bookings" || combined.includes("booking")) {
+    return "Confirm booking";
+  }
+  if (event.category === "attendance") {
+    return "Resolve attendance";
+  }
+  return event.interventionRequired ? "Take action" : "View details";
+}
 export function presentOperationalEventForSurface(
   event: OperationalEvent,
   surface: OperationalPresentationSurface
@@ -207,17 +243,13 @@ export function presentOperationalEventForSurface(
     category: event.category,
     moduleLabel: CATEGORY_LABELS[event.category],
     severity: event.severity,
-    title: event.title,
-    body: event.explanation,
-    systemResponse: event.systemResponse,
+    title: normalizeAlertTextTo12Hour(event.title),
+    body: normalizeAlertTextTo12Hour(event.explanation),
+    systemResponse: normalizeAlertTextTo12Hour(event.systemResponse),
     interventionRequired: event.interventionRequired,
     occurredAt: event.occurredAt,
     actionHref: isCradleLive ? null : event.actionHref,
-    actionLabel: isCradleLive
-      ? null
-      : event.interventionRequired
-        ? "Review record"
-        : "View details",
+    actionLabel: isCradleLive ? null : deriveActionLabelForEvent(event),
     durationMs: getOverlayDurationMs(event.severity),
   };
 }
@@ -249,3 +281,5 @@ export function deduplicateAndPrioritizeEvents(
     allDeduplicated: sorted,
   };
 }
+
+

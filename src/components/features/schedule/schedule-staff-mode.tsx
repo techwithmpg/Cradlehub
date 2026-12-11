@@ -323,7 +323,7 @@ export function ScheduleStaffMode({
                       textOverflow: "ellipsis",
                     }}
                   >
-                    {b.start_time.slice(0, 5)} — {b.service}
+                    {formatTime12h(b.start_time)} — {b.service}
                   </span>
                 </div>
                 <span
@@ -421,3 +421,4 @@ export function ScheduleStaffMode({
     </div>
   );
 }
+

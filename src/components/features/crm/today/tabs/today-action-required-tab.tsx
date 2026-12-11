@@ -56,7 +56,7 @@ export function TodayActionRequiredTab({
     ...unassigned.map((b) => ({
       id: `unassigned-${b.id}`,
       title: `Unassigned booking: ${b.customer_name ?? "Unnamed"}`,
-      description: `${b.service_name ?? "Service"} at ${b.start_time.slice(0, 5)}`,
+      description: `${b.service_name ?? "Service"} at ${formatTime12h(b.start_time)}`,
       category: "Bookings",
       severity: "warning" as const,
       actionLabel: "Assign Therapist",
@@ -164,3 +164,4 @@ export function TodayActionRequiredTab({
     </div>
   );
 }
+

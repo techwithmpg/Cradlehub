@@ -81,7 +81,7 @@ export function CradleFlowDriverDialog({
     >
       <AdminOverlayHeader
         title={booking.driver_id ? "Change Driver" : "Assign Driver"}
-        description={`${booking.customer_name ?? "Customer"} · ${booking.service_name ?? "Home Service"} · ${booking.start_time.slice(0, 5)}`}
+        description={`${booking.customer_name ?? "Customer"} · ${booking.service_name ?? "Home Service"} · ${formatTime12h(booking.start_time)}`}
       />
       <AdminOverlayBody className="grid gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--cs-border-soft)] bg-[#FAF8F5] px-3 py-2 text-xs">
@@ -184,3 +184,4 @@ export function CradleFlowDriverDialog({
     </AdminDialog>
   );
 }
+

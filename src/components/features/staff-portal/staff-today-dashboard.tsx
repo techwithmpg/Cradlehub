@@ -64,7 +64,7 @@ export function StaffTodayDashboard({ staff, bookings, date }: StaffTodayDashboa
     return startMinutes >= nowMinutes;
   }) ?? sortedBookings.find((b) => b.status !== "completed") ?? null;
 
-  const nextAppointmentTime = nextBooking ? nextBooking.start_time.slice(0, 5) : null;
+  const nextAppointmentTime = nextBooking ? formatTime12h(nextBooking.start_time) : null;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
@@ -128,3 +128,4 @@ export function StaffTodayDashboard({ staff, bookings, date }: StaffTodayDashboa
     </div>
   );
 }
+

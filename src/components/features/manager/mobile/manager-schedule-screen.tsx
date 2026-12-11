@@ -164,7 +164,7 @@ function StaffScheduleCard({ row }: { row: DailyScheduleStaffRow }) {
             </div>
             <div style={{ fontSize: 12, color: "var(--cs-text-muted)", display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
               <span style={{ display: "flex", alignItems: "center", gap: 3 }}>
-                <Clock size={11} /> {currentBooking.start_time.slice(0, 5)} – {currentBooking.end_time.slice(0, 5)}
+                <Clock size={11} /> {formatTime12h(currentBooking.start_time)} – {formatTime12h(currentBooking.end_time)}
               </span>
               {currentBooking.resource_name && (
                 <span style={{ display: "flex", alignItems: "center", gap: 3 }}>
@@ -240,3 +240,4 @@ function getInitials(name: string): string {
 function capitalize(s: string) {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
+

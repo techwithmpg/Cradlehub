@@ -137,7 +137,7 @@ export function ScheduleWeekDayCard({
               }}
             >
               <span style={{ color: "var(--cs-text-muted)", fontWeight: 500 }}>
-                {b.start_time.slice(0, 5)}
+                {formatTime12h(b.start_time)}
               </span>{" "}
               {b.service}
             </div>
@@ -203,3 +203,4 @@ function MetricRow({
     </div>
   );
 }
+

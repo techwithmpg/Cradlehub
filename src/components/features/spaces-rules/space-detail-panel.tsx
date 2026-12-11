@@ -211,7 +211,7 @@ export function SpaceDetailPanel({
           >
             <div style={{ display: "flex", justifyContent: "space-between" }}>
               <span style={{ fontWeight: 500 }}>{b.service_name ?? "Booking"}</span>
-              <span style={{ color: "var(--cs-text-muted)" }}>{b.start_time.slice(0, 5)}</span>
+              <span style={{ color: "var(--cs-text-muted)" }}>{formatTime12h(b.start_time)}</span>
             </div>
             <div style={{ color: "var(--cs-text-muted)", marginTop: 2 }}>
               {b.customer_name ?? "Guest"}
@@ -514,7 +514,7 @@ export function CrmSpaceDetailPanel({
                 {b.service_name ?? "Booking"}
               </span>
               <span style={{ color: "var(--cs-text-muted)" }}>
-                {b.start_time.slice(0, 5)} – {b.end_time.slice(0, 5)}
+                {formatTime12h(b.start_time)} – {formatTime12h(b.end_time)}
               </span>
             </div>
             <div
@@ -675,3 +675,4 @@ export function CrmSpaceDetailPanel({
     </div>
   );
 }
+

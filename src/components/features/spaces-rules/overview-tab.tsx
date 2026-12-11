@@ -135,7 +135,7 @@ export function OverviewTab({
             >
               <Clock size={13} style={{ color: "var(--cs-text-muted)", flexShrink: 0 }} />
               <span style={{ fontSize: "0.75rem", color: "var(--cs-text-muted)", width: 70 }}>
-                {b.start_time.slice(0, 5)}
+                {formatTime12h(b.start_time)}
               </span>
               <span style={{ fontSize: "0.8125rem", fontWeight: 500, flex: 1, minWidth: 0 }}>
                 {b.service_name ?? "Booking"}
@@ -452,3 +452,4 @@ function ReadinessCard({
     </div>
   );
 }
+
