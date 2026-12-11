@@ -269,6 +269,11 @@ export function AttendanceTodayView({
                             <span className="truncate text-sm font-bold text-[var(--cs-text)]">
                               {row.staff.staffName}
                             </span>
+                            {row.staff.lateMinutes > 0 ? (
+                              <span className="rounded-md bg-amber-50 px-1.5 py-0.5 text-[0.65rem] font-semibold text-amber-800">
+                                Late · {row.staff.lateMinutes}m
+                              </span>
+                            ) : null}
                             {row.status === "in_service" ? (
                               <span className="rounded-md bg-[#E3F3E9] px-1.5 py-0.5 text-[0.65rem] font-bold text-[#1F4E33]">
                                 In Service

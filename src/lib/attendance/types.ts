@@ -267,6 +267,7 @@ export type AttendanceRecord = {
   early_leave_minutes: number;
   overtime_minutes: number;
   clock_in_method: string | null;
+  clock_in_scan_event_id?: string | null;
   clock_out_method: string | null;
   attendance_expected_end_at: string | null;
   earliest_normal_clock_out_at: string | null;

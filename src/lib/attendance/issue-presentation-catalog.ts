@@ -86,7 +86,7 @@ export const ATTENDANCE_ISSUE_CATALOG: Record<AttendanceIssueCategory, Attendanc
     steps: [
       "Open the staff schedule for today.",
       "Add or correct the shift only after confirming it.",
-      "Ask the staff member to scan again when the schedule is ready.",
+      "Save the corrected schedule. Attendance will automatically revalidate eligible saved scans.",
     ],
     recommendedAction: action("open_staff_schedule", "Open Staff Schedule"),
     secondaryActions: [

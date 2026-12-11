@@ -1,3 +1,4 @@
+import { isActionableAttendanceException } from "@/lib/attendance/attendance-exception-actionability";
 import type { AttendanceDayStaffState } from "@/lib/attendance/day-model";
 import { presentAttendanceIssue } from "@/lib/attendance/issue-presenter";
 import { attendanceV2Status } from "@/lib/attendance/v2-policy";
@@ -108,11 +109,11 @@ export function buildAttendanceStaffDiagnostics(
           ? data.exceptions.find(
               (item) =>
                 item.staff_id === staff.staffId &&
-                item.status === "open" &&
+                isActionableAttendanceException(item) &&
                 currentExceptionIdSet.has(item.id)
             )
           : data.exceptions.find((item) => {
-              if (item.staff_id !== staff.staffId || item.status !== "open") return false;
+              if (item.staff_id !== staff.staffId || !isActionableAttendanceException(item)) return false;
               const staleTarget = item.metadata?.staleCheckinId;
               if (typeof staleTarget === "string" && staleTarget !== staff.attendanceRecordId) {
                 return false;
@@ -131,10 +132,35 @@ export function buildAttendanceStaffDiagnostics(
               if (staleDate && staleDate !== staff.businessDate) return false;
               return true;
             })) ?? null;
+      const record = data.records?.find(
+        (record) => record.id === staff.attendanceRecordId
+      );
+
+      // Raw scan evidence remains immutable. Once that exact
+      // scan has been recovered, its old reason must not
+      // independently recreate the resolved warning.
+      const recoveredScheduleScan = Boolean(
+        latestScan &&
+        latestScan.staff_id === staff.staffId &&
+        latestScan.reason_code === "missing_schedule" &&
+        record &&
+        record.clock_in_scan_event_id === latestScan.id &&
+        record.status === "checked_in" &&
+        !record.checked_out_at &&
+        record.scheduled_start_at &&
+        record.scheduled_end_at &&
+        record.exception_state === "none" &&
+        !openException
+      );
+
       const technicalCodes = [
         ...(openException ? [openException.exception_type] : []),
         ...staff.issueCodes,
-        ...(latestScan && latestScan.outcome !== "success" ? [latestScan.reason_code] : []),
+        ...(latestScan &&
+        latestScan.outcome !== "success" &&
+        !recoveredScheduleScan
+          ? [latestScan.reason_code]
+          : []),
       ];
       const phoneRelevant = !["day_off", "not_scheduled", "shift_complete"].includes(
         staff.scheduleState
@@ -156,7 +182,6 @@ export function buildAttendanceStaffDiagnostics(
       );
       const needsHelp =
         Boolean(issue) || ["needs_review", "scan_captured"].includes(staff.operationalStatus);
-      const record = data.records?.find((record) => record.id === staff.attendanceRecordId);
       const v2Status = record
         ? attendanceV2Status({
             checkedInAt: record.checked_in_at,

@@ -666,6 +666,32 @@ export function resolveAttendanceScanIntent(
     });
   }
 
+  // A V2 first scan during an authorized shift can be late
+  // without representing a conflicting schedule.
+  // Earlier clock-out-window checks remain authoritative.
+  const arrival = Date.parse(input.scanIso);
+  const scheduledStart = Date.parse(schedule.scheduledStartAt ?? "");
+  const scheduledEnd = Date.parse(schedule.scheduledEndAt ?? "");
+
+  if (
+    input.attendanceV2 &&
+    input.schedule.status === "resolved" &&
+    input.schedule.isWorking &&
+    !input.schedule.isDayOff &&
+    schedule.selectedWindow &&
+    arrival > scheduledStart + input.settings.late_grace_minutes * 60_000 &&
+    arrival < scheduledEnd
+  ) {
+    return intent({
+      type: "late_clock_in",
+      action: "clock_in",
+      schedule,
+      severity: "warning",
+      title: "Late arrival recorded",
+      message: "Attendance recorded. Late arrival remains available for timing review.",
+    });
+  }
+
   return intent({
     type: "ambiguous_scan",
     action: "clock_in",

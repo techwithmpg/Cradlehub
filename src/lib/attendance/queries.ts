@@ -1237,6 +1237,7 @@ function mapRecord(row: unknown): AttendanceRecord {
     early_leave_minutes?: number | null;
     overtime_minutes?: number | null;
     clock_in_method?: string | null;
+    clock_in_scan_event_id?: string | null;
     clock_out_method?: string | null;
     attendance_expected_end_at?: string | null;
     earliest_normal_clock_out_at?: string | null;
@@ -1280,6 +1281,7 @@ function mapRecord(row: unknown): AttendanceRecord {
     early_leave_minutes: safeNumber(record.early_leave_minutes),
     overtime_minutes: safeNumber(record.overtime_minutes),
     clock_in_method: record.clock_in_method ?? null,
+    clock_in_scan_event_id: record.clock_in_scan_event_id ?? null,
     clock_out_method: record.clock_out_method ?? null,
     attendance_expected_end_at: record.attendance_expected_end_at ?? null,
     earliest_normal_clock_out_at: record.earliest_normal_clock_out_at ?? null,

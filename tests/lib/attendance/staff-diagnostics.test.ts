@@ -84,3 +84,33 @@ describe("Attendance staff diagnostics", () => {
     expect(rows.find((row) => row.staff.staffId === "help")?.statusLabel).toBe("Wrong branch");
   });
 });
+
+describe("Timing-only attendance review", () => {
+  it("keeps an authorized late employee in Working Now", () => {
+    const data = workspace([
+      staff({
+        attendanceRecordId: "checkin-1",
+        clockInAt: "2026-07-22T03:45:00Z",
+        operationalStatus: "clocked_in",
+        currentAttendanceState: "available",
+        lateMinutes: 105,
+      }),
+    ]);
+
+    data.exceptions = [{
+      id: "late-issue",
+      staff_id: "staff-1",
+      branch_id: "branch-1",
+      checkin_id: "checkin-1",
+      status: "open",
+      exception_type: "late",
+      metadata: { internalExceptionType: "late_clock_in" },
+    }] as unknown as AttendanceWorkspaceData["exceptions"];
+
+    const row = buildAttendanceStaffDiagnostics(data)[0];
+
+    expect(row?.working).toBe(true);
+    expect(row?.needsHelp).toBe(false);
+    expect(row?.staff.lateMinutes).toBe(105);
+  });
+});

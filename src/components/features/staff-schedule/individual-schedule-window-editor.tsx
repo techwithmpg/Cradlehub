@@ -240,7 +240,12 @@ function EditorForm({
 
       const savedDraft = cloneDraft(draft);
       setBaselineDraft(savedDraft);
-      setFeedback({ tone: "success", message: "Schedule updated successfully." });
+      setFeedback({
+        tone: "success",
+        message:
+          result.attendanceRecovery?.message ??
+          "Schedule updated successfully.",
+      });
       onDataRefresh?.();
     });
   }, [dirty, draft, hasErrors, isSaving, onDataRefresh]);
