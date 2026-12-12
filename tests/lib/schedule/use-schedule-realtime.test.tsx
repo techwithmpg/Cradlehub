@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 
-import { cleanup, renderHook } from "@testing-library/react";
+import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createBrowserClient } from "@supabase/ssr";
 import { useScheduleRealtime } from "@/components/features/schedule/hooks/use-schedule-realtime";
@@ -39,6 +39,7 @@ vi.mock("@supabase/ssr", () => ({
 }));
 
 beforeEach(() => {
+  vi.useFakeTimers();
   mocks.onCalls.length = 0;
   mocks.channel.on.mockClear();
   mocks.channel.subscribe.mockClear();
@@ -47,7 +48,10 @@ beforeEach(() => {
   vi.mocked(createBrowserClient).mockClear();
 });
 
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 describe("useScheduleRealtime", () => {
   it("subscribes once per branch/date and invalidates from realtime events", () => {
@@ -68,8 +72,6 @@ describe("useScheduleRealtime", () => {
     expect(mocks.channel.subscribe).toHaveBeenCalledTimes(1);
     expect(mocks.onCalls.map((call) => call.table)).toEqual([
       "bookings",
-      "staff",
-      "branch_resources",
       "staff_schedules",
       "schedule_overrides",
       "blocked_times",
@@ -87,9 +89,11 @@ describe("useScheduleRealtime", () => {
 
     mocks.onCalls.find((call) => call.table === "bookings")?.handler();
     expect(firstInvalidate).not.toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(300));
     expect(secondInvalidate).toHaveBeenCalledTimes(1);
 
     mocks.onCalls.find((call) => call.table === "staff_schedules")?.handler();
+    act(() => vi.advanceTimersByTime(300));
     expect(secondInvalidate).toHaveBeenCalledTimes(2);
 
     unmount();
@@ -135,9 +139,7 @@ describe("useScheduleRealtime", () => {
       new: { id: "checkin-1", shift_date: "2026-10-17" },
       old: {},
     };
-    mocks.onCalls
-      .find((call) => call.table === "staff_shift_checkins")
-      ?.handler(attendancePayload);
+    mocks.onCalls.find((call) => call.table === "staff_shift_checkins")?.handler(attendancePayload);
 
     expect(onAttendanceChange).toHaveBeenCalledWith({
       eventType: "INSERT",
@@ -202,7 +204,7 @@ describe("useScheduleRealtime", () => {
         old: { staff_id: "staff-a", override_date: "2026-10-17" },
       });
 
+    act(() => vi.advanceTimersByTime(300));
     expect(onInvalidate).toHaveBeenCalledTimes(1);
   });
-
 });

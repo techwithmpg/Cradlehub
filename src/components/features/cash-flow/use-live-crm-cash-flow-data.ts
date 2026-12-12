@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback } from "react";
+import { useCallback, useEffect, useRef } from "react";
+import { useWorkspaceModuleLifecycle } from "@/components/features/dashboard/use-workspace-visibility";
 import { refreshCrmCashFlowWorkspaceAction } from "@/lib/actions/crm-cash-flow-data-actions";
 import { useGenerationAwareWorkspaceSWR } from "@/components/features/dashboard/use-workspace-generation";
 import {
@@ -23,15 +24,14 @@ export function patchCrmCashFlowDataFromDelta(
   }
 
   const b = delta.booking;
-  const isCompleted =
-    b.status === "completed" || b.bookingProgressStatus === "completed";
+  const isCompleted = b.status === "completed" || b.bookingProgressStatus === "completed";
   if (!isCompleted) return current;
 
   const matchesOrder = (order: (typeof current.data.payableOrders)[number]) =>
     Boolean(
       (b.orderId && order.id === b.orderId) ||
-        order.id === b.id ||
-        order.payableItems?.some((item) => item.bookingId === b.id)
+      order.id === b.id ||
+      order.payableItems?.some((item) => item.bookingId === b.id)
     );
 
   const matchingOrders = current.data.payableOrders.filter(matchesOrder);
@@ -64,10 +64,7 @@ export function useLiveCrmCashFlowData(fallback: CrmCashFlowWorkspacePayload) {
   const request = fallback.request;
   const requestKey = crmCashFlowRequestKey(request);
 
-  const fetcher = useCallback(
-    () => refreshCrmCashFlowWorkspaceAction(request),
-    [request]
-  );
+  const fetcher = useCallback(() => refreshCrmCashFlowWorkspaceAction(request), [request]);
 
   const live = useGenerationAwareWorkspaceSWR<CrmCashFlowWorkspacePayload>(
     "crm-cash-flow",
@@ -77,6 +74,21 @@ export function useLiveCrmCashFlowData(fallback: CrmCashFlowWorkspacePayload) {
   );
 
   const { patchData } = live;
+  const lifecycle = useWorkspaceModuleLifecycle();
+  const staleActivation = useRef<number | null>(null);
+  const store = live.generation.store;
+  useEffect(() => {
+    if (
+      !store ||
+      !lifecycle.isActive ||
+      !lifecycle.isStale ||
+      lifecycle.becameActiveAt === null ||
+      staleActivation.current === lifecycle.becameActiveAt
+    )
+      return;
+    staleActivation.current = lifecycle.becameActiveAt;
+    if (!store.getSnapshot("crm-cash-flow").isDirty) store.invalidate("crm-cash-flow");
+  }, [store, lifecycle.isActive, lifecycle.isStale, lifecycle.becameActiveAt]);
 
   useWorkspaceEntityDelta(fallback.data.branchId, (delta) => {
     if (delta.kind === "booking.status_patched" || delta.kind === "booking.upserted") {

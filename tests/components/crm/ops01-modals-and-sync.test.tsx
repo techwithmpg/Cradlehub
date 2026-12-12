@@ -77,7 +77,9 @@ vi.mock("@/lib/actions/administrative-booking", () => ({
   getAdministrativeBookingCustomerPrefillAction: vi.fn(),
 }));
 vi.mock("@/lib/actions/attendance-queue", () => ({
-  getAttendanceQueueSuggestionAction: vi.fn().mockResolvedValue({ success: true, suggestion: null }),
+  getAttendanceQueueSuggestionAction: vi
+    .fn()
+    .mockResolvedValue({ success: true, suggestion: null }),
 }));
 vi.mock("@/lib/cash-flow/financial-entry-context", () => ({
   loadFinancialEntryContextAction: mocks.loadFinancialContext,
@@ -115,7 +117,13 @@ vi.mock("@/components/shared/overlays", () => ({
   AdminDialog: ({ children, open }: { children: React.ReactNode; open: boolean }) =>
     open ? <div role="dialog">{children}</div> : null,
   AdminOverlayHeader: ({ title }: { title: string }) => <h2>{title}</h2>,
-  AdminOverlayBody: ({ children, className }: { children: React.ReactNode; className?: string }) => (
+  AdminOverlayBody: ({
+    children,
+    className,
+  }: {
+    children: React.ReactNode;
+    className?: string;
+  }) => (
     <div data-testid="overlay-body" className={className}>
       {children}
     </div>
@@ -132,7 +140,9 @@ vi.mock("@/components/ui/dialog", () => ({
   DialogDescription: ({ children }: { children: React.ReactNode }) => <p>{children}</p>,
 }));
 vi.mock("@/components/public/places-autocomplete", () => ({
-  PlacesAutocomplete: ({ value }: { value: string }) => <input aria-label="Address" value={value} readOnly />,
+  PlacesAutocomplete: ({ value }: { value: string }) => (
+    <input aria-label="Address" value={value} readOnly />
+  ),
 }));
 
 import {
@@ -146,7 +156,10 @@ import { BookingDetailsModal } from "@/components/features/bookings/booking-deta
 import { CradleFlowBookingDialog } from "@/components/features/crm/today/cradle-flow-booking-dialog";
 import { CradleFlowCompleteDialog } from "@/components/features/crm/today/cradle-flow-complete-dialog";
 import { AssignmentRecommendationCard } from "@/components/features/assignments/assignment-recommendation-card";
-import { BookingsModalStack, type BookingModalState } from "@/components/features/bookings/bookings-modal-stack";
+import {
+  BookingsModalStack,
+  type BookingModalState,
+} from "@/components/features/bookings/bookings-modal-stack";
 import { HorizontalBookingQuickEdit } from "@/components/features/bookings/horizontal-booking-quick-edit";
 import { RescheduleBookingModal } from "@/components/features/bookings/reschedule-booking-modal";
 import { GlobalServiceStartProvider } from "@/components/features/bookings/global-service-start-provider";
@@ -203,7 +216,12 @@ function makeWorkspaceRow(overrides: Partial<WorkspaceBookingRow> = {}): Workspa
     services: { id: SERVICE_ID, name: "Massage", duration_minutes: 60 },
     staff: { id: STAFF_ID, full_name: "Ana Therapist", nickname: null },
     branch_resources: null,
-    booking_attendees: { id: "att-1", sequence: 1, display_name: "Actual Attendee", customer_id: null },
+    booking_attendees: {
+      id: "att-1",
+      sequence: 1,
+      display_name: "Actual Attendee",
+      customer_id: null,
+    },
     ...overrides,
   } as unknown as WorkspaceBookingRow;
 }
@@ -370,20 +388,22 @@ describe("OPS01 Pass 1 Modal, Sync & Settlement Regression Suite", () => {
     mocks.updateWorkQueueStatus.mockResolvedValue({ success: true });
     render(
       <CradleFlowBookingDialog
-        booking={{
-          id: BOOKING_ID,
-          booking_date: "2026-12-20",
-          start_time: "14:00:00",
-          end_time: "15:00:00",
-          status: "confirmed",
-          type: "walkin",
-          delivery_type: "in_spa",
-          payment_status: "unpaid",
-          amount_paid: 0,
-          price_paid: 1000,
-          customer_name: "Guest A",
-          service_name: "Massage",
-        } as CradleFlowBooking}
+        booking={
+          {
+            id: BOOKING_ID,
+            booking_date: "2026-12-20",
+            start_time: "14:00:00",
+            end_time: "15:00:00",
+            status: "confirmed",
+            type: "walkin",
+            delivery_type: "in_spa",
+            payment_status: "unpaid",
+            amount_paid: 0,
+            price_paid: 1000,
+            customer_name: "Guest A",
+            service_name: "Massage",
+          } as CradleFlowBooking
+        }
         open
         onOpenChange={vi.fn()}
         onPrimary={vi.fn()}
@@ -408,7 +428,12 @@ describe("OPS01 Pass 1 Modal, Sync & Settlement Regression Suite", () => {
     cleanup();
 
     let resolveAssign!: () => void;
-    const onAssign = vi.fn(() => new Promise<void>((res) => { resolveAssign = res; }));
+    const onAssign = vi.fn(
+      () =>
+        new Promise<void>((res) => {
+          resolveAssign = res;
+        })
+    );
     render(
       <AssignmentRecommendationCard
         candidate={{
@@ -450,7 +475,16 @@ describe("OPS01 Pass 1 Modal, Sync & Settlement Regression Suite", () => {
         deliveryType: "in_spa",
       },
       resources: [
-        { id: ROOM_ID, name: "Suite 1", type: "room", capacity: 1, isAvailable: true, isCurrent: false, isRecommended: true, warnings: [] },
+        {
+          id: ROOM_ID,
+          name: "Suite 1",
+          type: "room",
+          capacity: 1,
+          isAvailable: true,
+          isCurrent: false,
+          isRecommended: true,
+          warnings: [],
+        },
       ],
     });
 
@@ -475,7 +509,7 @@ describe("OPS01 Pass 1 Modal, Sync & Settlement Regression Suite", () => {
       expect(mocks.toastSuccess).toHaveBeenCalledWith("Customer marked as arrived.");
     });
     await waitFor(() => {
-      expect(screen.getByRole("heading", { name: "Assign Room" })).toBeTruthy();
+      expect(screen.getByRole("heading", { name: "Assign Room & Bed" })).toBeTruthy();
     });
   });
 
@@ -505,13 +539,23 @@ describe("OPS01 Pass 1 Modal, Sync & Settlement Regression Suite", () => {
           id: BOOKING_ID,
           status: "in_progress",
           booking_progress_status: "session_started",
-          booking_attendees: { id: "att-1", sequence: 1, display_name: "Guest Alpha", customer_id: null },
+          booking_attendees: {
+            id: "att-1",
+            sequence: 1,
+            display_name: "Guest Alpha",
+            customer_id: null,
+          },
         }),
         makeWorkspaceRow({
           id: "550e8400-e29b-41d4-a716-446655440031",
           status: "in_progress",
           booking_progress_status: "session_started",
-          booking_attendees: { id: "att-2", sequence: 2, display_name: "Guest Beta", customer_id: null },
+          booking_attendees: {
+            id: "att-2",
+            sequence: 2,
+            display_name: "Guest Beta",
+            customer_id: null,
+          },
         }),
       ],
     } as CrmBookingGroup;
@@ -694,7 +738,9 @@ describe("OPS01 Pass 1 Modal, Sync & Settlement Regression Suite", () => {
       />
     );
 
-    expect((screen.getByRole("button", { name: /Add Guest/i }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: /Add Guest/i }) as HTMLButtonElement).disabled).toBe(
+      true
+    );
     expect((screen.getByLabelText("Phone") as HTMLInputElement).disabled).toBe(true);
 
     const dateInput = screen.getByDisplayValue("2099-12-20") as HTMLInputElement;
@@ -736,11 +782,13 @@ describe("OPS01 Pass 1 Modal, Sync & Settlement Regression Suite", () => {
 
     render(
       <CradleFlowCompleteDialog
-        booking={{
-          id: BOOKING_ID,
-          customer_name: "Guest A",
-          service_name: "Massage",
-        } as CradleFlowBooking}
+        booking={
+          {
+            id: BOOKING_ID,
+            customer_name: "Guest A",
+            service_name: "Massage",
+          } as CradleFlowBooking
+        }
         open
         onOpenChange={vi.fn()}
         onCompleted={vi.fn()}
@@ -774,7 +822,13 @@ describe("OPS01 Pass 1 Modal, Sync & Settlement Regression Suite", () => {
         <WorkspaceSWRScopeContext.Provider value="user-1:crm:branch-1">
           <RoomAssignmentModal
             open
-            booking={{ id: BOOKING_ID, resource_id: null, booking_date: "2026-12-20", start_time: "14:00:00", end_time: "15:00:00" }}
+            booking={{
+              id: BOOKING_ID,
+              resource_id: null,
+              booking_date: "2026-12-20",
+              start_time: "14:00:00",
+              end_time: "15:00:00",
+            }}
             onOpenChange={vi.fn()}
             onAssigned={vi.fn()}
           />
@@ -789,7 +843,13 @@ describe("OPS01 Pass 1 Modal, Sync & Settlement Regression Suite", () => {
         <WorkspaceSWRScopeContext.Provider value="user-1:crm:branch-1">
           <RoomAssignmentModal
             open
-            booking={{ id: BOOKING_ID, resource_id: null, booking_date: "2026-12-21", start_time: "16:00:00", end_time: "17:00:00" }}
+            booking={{
+              id: BOOKING_ID,
+              resource_id: null,
+              booking_date: "2026-12-21",
+              start_time: "16:00:00",
+              end_time: "17:00:00",
+            }}
             onOpenChange={vi.fn()}
             onAssigned={vi.fn()}
           />
@@ -897,11 +957,21 @@ describe("OPS01 Pass 1 Modal, Sync & Settlement Regression Suite", () => {
       lines: [
         makeWorkspaceRow({
           id: BOOKING_ID,
-          booking_attendees: { id: "att-1", sequence: 1, display_name: "Guest Alpha", customer_id: null },
+          booking_attendees: {
+            id: "att-1",
+            sequence: 1,
+            display_name: "Guest Alpha",
+            customer_id: null,
+          },
         }),
         makeWorkspaceRow({
           id: BOOKING_2_ID,
-          booking_attendees: { id: "att-2", sequence: 2, display_name: "Guest Beta", customer_id: null },
+          booking_attendees: {
+            id: "att-2",
+            sequence: 2,
+            display_name: "Guest Beta",
+            customer_id: null,
+          },
         }),
       ],
     } as CrmBookingGroup;
@@ -1087,7 +1157,9 @@ describe("OPS01 Pass 1 Modal, Sync & Settlement Regression Suite", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: /^Payment/i }));
     await waitFor(() => {
-      expect(screen.getByTestId("financial-entry-mock").getAttribute("data-order-id")).toBe(ORDER_ID);
+      expect(screen.getByTestId("financial-entry-mock").getAttribute("data-order-id")).toBe(
+        ORDER_ID
+      );
     });
     expect(legacyPayFn).not.toHaveBeenCalled();
 
@@ -1104,7 +1176,9 @@ describe("OPS01 Pass 1 Modal, Sync & Settlement Regression Suite", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: /^Payment/i }));
     await waitFor(() => {
-      expect(screen.getByTestId("financial-entry-mock").getAttribute("data-order-id")).toBe(ORDER_ID);
+      expect(screen.getByTestId("financial-entry-mock").getAttribute("data-order-id")).toBe(
+        ORDER_ID
+      );
     });
     expect(legacyPayFn).not.toHaveBeenCalled();
 
@@ -1124,7 +1198,9 @@ describe("OPS01 Pass 1 Modal, Sync & Settlement Regression Suite", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: /^Manage/i }));
     await waitFor(() => {
-      expect(screen.getByTestId("financial-entry-mock").getAttribute("data-order-id")).toBe(ORDER_ID);
+      expect(screen.getByTestId("financial-entry-mock").getAttribute("data-order-id")).toBe(
+        ORDER_ID
+      );
     });
     expect(legacyPayFn).not.toHaveBeenCalled();
 
@@ -1179,7 +1255,9 @@ describe("OPS01 Pass 1 Modal, Sync & Settlement Regression Suite", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: /Manage/i }));
     await waitFor(() => {
-      expect(screen.getByTestId("financial-entry-mock").getAttribute("data-order-id")).toBe(ORDER_ID);
+      expect(screen.getByTestId("financial-entry-mock").getAttribute("data-order-id")).toBe(
+        ORDER_ID
+      );
     });
     expect(legacyPayFn).not.toHaveBeenCalled();
 
@@ -1214,7 +1292,9 @@ describe("OPS01 Pass 1 Modal, Sync & Settlement Regression Suite", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: /Take Payment/i }));
     await waitFor(() => {
-      expect(screen.getByTestId("financial-entry-mock").getAttribute("data-order-id")).toBe(ORDER_ID);
+      expect(screen.getByTestId("financial-entry-mock").getAttribute("data-order-id")).toBe(
+        ORDER_ID
+      );
     });
     expect(legacyPayFn).not.toHaveBeenCalled();
 
@@ -1247,7 +1327,9 @@ describe("OPS01 Pass 1 Modal, Sync & Settlement Regression Suite", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: /^Pay\s*▾?$/i }));
     await waitFor(() => {
-      expect(screen.getByTestId("financial-entry-mock").getAttribute("data-order-id")).toBe(ORDER_ID);
+      expect(screen.getByTestId("financial-entry-mock").getAttribute("data-order-id")).toBe(
+        ORDER_ID
+      );
     });
     expect(legacyPayFn).not.toHaveBeenCalled();
   });
@@ -1279,7 +1361,12 @@ describe("OPS01 Pass 1 Modal, Sync & Settlement Regression Suite", () => {
     const bookingsBase = {
       branchId: BRANCH_ID,
       date: "2026-12-20",
-      bookings: [makeWorkspaceRow({ resource_id: ROOM_ID, branch_resources: { id: ROOM_ID, name: "Suite 1" } })],
+      bookings: [
+        makeWorkspaceRow({
+          resource_id: ROOM_ID,
+          branch_resources: { id: ROOM_ID, name: "Suite 1" },
+        }),
+      ],
     } as unknown as CrmBookingsOperationalData;
 
     const cashFlowBase = {
@@ -1293,8 +1380,20 @@ describe("OPS01 Pass 1 Modal, Sync & Settlement Regression Suite", () => {
             amountPaid: 0,
             remainingBalance: 1000,
             payableItems: [
-              { id: "pi-1", bookingId: BOOKING_ID, description: "Massage", amount: 500, itemType: "service" },
-              { id: "pi-2", bookingId: "550e8400-e29b-41d4-a716-446655440039", description: "Guest 2", amount: 500, itemType: "service" },
+              {
+                id: "pi-1",
+                bookingId: BOOKING_ID,
+                description: "Massage",
+                amount: 500,
+                itemType: "service",
+              },
+              {
+                id: "pi-2",
+                bookingId: "550e8400-e29b-41d4-a716-446655440039",
+                description: "Guest 2",
+                amount: 500,
+                itemType: "service",
+              },
             ],
           },
         ],

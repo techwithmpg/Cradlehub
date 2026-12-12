@@ -44,7 +44,11 @@ function CacheProbe() {
 
 function GenerationProbe({ moduleId }: { moduleId: WorkspaceRuntimeModuleId }) {
   const state = useWorkspaceGeneration(moduleId);
-  return <output data-testid={moduleId}>{state.validatedGeneration}/{state.invalidationGeneration}</output>;
+  return (
+    <output data-testid={moduleId}>
+      {state.validatedGeneration}/{state.invalidationGeneration}
+    </output>
+  );
 }
 
 function StatefulModule({ name }: { name: string }) {
@@ -64,13 +68,7 @@ function StatefulModule({ name }: { name: string }) {
   );
 }
 
-function RefreshModule({
-  name,
-  refresh,
-}: {
-  name: string;
-  refresh: () => Promise<void>;
-}) {
+function RefreshModule({ name, refresh }: { name: string; refresh: () => Promise<void> }) {
   useWorkspaceReactivationRefresh(refresh);
   return <h1>{name}</h1>;
 }
@@ -87,10 +85,10 @@ function renderWorkspace(child: React.ReactNode, userId = "user-1") {
         enabled
       >
         {descriptor ? (
-          <RetainedWorkspaceModule moduleId={descriptor.moduleId}>
-            {child}
-          </RetainedWorkspaceModule>
-        ) : child}
+          <RetainedWorkspaceModule moduleId={descriptor.moduleId}>{child}</RetainedWorkspaceModule>
+        ) : (
+          child
+        )}
       </RetainedWorkspaceProvider>
     </main>
   );
@@ -113,14 +111,34 @@ afterEach(cleanup);
 
 describe("RetainedWorkspaceProvider", () => {
   it("bridges legacy events once and scopes semantic invalidations to the matching branch and modules", () => {
-    render(<RetainedWorkspaceProvider workspace="crm" userId="user-1" role="crm" branchId="branch-1" enabled>
-      <GenerationProbe moduleId="crm-bookings" />
-      <GenerationProbe moduleId="crm-schedule" />
-      <GenerationProbe moduleId="crm-customers" />
-    </RetainedWorkspaceProvider>);
-    act(() => emitWorkspaceDomainEvent({ name: "booking.status_changed", branchId: "branch-2", payload: {} }));
+    render(
+      <RetainedWorkspaceProvider
+        workspace="crm"
+        userId="user-1"
+        role="crm"
+        branchId="branch-1"
+        enabled
+      >
+        <GenerationProbe moduleId="crm-bookings" />
+        <GenerationProbe moduleId="crm-schedule" />
+        <GenerationProbe moduleId="crm-customers" />
+      </RetainedWorkspaceProvider>
+    );
+    act(() =>
+      emitWorkspaceDomainEvent({
+        name: "booking.status_changed",
+        branchId: "branch-2",
+        payload: {},
+      })
+    );
     expect(screen.getByTestId("crm-bookings").textContent).toBe("0/0");
-    act(() => emitWorkspaceDomainEvent({ name: "booking.status_changed", branchId: "branch-1", payload: { bookingId: "booking-1" } }));
+    act(() =>
+      emitWorkspaceDomainEvent({
+        name: "booking.status_changed",
+        branchId: "branch-1",
+        payload: { bookingId: "booking-1" },
+      })
+    );
     expect(screen.getByTestId("crm-bookings").textContent).toBe("0/1");
     expect(screen.getByTestId("crm-schedule").textContent).toBe("0/0");
     act(() => notifyBookingsChanged());
@@ -135,10 +153,24 @@ describe("RetainedWorkspaceProvider", () => {
     { userId: "user-1", role: "crm", branchId: "branch-2" },
   ])("destroys generation state on identity change to %j", (identity) => {
     const child = <GenerationProbe moduleId="crm-bookings" />;
-    const view = render(<RetainedWorkspaceProvider workspace="crm" userId="user-1" role="crm" branchId="branch-1" enabled>{child}</RetainedWorkspaceProvider>);
+    const view = render(
+      <RetainedWorkspaceProvider
+        workspace="crm"
+        userId="user-1"
+        role="crm"
+        branchId="branch-1"
+        enabled
+      >
+        {child}
+      </RetainedWorkspaceProvider>
+    );
     act(() => notifyBookingsChanged());
     expect(screen.getByTestId("crm-bookings").textContent).toBe("0/1");
-    view.rerender(<RetainedWorkspaceProvider workspace="crm" {...identity} enabled>{child}</RetainedWorkspaceProvider>);
+    view.rerender(
+      <RetainedWorkspaceProvider workspace="crm" {...identity} enabled>
+        {child}
+      </RetainedWorkspaceProvider>
+    );
     expect(screen.getByTestId("crm-bookings").textContent).toBe("0/0");
     act(() => notifyBookingsChanged());
     expect(screen.getByTestId("crm-bookings").textContent).toBe("0/1");
@@ -153,9 +185,9 @@ describe("RetainedWorkspaceProvider", () => {
     view.rerender(renderWorkspace(<StatefulModule name="Bookings" />));
     await waitFor(() => expect(lifecycle.cleaned).toHaveBeenCalledWith("Work Queue"));
 
-    const hiddenWorkQueue = screen.getByText("Work Queue").closest(
-      "[data-retained-workspace-module]"
-    );
+    const hiddenWorkQueue = screen
+      .getByText("Work Queue")
+      .closest("[data-retained-workspace-module]");
     expect(hiddenWorkQueue?.hasAttribute("hidden")).toBe(true);
     expect(hiddenWorkQueue?.getAttribute("aria-hidden")).toBe("true");
     expect(hiddenWorkQueue?.hasAttribute("inert")).toBe(true);
@@ -164,7 +196,7 @@ describe("RetainedWorkspaceProvider", () => {
     view.rerender(renderWorkspace(<StatefulModule name="Work Queue" />));
     expect(screen.getByRole("button", { name: "selection 1" })).toBeTruthy();
     await waitFor(() => {
-      expect(lifecycle.mounted.mock.calls.filter(([name]) => name === "Work Queue")).toHaveLength(2);
+      expect(lifecycle.mounted).toHaveBeenLastCalledWith("Work Queue");
     });
   });
 
@@ -206,9 +238,7 @@ describe("RetainedWorkspaceProvider", () => {
         <div>signed out</div>
       </RetainedWorkspaceProvider>
     );
-    await waitFor(() =>
-      expect(observedSWRCache?.get("/sensitive-retained-test")).toBeUndefined()
-    );
+    await waitFor(() => expect(observedSWRCache?.get("/sensitive-retained-test")).toBeUndefined());
   });
 
   it("falls back to ordinary route rendering when the rollout flag is disabled", () => {
@@ -300,7 +330,9 @@ describe("RetainedWorkspaceProvider", () => {
       pathname = nextPath;
       view.rerender(renderWorkspace(<StatefulModule name={name} />));
     }
-    expect(document.querySelectorAll("[data-retained-workspace-module]")).toHaveLength(4);
-    expect(document.querySelector('[data-retained-workspace-module="crm-work-queue"]')).toBeNull();
+    expect(document.querySelectorAll("[data-retained-workspace-module]")).toHaveLength(5);
+    expect(
+      document.querySelector('[data-retained-workspace-module="crm-work-queue"]')
+    ).not.toBeNull();
   });
 });

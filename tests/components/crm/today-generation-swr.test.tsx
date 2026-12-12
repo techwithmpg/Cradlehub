@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SWRConfig } from "swr";
 import { createWorkspaceGenerationStore } from "@/components/features/dashboard/workspace-generation";
 import { WorkspaceGenerationContext } from "@/components/features/dashboard/use-workspace-generation";
@@ -586,7 +586,12 @@ describe("CRM Today Generation-Aware SWR Lifecycle (PERF-2)", () => {
       fireEvent.click(checkInBtn);
     });
 
-    await waitFor(() => expect(toastErrorMock).toHaveBeenCalledWith("Therapist unavailable"));
+    await waitFor(() =>
+      expect(toastErrorMock).toHaveBeenCalledWith(
+        "Customer arrival could not be recorded",
+        expect.objectContaining({ description: "Therapist unavailable" })
+      )
+    );
     // Did NOT invalidate store
     expect(store.getSnapshot("crm-work-queue").invalidationGeneration).toBe(0);
     expect(fetcher).not.toHaveBeenCalled();
@@ -602,7 +607,14 @@ describe("CRM Today Generation-Aware SWR Lifecycle (PERF-2)", () => {
       fireEvent.click(checkInBtn);
     });
 
-    await waitFor(() => expect(toastSuccessMock).toHaveBeenCalledWith("Booking updated"));
+    await waitFor(() =>
+      expect(toastSuccessMock).toHaveBeenCalledWith(
+        "Customer arrival recorded",
+        expect.objectContaining({
+          description: expect.stringContaining("Confirm the therapist assignment"),
+        })
+      )
+    );
     // Exactly ONE invalidation triggered
     expect(store.getSnapshot("crm-work-queue").invalidationGeneration).toBe(1);
     await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
@@ -633,8 +645,14 @@ describe("CRM Today Generation-Aware SWR Lifecycle (PERF-2)", () => {
     renderComponent();
 
     // Unpaid booking displays due amount, not marked paid
-    expect(screen.getByText(/due/)).toBeDefined();
+    expect(screen.getByText(/DUE/i)).toBeDefined();
     // Paid tag is not fabricated
     expect(screen.queryByText(/All Paid/i)).toBeNull();
   });
 });
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-10-17T01:00:00Z"));
+});
+afterEach(() => vi.useRealTimers());

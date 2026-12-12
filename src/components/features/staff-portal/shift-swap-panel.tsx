@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState, useTransition } from "react";
+import { useId, useState, useTransition } from "react";
+import useSWR from "swr";
 import { useRouter } from "next/navigation";
 import { ArrowLeftRight, Check, Clock, Send, Sparkles, X } from "lucide-react";
 import { toast } from "sonner";
@@ -9,7 +10,6 @@ import {
   requestPeerShiftSwapAction,
   respondToPeerShiftSwapAction,
 } from "@/lib/schedule/shift-swap-actions";
-import type { ShiftSwapContextResult } from "@/lib/schedule/shift-coordination";
 import {
   Dialog,
   DialogContent,
@@ -23,47 +23,34 @@ import { Button } from "@/components/ui/button";
 export function StaffShiftSwapBar({ selectedDate }: { selectedDate: string }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
-  const [context, setContext] = useState<Extract<ShiftSwapContextResult, { ok: true }> | null>(
-    null
-  );
-  const [loading, setLoading] = useState(false);
   const [colleagueId, setColleagueId] = useState<string>("");
   const [note, setNote] = useState("");
   const [pending, startTransition] = useTransition();
 
   const effectiveDate = selectedDate || new Date().toISOString().slice(0, 10);
-
-  const loadContext = useCallback(async (dateToLoad: string) => {
-    setLoading(true);
-    try {
-      const res = await getShiftSwapContextAction(dateToLoad);
-      if (res.ok) {
-        setContext(res);
-        if (res.colleagues.length > 0 && !colleagueId) {
-          setColleagueId(res.colleagues[0]!.id);
-        }
-      }
-    } finally {
-      setLoading(false);
-    }
-  }, [colleagueId]);
-
-  useEffect(() => {
-    void loadContext(effectiveDate);
-  }, [effectiveDate, loadContext]);
+  const instanceId = useId();
+  const { data, error, isLoading, isValidating, mutate } = useSWR(
+    ["staff-shift-swap", instanceId, effectiveDate],
+    ([, , date]) => getShiftSwapContextAction(date)
+  );
+  const context = data?.ok ? data : null;
+  const loading = isLoading || isValidating;
+  const selectedColleagueId = context?.colleagues.some((colleague) => colleague.id === colleagueId)
+    ? colleagueId
+    : (context?.colleagues[0]?.id ?? "");
 
   const incomingSwaps = context?.pendingSwaps.filter((s) => s.direction === "incoming") ?? [];
   const outgoingSwaps = context?.pendingSwaps.filter((s) => s.direction === "outgoing") ?? [];
 
   function handleRequestSwap() {
-    if (!colleagueId) {
+    if (!selectedColleagueId || loading) {
       toast.error("Please choose a colleague to swap with.");
       return;
     }
     startTransition(async () => {
       const res = await requestPeerShiftSwapAction({
         targetDate: effectiveDate,
-        colleagueStaffId: colleagueId,
+        colleagueStaffId: selectedColleagueId,
         note,
       });
       if (!res.ok) {
@@ -73,7 +60,7 @@ export function StaffShiftSwapBar({ selectedDate }: { selectedDate: string }) {
       toast.success(res.message);
       setOpen(false);
       setNote("");
-      void loadContext(effectiveDate);
+      void mutate();
       router.refresh();
     });
   }
@@ -86,7 +73,7 @@ export function StaffShiftSwapBar({ selectedDate }: { selectedDate: string }) {
         return;
       }
       toast.success(res.message);
-      void loadContext(effectiveDate);
+      void mutate();
       router.refresh();
     });
   }
@@ -116,7 +103,9 @@ export function StaffShiftSwapBar({ selectedDate }: { selectedDate: string }) {
           </p>
           <div className="grid grid-cols-2 gap-2 rounded-xl bg-white/80 p-2.5 text-xs">
             <div>
-              <span className="text-stone-500 block">You take {swap.requesterName}'s shift:</span>
+              <span className="text-stone-500 block">
+                You take {swap.requesterName}&apos;s shift:
+              </span>
               <strong className="text-emerald-900">{swap.requesterShiftSummary}</strong>
             </div>
             <div>
@@ -124,9 +113,7 @@ export function StaffShiftSwapBar({ selectedDate }: { selectedDate: string }) {
               <strong className="text-stone-800">{swap.colleagueShiftSummary}</strong>
             </div>
           </div>
-          {swap.note ? (
-            <p className="text-xs italic text-amber-900">“{swap.note}”</p>
-          ) : null}
+          {swap.note ? <p className="text-xs italic text-amber-900">“{swap.note}”</p> : null}
           <div className="flex items-center gap-2 pt-1">
             <button
               type="button"
@@ -208,7 +195,13 @@ export function StaffShiftSwapBar({ selectedDate }: { selectedDate: string }) {
             </DialogDescription>
           </DialogHeader>
 
-          {loading || !context ? (
+          {error || (data && !data.ok) ? (
+            <p role="alert" className="py-6 text-center text-xs text-red-700">
+              {data && !data.ok
+                ? data.error
+                : "Could not load colleague schedules. Please try again."}
+            </p>
+          ) : loading || !context ? (
             <div className="py-6 text-center text-xs text-stone-500">
               Loading colleague schedules for {formattedDate}…
             </div>
@@ -216,9 +209,7 @@ export function StaffShiftSwapBar({ selectedDate }: { selectedDate: string }) {
             <div className="space-y-4 py-1">
               <div className="rounded-xl border border-[#E8E1D7] bg-[#F7F3EB]/70 p-3 text-xs">
                 <span className="text-stone-500">Your current schedule on {formattedDate}:</span>
-                <p className="mt-0.5 text-sm font-bold text-[#163A2B]">
-                  {context.myShift.summary}
-                </p>
+                <p className="mt-0.5 text-sm font-bold text-[#163A2B]">{context.myShift.summary}</p>
               </div>
 
               <div className="space-y-1.5">
@@ -231,7 +222,7 @@ export function StaffShiftSwapBar({ selectedDate }: { selectedDate: string }) {
                   </p>
                 ) : (
                   <select
-                    value={colleagueId}
+                    value={selectedColleagueId}
                     onChange={(e) => setColleagueId(e.target.value)}
                     className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2.5 text-xs font-medium text-stone-900 focus:border-[#0D5C43] focus:outline-none"
                   >
@@ -245,9 +236,7 @@ export function StaffShiftSwapBar({ selectedDate }: { selectedDate: string }) {
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-xs font-bold text-stone-800">
-                  Short Note (Optional)
-                </label>
+                <label className="text-xs font-bold text-stone-800">Short Note (Optional)</label>
                 <input
                   type="text"
                   value={note}
@@ -265,7 +254,7 @@ export function StaffShiftSwapBar({ selectedDate }: { selectedDate: string }) {
             </Button>
             <Button
               size="sm"
-              disabled={pending || !context || context.colleagues.length === 0}
+              disabled={pending || loading || Boolean(error) || !context || !selectedColleagueId}
               onClick={handleRequestSwap}
               className="bg-[#0D5C43] text-white hover:bg-[#163A2B]"
             >

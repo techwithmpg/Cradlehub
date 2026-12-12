@@ -14,7 +14,7 @@ describe("PERF-8 CRM Cash Flow retention policy", () => {
       moduleId: "crm-cash-flow",
       normalizedRoute: "/crm/cash-flow",
       stableSearchState: "date=2026-10-18&tab=ledger",
-      staleTimeMs: 10_000,
+      staleTimeMs: 60_000,
       cost: "high",
     });
   });
@@ -30,11 +30,7 @@ describe("PERF-8 CRM Cash Flow retention policy", () => {
   });
 
   it("does not match Owner Cash Flow or CRM child routes", () => {
-    expect(
-      resolveWorkspaceModule("owner", "/owner/cash-flow", "")
-    ).toBeNull();
-    expect(
-      resolveWorkspaceModule("crm", "/crm/cash-flow/history", "")
-    ).toBeNull();
+    expect(resolveWorkspaceModule("owner", "/owner/cash-flow", "")).toBeNull();
+    expect(resolveWorkspaceModule("crm", "/crm/cash-flow/history", "")).toBeNull();
   });
 });

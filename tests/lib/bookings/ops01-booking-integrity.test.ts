@@ -53,9 +53,11 @@ vi.mock("@/lib/supabase/server", () => ({
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     from: mocks.adminFrom,
-    rpc: (fn: string, args: unknown) => ({
-      range: async () => mocks.adminRpc(fn, args),
-    }),
+    rpc: (fn: string, args: unknown) => {
+      if (fn === "get_booking_bed_options" || fn === "assign_booking_bed")
+        return mocks.adminRpc(fn, args);
+      return { range: async () => mocks.adminRpc(fn, args) };
+    },
   }),
 }));
 vi.mock("@/lib/dev-bypass", () => ({
@@ -1274,14 +1276,35 @@ describe("OPS01 Release Gate: Legacy payment guard & transactional integrity sce
       return createQueryChain({ data: null, error: null });
     });
 
+    mocks.adminRpc.mockImplementation((fn: string) =>
+      fn === "get_booking_bed_options"
+        ? {
+            data: [
+              {
+                resourceId: ROOM_NEW,
+                bedId: "550e8400-e29b-41d4-a716-446655440099",
+                bedNumber: 1,
+                isCurrent: false,
+                available: true,
+                reason: null,
+              },
+            ],
+            error: null,
+          }
+        : { data: null, error: { code: "23P01", message: "Concurrent bed reservation" } }
+    );
     const res = await assignBookingRoomAction({
       bookingId: BOOKING_ID,
       resourceId: ROOM_NEW,
     });
 
     expect(res.success).toBe(false);
-    expect(res.error).toContain("selected room");
-    expect(conflictUpdate).toHaveBeenCalledTimes(1);
+    expect(res.error).toContain("treatment space");
+    expect(conflictUpdate).not.toHaveBeenCalled();
+    expect(mocks.adminRpc).toHaveBeenCalledWith(
+      "assign_booking_bed",
+      expect.objectContaining({ p_booking_id: BOOKING_ID, p_resource_id: ROOM_NEW })
+    );
   });
 
   it("tests deposit-followed-by-extension, multiple sequential extensions, duplicate concurrent rejection, and failed compensating rollback disclosure", async () => {

@@ -6,6 +6,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CrmOperationalAlertBar } from "@/components/features/notifications/crm-operational-alert-bar";
 
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+
 vi.mock("next/link", () => ({
   default: ({ href, children, ...props }: { href: string; children: React.ReactNode }) => (
     <a href={href} {...props}>
@@ -73,11 +75,12 @@ describe("CrmOperationalAlertBar (WP-06 / WP-07)", () => {
 
     render(<CrmOperationalAlertBar branchId="branch-1" role="crm" />);
 
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
     await waitFor(() => {
       expect(screen.getByText("Unresolved Previous-Day Bookings")).toBeTruthy();
     });
 
-    const link = screen.getByRole("link", { name: "Review record" });
+    const link = screen.getByRole("link", { name: "Confirm booking" });
     expect(link.getAttribute("href")).toBe("/crm/bookings?tab=needs-action&dateScope=past");
 
     fireEvent.click(
@@ -87,3 +90,4 @@ describe("CrmOperationalAlertBar (WP-06 / WP-07)", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
+vi.mock("server-only", () => ({}));

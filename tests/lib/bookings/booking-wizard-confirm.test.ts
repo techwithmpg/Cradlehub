@@ -89,7 +89,7 @@ describe("Booking Wizard Confirm & Validation Suite", () => {
     const result = validateBookingDraft(draft);
 
     expect(result.ok).toBe(false);
-    expect(result.message).toBe("Please enter your phone number.");
+    expect(result.message).toContain("Philippine mobile number");
     expect(result.focusField).toBe("phone");
 
     // Missing full name

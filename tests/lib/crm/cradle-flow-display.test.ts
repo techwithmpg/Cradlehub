@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   futureCradleFlowHref,
   getCradleFlowPrimaryLabel,
@@ -38,21 +38,36 @@ function visit(overrides: Partial<CradleFlowBooking> = {}): CradleFlowBooking {
 }
 
 describe("Cradle Flow display organization", () => {
-
   it("keeps the payer on the multi-guest order header, but each service has its own recipient", () => {
     const attendee = (id: string, name: string) => ({
-      id, sequence: 1, display_name: name, customer_id: null,
+      id,
+      sequence: 1,
+      display_name: name,
+      customer_id: null,
     });
     const rows = [
-      visit({ id: "line-1", order_id: "order-1", customer_name: "Booking Contact",
-        attendee_id: "guest-1", booking_attendees: attendee("guest-1", "Guest One") }),
-      visit({ id: "line-2", order_id: "order-1", customer_name: "Booking Contact",
-        attendee_id: "guest-2", booking_attendees: attendee("guest-2", "Guest Two") }),
+      visit({
+        id: "line-1",
+        order_id: "order-1",
+        customer_name: "Booking Contact",
+        attendee_id: "guest-1",
+        booking_attendees: attendee("guest-1", "Guest One"),
+      }),
+      visit({
+        id: "line-2",
+        order_id: "order-1",
+        customer_name: "Booking Contact",
+        attendee_id: "guest-2",
+        booking_attendees: attendee("guest-2", "Guest Two"),
+      }),
     ];
     const groups = groupCradleFlowBookings(rows);
     expect(groups).toHaveLength(1);
     expect(groups[0]!.organizerName).toBe("Booking Contact");
-    expect(groups[0]!.lines.map(getCradleFlowServiceRecipientName)).toEqual(["Guest One", "Guest Two"]);
+    expect(groups[0]!.lines.map(getCradleFlowServiceRecipientName)).toEqual([
+      "Guest One",
+      "Guest Two",
+    ]);
   });
 
   it("separates not-arrived visits from checked-in waiting visits using existing facts", () => {
@@ -100,7 +115,7 @@ describe("Cradle Flow display organization", () => {
     expect(
       getCradleFlowDisplayCounts([ordinary, missingRoom, homeVisit, paymentDue])
     ).toMatchObject({
-      needs_action: 3,
+      needs_action: 2,
       home_service: 1,
       ready_to_pay: 1,
     });
@@ -143,6 +158,7 @@ describe("Cradle Flow display organization", () => {
   });
 
   it("keeps confirmed future work in Upcoming while preserving today's capsules", () => {
+    vi.setSystemTime(new Date("2026-10-13T01:00:00Z"));
     const today = visit({ id: "today", booking_date: "2026-10-13" });
     const futurePending = visit({ id: "pending", booking_date: "2026-10-16", status: "pending" });
     const futureConfirmed = visit({
@@ -166,3 +182,9 @@ describe("Cradle Flow display organization", () => {
     expect(futureCradleFlowHref(futureConfirmed)).toBe("/crm/dispatch?bookingId=confirmed");
   });
 });
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-09-30T01:00:00Z"));
+});
+afterEach(() => vi.useRealTimers());

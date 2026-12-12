@@ -5,6 +5,11 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { BookingSessionWorkspace } from "@/components/features/bookings/booking-session-workspace";
 import type { WorkspaceBookingRow } from "@/components/features/bookings/booking-workspace-types";
 
+vi.mock("@/lib/bookings/session-extension-actions", () => ({
+  previewSessionExtensionAction: vi.fn().mockReturnValue(new Promise(() => {})),
+  commitSessionExtensionAction: vi.fn(),
+}));
+
 afterEach(() => cleanup());
 
 function booking(overrides: Partial<WorkspaceBookingRow> = {}): WorkspaceBookingRow {
@@ -85,10 +90,10 @@ describe("BookingSessionWorkspace", () => {
       )
     );
     fireEvent.click(screen.getByRole("button", { name: "+30 min" }));
-    expect(screen.getByText(/cannot yet be verified together/i)).toBeTruthy();
+    expect(await screen.findByText(/Checking therapist schedule, room availability/i)).toBeTruthy();
     expect(
-      (screen.getByRole("button", { name: "Apply Extension" }) as HTMLButtonElement).disabled
-    ).toBe(true);
+      screen.queryByRole("button", { name: /Confirm .* Extension|Auto-Swap Next Booking/i })
+    ).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Keep original end time" }));
     expect(onClose).toHaveBeenCalledOnce();
 
@@ -103,3 +108,4 @@ describe("BookingSessionWorkspace", () => {
     );
   });
 });
+vi.mock("server-only", () => ({}));

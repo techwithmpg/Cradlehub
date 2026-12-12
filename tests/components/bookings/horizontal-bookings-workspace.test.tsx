@@ -200,6 +200,7 @@ describe("Horizontal Bookings Workspace & Quick Edit Integration", () => {
           isAvailable: false,
           isCurrent: false,
           isRecommended: false,
+          reason: "Occupied",
         },
       ],
     });
@@ -240,8 +241,15 @@ describe("Horizontal Bookings Workspace & Quick Edit Integration", () => {
       start_time: "15:00:00",
       customers: { id: "cust-waiting", full_name: "Waiting Guest" },
     });
-    render(<BookingsDesktopWorkspace workspaceContext="crm" viewerRole="admin"
-      date="2026-10-29" initialQuickFilter="all" bookings={[scheduled, waiting]} />);
+    render(
+      <BookingsDesktopWorkspace
+        workspaceContext="crm"
+        viewerRole="admin"
+        date="2026-10-29"
+        initialQuickFilter="all"
+        bookings={[scheduled, waiting]}
+      />
+    );
 
     expect(screen.getByRole("tab", { name: "Today", selected: true })).toBeTruthy();
     expect(screen.getByRole("tab", { name: "In Service" })).toBeTruthy();
@@ -251,7 +259,9 @@ describe("Horizontal Bookings Workspace & Quick Edit Integration", () => {
     expect(screen.getByText("Arrived — Waiting")).toBeTruthy();
 
     fireEvent.click(screen.getAllByRole("button", { name: "Expand Elena Navarro preview" })[0]!);
-    expect(screen.getAllByRole("region", { name: "Service summary for Elena Navarro" }).length).toBeGreaterThan(0);
+    expect(
+      screen.getAllByRole("region", { name: "Service summary for Elena Navarro" }).length
+    ).toBeGreaterThan(0);
     expect(screen.queryByLabelText("Booking date")).toBeNull();
     fireEvent.click(screen.getAllByRole("button", { name: "View Details" })[0]!);
     expect(screen.getByRole("dialog")).toBeTruthy();
@@ -263,12 +273,25 @@ describe("Horizontal Bookings Workspace & Quick Edit Integration", () => {
   });
 
   it("filters CRM grid rows without changing booking records", () => {
-    render(<BookingsDesktopWorkspace workspaceContext="crm" viewerRole="admin"
-      date="2026-10-29" initialQuickFilter="all" bookings={[
-        makeBooking(),
-        makeBooking({ id: "booking-102", order_id: "ORD-102", customers: { id: "cust-2", full_name: "Second Guest" } }),
-      ]} />);
-    fireEvent.change(screen.getByRole("searchbox", { name: "Search bookings" }), { target: { value: "Second Guest" } });
+    render(
+      <BookingsDesktopWorkspace
+        workspaceContext="crm"
+        viewerRole="admin"
+        date="2026-10-29"
+        initialQuickFilter="all"
+        bookings={[
+          makeBooking(),
+          makeBooking({
+            id: "booking-102",
+            order_id: "ORD-102",
+            customers: { id: "cust-2", full_name: "Second Guest" },
+          }),
+        ]}
+      />
+    );
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search bookings" }), {
+      target: { value: "Second Guest" },
+    });
     expect(screen.getByRole("status").textContent).toContain("1 session");
     expect(screen.queryByRole("button", { name: "Elena Navarro" })).toBeNull();
     expect(screen.getAllByRole("button", { name: "Second Guest" }).length).toBeGreaterThan(0);
@@ -277,16 +300,30 @@ describe("Horizontal Bookings Workspace & Quick Edit Integration", () => {
 
   it("shows one payment action for a completed group order", () => {
     const first = makeBooking({
-      booking_progress_status: "completed", status: "completed",
-      payment_status: "unpaid", order_payment_status: "unpaid", order_amount_paid: 0,
+      booking_progress_status: "completed",
+      status: "completed",
+      payment_status: "unpaid",
+      order_payment_status: "unpaid",
+      order_amount_paid: 0,
     });
     const second = makeBooking({
-      id: "booking-102", booking_progress_status: "completed", status: "completed",
-      payment_status: "unpaid", order_payment_status: "unpaid", order_amount_paid: 0,
+      id: "booking-102",
+      booking_progress_status: "completed",
+      status: "completed",
+      payment_status: "unpaid",
+      order_payment_status: "unpaid",
+      order_amount_paid: 0,
       customers: { id: "cust-2", full_name: "Second Guest" },
     });
-    render(<BookingsDesktopWorkspace workspaceContext="crm" viewerRole="admin"
-      date="2026-10-29" initialQuickFilter="all" bookings={[first, second]} />);
+    render(
+      <BookingsDesktopWorkspace
+        workspaceContext="crm"
+        viewerRole="admin"
+        date="2026-10-29"
+        initialQuickFilter="all"
+        bookings={[first, second]}
+      />
+    );
     const panel = screen.getByRole("complementary", { name: "Service Actions" });
     expect(within(panel).getByRole("heading", { name: /Payment Due/ })).toBeTruthy();
     expect(within(panel).getAllByRole("button")).toHaveLength(1);
@@ -295,31 +332,52 @@ describe("Horizontal Bookings Workspace & Quick Edit Integration", () => {
   it("opens the three-choice Service Start dialog and records absence without starting service", async () => {
     const booking = makeBooking({ start_time: "11:59:00", payment_status: "unpaid" });
     mocks.recordBookingFollowupAction.mockResolvedValueOnce({ success: true });
-    render(<BookingsDesktopWorkspace workspaceContext="crm" viewerRole="admin"
-      date="2026-10-29" initialQuickFilter="all" bookings={[booking]} />);
+    render(
+      <BookingsDesktopWorkspace
+        workspaceContext="crm"
+        viewerRole="admin"
+        date="2026-10-29"
+        initialQuickFilter="all"
+        bookings={[booking]}
+      />
+    );
     const panel = screen.getByRole("complementary", { name: "Service Actions" });
     fireEvent.click(within(panel).getByRole("button", { name: /Elena Navarro/ }));
     const dialog = screen.getByRole("dialog");
-    expect(within(dialog).getByRole("heading", { name: "Service Start — Action Required" })).toBeTruthy();
+    expect(within(dialog).getByRole("heading", { name: "Action Required" })).toBeTruthy();
     expect(within(dialog).getByRole("button", { name: /Start Service Now/ })).toBeTruthy();
     expect(within(dialog).getByRole("button", { name: /Customer Arrived — Waiting/ })).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: /Customer Not Arrived/ }));
-    await waitFor(() => expect(mocks.recordBookingFollowupAction).toHaveBeenCalledWith({
-      bookingId: booking.id,
-      result: "not_arrived",
-      note: "Customer not yet arrived for scheduled service.",
-    }));
+    await waitFor(() =>
+      expect(mocks.recordBookingFollowupAction).toHaveBeenCalledWith({
+        bookingId: booking.id,
+        result: "not_arrived",
+        note: "Customer not yet arrived for scheduled service.",
+      })
+    );
     expect(mocks.crmStartServiceAction).not.toHaveBeenCalled();
     expect(mocks.markBookingArrivedAction).not.toHaveBeenCalled();
   });
 
   it("finds a grouped booking by another guest's name", () => {
     const first = makeBooking();
-    const second = makeBooking({ id: "booking-102", customers: { id: "cust-2", full_name: "Second Guest" } });
-    render(<BookingsDesktopWorkspace workspaceContext="crm" viewerRole="admin"
-      date="2026-10-29" initialQuickFilter="all" bookings={[first, second]} />);
+    const second = makeBooking({
+      id: "booking-102",
+      customers: { id: "cust-2", full_name: "Second Guest" },
+    });
+    render(
+      <BookingsDesktopWorkspace
+        workspaceContext="crm"
+        viewerRole="admin"
+        date="2026-10-29"
+        initialQuickFilter="all"
+        bookings={[first, second]}
+      />
+    );
     fireEvent.click(screen.getByRole("button", { name: "Grouped" }));
-    fireEvent.change(screen.getByRole("searchbox", { name: "Search bookings" }), { target: { value: "Second Guest" } });
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search bookings" }), {
+      target: { value: "Second Guest" },
+    });
     expect(screen.getByRole("status").textContent).toContain("1 booking");
     expect(screen.getAllByRole("button", { name: "Elena Navarro" }).length).toBeGreaterThan(0);
   });
@@ -373,6 +431,10 @@ describe("Horizontal Bookings Workspace & Quick Edit Integration", () => {
     // Expand first booking Quick Edit and verify preloaded booking fields
     fireEvent.click(expandButtons[0]!);
     fireEvent.click(screen.getByRole("button", { name: /Booking Details/i, expanded: false }));
+    {
+      const staffSelect = screen.queryAllByRole("combobox", { name: /Therapist/i }).at(-1);
+      if (staffSelect) fireEvent.focus(staffSelect);
+    }
     expect(await screen.findByDisplayValue("Prefers warm oil and quiet room")).toBeTruthy();
     expect((screen.getByLabelText("Booking date") as HTMLInputElement).value).toBe("2026-10-29");
     expect((screen.getByLabelText("Booking time") as HTMLInputElement).value).toBe("14:00");
@@ -381,6 +443,10 @@ describe("Horizontal Bookings Workspace & Quick Edit Integration", () => {
     const nextExpandButton = screen.getByRole("button", { name: /Expand quick edit/i });
     fireEvent.click(nextExpandButton);
     fireEvent.click(screen.getByRole("button", { name: /Booking Details/i, expanded: false }));
+    {
+      const staffSelect = screen.queryAllByRole("combobox", { name: /Therapist/i }).at(-1);
+      if (staffSelect) fireEvent.focus(staffSelect);
+    }
     expect(await screen.findByDisplayValue("Second booking note")).toBeTruthy();
     expect(screen.queryByDisplayValue("Prefers warm oil and quiet room")).toBeNull();
 
@@ -405,6 +471,10 @@ describe("Horizontal Bookings Workspace & Quick Edit Integration", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Expand quick edit/i }));
     fireEvent.click(screen.getByRole("button", { name: /Booking Details/i, expanded: false }));
+    {
+      const staffSelect = screen.queryAllByRole("combobox", { name: /Therapist/i }).at(-1);
+      if (staffSelect) fireEvent.focus(staffSelect);
+    }
 
     await waitFor(() => {
       expect(mocks.getTherapistRecommendationsAction).toHaveBeenCalled();
@@ -479,7 +549,7 @@ describe("Horizontal Bookings Workspace & Quick Edit Integration", () => {
     });
   });
 
-  it("handles multi-field partial-save failure in Quick Edit without reporting full success and retries only failed steps", async () => {
+  it("rejects atomic schedule and room failure in Quick Edit without reporting full success and retries safely", async () => {
     mocks.getRoomAssignmentOptionsAction.mockResolvedValue({
       success: true,
       notApplicable: false,
@@ -489,9 +559,8 @@ describe("Horizontal Bookings Workspace & Quick Edit Integration", () => {
       ],
     });
 
-    // First attempt: schedule succeeds, room assignment fails
-    mocks.rescheduleBookingAction.mockResolvedValueOnce({ success: true });
-    mocks.assignBookingRoomAction.mockResolvedValueOnce({
+    // The server owns schedule and room changes in one atomic operation.
+    mocks.rescheduleBookingAction.mockResolvedValueOnce({
       success: false,
       error: "Room Suite 2 was just taken by another session.",
     });
@@ -512,6 +581,10 @@ describe("Horizontal Bookings Workspace & Quick Edit Integration", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Expand quick edit/i }));
     fireEvent.click(screen.getByRole("button", { name: /Booking Details/i, expanded: false }));
+    {
+      const staffSelect = screen.queryAllByRole("combobox", { name: /Therapist/i }).at(-1);
+      if (staffSelect) fireEvent.focus(staffSelect);
+    }
 
     const timeInput = await screen.findByLabelText("Booking time");
     fireEvent.change(timeInput, { target: { value: "15:30" } });
@@ -523,34 +596,32 @@ describe("Horizontal Bookings Workspace & Quick Edit Integration", () => {
 
     await waitFor(() => {
       expect(mocks.rescheduleBookingAction).toHaveBeenCalledTimes(1);
-      expect(mocks.assignBookingRoomAction).toHaveBeenCalledTimes(1);
+      expect(mocks.assignBookingRoomAction).not.toHaveBeenCalled();
     });
 
     // Must NOT report full success or close Quick Edit
     expect(mocks.toastSuccess).not.toHaveBeenCalled();
     expect(mocks.createInhouseBookingMultiAction).not.toHaveBeenCalled();
-    expect(
-      await screen.findByText(/Partial update: Schedule saved, but room assignment failed/i)
-    ).toBeTruthy();
-    expect(onBookingsChanged).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText(/Room Suite 2 was just taken/i)).toBeTruthy();
+    expect(onBookingsChanged).not.toHaveBeenCalled();
 
-    // Retry Save Changes: schedule was already saved, so only room assignment should run
-    mocks.assignBookingRoomAction.mockResolvedValueOnce({ success: true });
+    // Retry the atomic operation after failure.
+    mocks.rescheduleBookingAction.mockResolvedValueOnce({ success: true });
     fireEvent.click(screen.getByRole("button", { name: /Save Changes/i }));
 
     await waitFor(() => {
-      expect(mocks.assignBookingRoomAction).toHaveBeenCalledTimes(2);
+      expect(mocks.assignBookingRoomAction).not.toHaveBeenCalled();
+      expect(mocks.rescheduleBookingAction).toHaveBeenCalledTimes(2);
     });
-    expect(mocks.rescheduleBookingAction).toHaveBeenCalledTimes(1);
+    expect(mocks.rescheduleBookingAction).toHaveBeenCalledTimes(2);
     expect(mocks.toastSuccess).toHaveBeenCalledWith(
       "Booking updated",
       expect.objectContaining({ description: "Changes have been saved successfully." })
     );
   });
 
-  it("handles multi-field partial-save failure in QuickBookingForm reschedule mode without closing modal or creating a duplicate booking", async () => {
-    mocks.rescheduleBookingAction.mockResolvedValueOnce({ success: true });
-    mocks.assignBookingRoomAction.mockResolvedValueOnce({
+  it("rejects atomic schedule and room failure in QuickBookingForm reschedule mode without closing modal or creating a duplicate booking", async () => {
+    mocks.rescheduleBookingAction.mockResolvedValueOnce({
       success: false,
       error: "Selected room is unavailable for that slot.",
     });
@@ -621,7 +692,7 @@ describe("Horizontal Bookings Workspace & Quick Edit Integration", () => {
 
     await waitFor(() => {
       expect(mocks.rescheduleBookingAction).toHaveBeenCalledTimes(1);
-      expect(mocks.assignBookingRoomAction).toHaveBeenCalledTimes(1);
+      expect(mocks.assignBookingRoomAction).not.toHaveBeenCalled();
     });
 
     // Must not report full success, close modal, or create a new booking
@@ -629,16 +700,19 @@ describe("Horizontal Bookings Workspace & Quick Edit Integration", () => {
     expect(onSuccess).not.toHaveBeenCalled();
     expect(onCancel).not.toHaveBeenCalled();
     expect(mocks.toastSuccess).not.toHaveBeenCalled();
-    expect(
-      await screen.findByText(/Partial update \(schedule saved\): Selected room is unavailable/i)
-    ).toBeTruthy();
+    await waitFor(() =>
+      expect(mocks.toastError).toHaveBeenCalledWith("Reschedule failed", {
+        description: "Selected room is unavailable for that slot.",
+      })
+    );
 
-    // Retry Save Changes -> only retries room assignment, then succeeds
-    mocks.assignBookingRoomAction.mockResolvedValueOnce({ success: true });
+    // Retry the atomic operation after failure.
+    mocks.rescheduleBookingAction.mockResolvedValueOnce({ success: true });
     fireEvent.click(screen.getByRole("button", { name: /Save Changes/i }));
 
     await waitFor(() => {
-      expect(mocks.assignBookingRoomAction).toHaveBeenCalledTimes(2);
+      expect(mocks.assignBookingRoomAction).not.toHaveBeenCalled();
+      expect(mocks.rescheduleBookingAction).toHaveBeenCalledTimes(2);
       expect(onSuccess).toHaveBeenCalledWith(
         expect.objectContaining({
           bookingId: "booking-101",
@@ -646,7 +720,7 @@ describe("Horizontal Bookings Workspace & Quick Edit Integration", () => {
         })
       );
     });
-    expect(mocks.rescheduleBookingAction).toHaveBeenCalledTimes(1);
+    expect(mocks.rescheduleBookingAction).toHaveBeenCalledTimes(2);
     expect(mocks.createInhouseBookingMultiAction).not.toHaveBeenCalled();
   });
 
@@ -701,6 +775,10 @@ describe("Horizontal Bookings Workspace & Quick Edit Integration", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Expand quick edit/i }));
     fireEvent.click(screen.getByRole("button", { name: /Booking Details/i, expanded: false }));
+    {
+      const staffSelect = screen.queryAllByRole("combobox", { name: /Therapist/i }).at(-1);
+      if (staffSelect) fireEvent.focus(staffSelect);
+    }
 
     // Verify all four buttons in approved order
     expect(screen.getByRole("button", { name: "Cancel Booking" })).toBeTruthy();
@@ -716,7 +794,7 @@ describe("Horizontal Bookings Workspace & Quick Edit Integration", () => {
     const reasonSelect = screen.getByRole("combobox", { name: /Reason/i });
     fireEvent.change(reasonSelect, { target: { value: "customer_requested" } });
 
-    const confirmCancelBtn = screen.getByRole("button", { name: "Cancel Booking" });
+    const confirmCancelBtn = screen.getByRole("button", { name: "Cancel Only" });
     fireEvent.click(confirmCancelBtn);
 
     await waitFor(() => {
@@ -1489,7 +1567,8 @@ describe("Horizontal Bookings Workspace & Quick Edit Integration", () => {
     const mockPaymentAction = vi.fn().mockResolvedValue({ success: true });
     const booking = makeBooking({
       id: "booking-verified-unpaid-actions",
-      order_id: "ORD-VERIFIED-UNPAID",
+      order_id: null,
+      metadata: { price_paid: 1200 },
       order_total_amount: 1200,
       order_amount_paid: 0,
       order_payment_status: "unpaid",
@@ -1551,7 +1630,9 @@ describe("Horizontal Bookings Workspace & Quick Edit Integration", () => {
     const mockPaymentAction = vi.fn().mockResolvedValue({ success: true });
     const booking = makeBooking({
       id: "booking-refreshed-paid",
-      order_id: "ORD-REFRESHED-PAID",
+      order_id: null,
+      amount_paid: 1200,
+      metadata: { price_paid: 1200 },
       order_total_amount: 1200,
       order_amount_paid: 1200,
       order_payment_status: "paid",

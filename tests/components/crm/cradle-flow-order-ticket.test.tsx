@@ -71,11 +71,11 @@ describe("Cradle Flow order ticket", () => {
         onAssignTherapist={vi.fn()}
       />
     );
-    expect(screen.getByText("Group · 2 guests")).toBeTruthy();
+    expect(screen.getByText("Group · 2 Guests · 2 Services")).toBeTruthy();
     expect(screen.getByText("In Service")).toBeTruthy();
-    expect(screen.getByText(/₱2,400.00 order total/)).toBeTruthy();
+    expect(screen.getByText("₱2,400.00")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Start Service" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Open Group" }));
+    fireEvent.click(screen.getByRole("button", { name: /Open Group/ }));
     expect(onOpenGroup).toHaveBeenCalledWith(group);
     expect(onPrimary).not.toHaveBeenCalled();
   });

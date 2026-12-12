@@ -14,17 +14,23 @@ describe("N3 popup safety contracts", () => {
     expect(bell).not.toContain("dismissNotificationAction(notification.id)");
     expect(bell).toContain("shouldPresentActionPopup(notification)");
     expect(bell).toContain("deferredRef.current.set(notification.id, notification)");
-    expect(bell).toContain('notification.status === "resolved" || notification.status === "dismissed"');
+    expect(bell).toContain(
+      'notification.status === "resolved" || notification.status === "dismissed"'
+    );
   });
   it("server dismiss only permits nonactionable active updates", () => {
-    const dismiss = queries.slice(queries.indexOf("export async function dismissNotificationAction("));
+    const dismiss = queries.slice(
+      queries.indexOf("export async function dismissNotificationAction(")
+    );
     expect(dismiss).toContain('.eq("requires_action", false)');
     expect(dismiss).toContain('.in("status", ["unread", "read"])');
     const markAll = queries.slice(
       queries.indexOf("export async function markAllNotificationsReadAction("),
       queries.indexOf("export async function dismissNotificationAction(")
     );
-    expect(markAll).toContain('.eq("requires_action", false)');
+    expect(markAll).toContain('.update({ status: "read", read_at:');
+    expect(markAll).not.toContain('status: "resolved"');
+    expect(markAll).not.toContain('status: "dismissed"');
   });
   it("isolates popup history by logged-in user and workspace", () => {
     expect(hook).toContain("presentationScope");

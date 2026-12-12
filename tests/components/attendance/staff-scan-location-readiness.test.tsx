@@ -337,8 +337,15 @@ describe("Staff QR camera handoff", () => {
     let resolveStream!: (value: MediaStream) => void;
     const stop = vi.fn();
     const stream = { getTracks: () => [{ stop }] } as unknown as MediaStream;
-    const getUserMedia = vi.fn().mockReturnValue(new Promise<MediaStream>((resolve) => { resolveStream = resolve; }));
-    Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia } });
+    const getUserMedia = vi.fn().mockReturnValue(
+      new Promise<MediaStream>((resolve) => {
+        resolveStream = resolve;
+      })
+    );
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: { getUserMedia },
+    });
     render(<StaffQrScanner returnHref="/staff" locationRequired />);
     await waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(1));
     await act(async () => {
@@ -355,33 +362,68 @@ describe("Staff QR camera handoff", () => {
     expect(getUserMedia).toHaveBeenCalledTimes(1);
   });
 
-  it.each(["hide", "unmount"] as const)("cancels pending decoded navigation on %s", async (event) => {
+  it.each([
+    ["hide", "before verification"],
+    ["unmount", "before verification"],
+    ["hide", "during verification"],
+    ["unmount", "during verification"],
+  ] as const)("cancels pending decoded navigation on %s %s", async (event, phase) => {
     vi.useFakeTimers();
+    let resolveTarget!: (result: { ok: true; target: "public_scan"; publicCode: string }) => void;
+    scanner.resolveTarget.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveTarget = resolve;
+        })
+    );
     const stop = vi.fn();
     const stream = { getTracks: () => [{ stop }] } as unknown as MediaStream;
-    Object.defineProperty(navigator, "mediaDevices", { configurable: true,
-      value: { getUserMedia: vi.fn().mockResolvedValue(stream) } });
-    Object.defineProperty(HTMLMediaElement.prototype, "play", { configurable: true, value: vi.fn().mockResolvedValue(undefined) });
-    vi.stubGlobal("BarcodeDetector", class { detect = vi.fn().mockResolvedValue([{ rawValue: "TEST-QR" }]); });
-    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => window.setTimeout(() => callback(0), 0));
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: { getUserMedia: vi.fn().mockResolvedValue(stream) },
+    });
+    Object.defineProperty(HTMLMediaElement.prototype, "play", {
+      configurable: true,
+      value: vi.fn().mockResolvedValue(undefined),
+    });
+    vi.stubGlobal(
+      "BarcodeDetector",
+      class {
+        detect = vi.fn().mockResolvedValue([{ rawValue: "TEST-QR" }]);
+      }
+    );
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) =>
+      window.setTimeout(() => callback(0), 0)
+    );
     vi.stubGlobal("cancelAnimationFrame", (id: number) => window.clearTimeout(id));
     const view = render(<StaffQrScanner returnHref="/staff" />);
-    await act(async () => { await Promise.resolve(); });
+    await act(async () => {
+      await Promise.resolve();
+    });
     const video = screen.getByRole("img", { name: "QR code viewfinder" }).querySelector("video")!;
     await act(async () => {
       fireEvent.loadedMetadata(video);
       await vi.advanceTimersByTimeAsync(1);
     });
-    expect(screen.getByText("QR Code Locked!")).toBeTruthy();
+    expect(screen.getByText("QR detected")).toBeTruthy();
+    if (phase === "during verification") {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(250);
+      });
+      expect(scanner.resolveTarget).toHaveBeenCalledOnce();
+    }
     await act(async () => {
       if (event === "unmount") view.unmount();
       else {
         Object.defineProperty(document, "hidden", { configurable: true, value: true });
         document.dispatchEvent(new Event("visibilitychange"));
       }
+      if (phase === "during verification") {
+        resolveTarget({ ok: true, target: "public_scan", publicCode: "TEST-QR" });
+      }
       await vi.advanceTimersByTimeAsync(500);
     });
-    expect(scanner.resolveTarget).not.toHaveBeenCalled();
+    if (phase === "before verification") expect(scanner.resolveTarget).not.toHaveBeenCalled();
     expect(scanner.push).not.toHaveBeenCalled();
     expect(stop).toHaveBeenCalled();
   });

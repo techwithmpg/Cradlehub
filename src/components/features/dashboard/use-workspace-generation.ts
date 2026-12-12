@@ -63,21 +63,7 @@ export function useGenerationAwareWorkspaceSWR<T>(
   const attempt = useRef<number | null>(null);
   const requestVersion = useRef(0);
   const lastKey = useRef(requestKey);
-  const lastFallbackRef = useRef<T | undefined>(fallbackData);
-  const mountedWithFallbackRef = useRef(false);
   const [failure, setFailure] = useState<{ key: string; error: unknown } | null>(null);
-
-  useLayoutEffect(() => {
-    if (
-      fallbackData !== undefined &&
-      (!mountedWithFallbackRef.current || lastFallbackRef.current !== fallbackData)
-    ) {
-      mountedWithFallbackRef.current = true;
-      lastFallbackRef.current = fallbackData;
-      store?.markClean?.(moduleId);
-      attempt.current = store?.getSnapshot(moduleId).invalidationGeneration ?? 0;
-    }
-  }, [fallbackData, moduleId, store]);
 
   useLayoutEffect(() => {
     if (lastKey.current !== requestKey) {
@@ -90,7 +76,7 @@ export function useGenerationAwareWorkspaceSWR<T>(
       requestVersion.current += 1;
       store?.cancelValidation(moduleId);
     };
-  }, [store, moduleId, requestKey, isActive, fallbackData]);
+  }, [store, moduleId, requestKey, isActive]);
 
   const { mutate } = swr;
 

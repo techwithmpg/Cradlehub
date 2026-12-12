@@ -82,3 +82,4 @@ describe("Bookings reference source routing", () => {
     expect(screen.getByText("Compact canonical workspace")).toBeTruthy();
   });
 });
+vi.mock("server-only", () => ({}));

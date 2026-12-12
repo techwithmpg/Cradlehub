@@ -12,10 +12,7 @@ import {
 import { resolveExactCrmBookingTime } from "@/lib/engine/exact-crm-booking-time";
 import { getBranchBusinessDate } from "@/lib/engine/slot-time";
 import { parseBookingTime } from "@/lib/bookings/booking-clock-time";
-import {
-  validateBookingAgainstBranchRules,
-  getBranchBookingRulesOrDefault,
-} from "@/lib/queries/branch-booking-rules";
+import { validateBookingAgainstBranchRules } from "@/lib/queries/branch-booking-rules";
 import { checkHomeServiceDispatchConflict } from "@/lib/bookings/dispatch-conflict";
 import {
   buildHomeServicePricingBreakdown,
@@ -441,54 +438,12 @@ export async function executeInhouseBookingCreation(
         };
       }
     }
-    const admin = createAdminClient();
-
-    // Parallelize all read-only pre-checks & catalog fetches in a single round-trip!
-    const [
-      rulesCheck,
-      serviceEligibility,
-      catalogServicesResult,
-      branchOverridesResult,
-      attendeeQuotes,
-    ] = await Promise.all([
-      validateBookingAgainstBranchRules({
-        branchId: resolvedBranchId,
-        bookingType: d.type,
-        date: d.date,
-        startTime,
-      }),
-      validateBranchServiceEligibility({
-        branchId: resolvedBranchId,
-        serviceIds: allServiceIds,
-        audience: "crm",
-        deliveryMode: deliveryType,
-        useAdminClient: true,
-      }),
-      admin
-        .from("services")
-        .select(
-          "id, name, price, duration_minutes, buffer_before, buffer_after, metadata, is_active, service_categories(name)"
-        )
-        .in("id", allServiceIds),
-      admin
-        .from("branch_services")
-        .select("service_id, custom_price, custom_duration_minutes")
-        .eq("branch_id", resolvedBranchId)
-        .in("service_id", allServiceIds)
-        .eq("is_active", true),
-      Promise.all(
-        attendees.map((attendee, index) =>
-          resolveBookingLineQuotes({
-            branchId: resolvedBranchId,
-            serviceIds: attendee.serviceIds,
-            serviceLines:
-              d.attendees?.[index]?.serviceLines ?? (d.attendees ? undefined : d.serviceLines),
-            audience: "crm",
-            deliveryMode: deliveryType,
-          })
-        )
-      ),
-    ]);
+    const rulesCheck = await validateBookingAgainstBranchRules({
+      branchId: resolvedBranchId,
+      bookingType: d.type,
+      date: d.date,
+      startTime,
+    });
 
     if (!rulesCheck.ok) {
       console.error("[CRM_BOOKING] branch rules failed", { ...logContext, rulesCheck });
@@ -506,6 +461,44 @@ export async function executeInhouseBookingCreation(
         retrySafety: "safe",
       };
     }
+
+    const admin = createAdminClient();
+
+    // Parallelize all read-only pre-checks & catalog fetches in a single round-trip!
+    const [serviceEligibility, catalogServicesResult, branchOverridesResult, attendeeQuotes] =
+      await Promise.all([
+        validateBranchServiceEligibility({
+          branchId: resolvedBranchId,
+          serviceIds: allServiceIds,
+          audience: "crm",
+          deliveryMode: deliveryType,
+          useAdminClient: true,
+        }),
+        admin
+          .from("services")
+          .select(
+            "id, name, price, duration_minutes, buffer_before, buffer_after, metadata, is_active, service_categories(name)"
+          )
+          .in("id", allServiceIds),
+        admin
+          .from("branch_services")
+          .select("service_id, custom_price, custom_duration_minutes")
+          .eq("branch_id", resolvedBranchId)
+          .in("service_id", allServiceIds)
+          .eq("is_active", true),
+        Promise.all(
+          attendees.map((attendee, index) =>
+            resolveBookingLineQuotes({
+              branchId: resolvedBranchId,
+              serviceIds: attendee.serviceIds,
+              serviceLines:
+                d.attendees?.[index]?.serviceLines ?? (d.attendees ? undefined : d.serviceLines),
+              audience: "crm",
+              deliveryMode: deliveryType,
+            })
+          )
+        ),
+      ]);
 
     if (!serviceEligibility.ok) {
       return {

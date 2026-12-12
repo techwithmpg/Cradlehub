@@ -323,7 +323,11 @@ function hasActiveCheckinsForDate(bookingDate: string, checkins: CheckinForScori
 }
 
 function shouldUseAttendancePreference(ctx: RecommendationContext): boolean {
-  return ctx.bookingDate === getBranchBusinessDate();
+  return (
+    ctx.bookingMode === "walkin" &&
+    !ctx.isHomeService &&
+    ctx.bookingDate === getBranchBusinessDate()
+  );
 }
 
 function getTodayCheckin(

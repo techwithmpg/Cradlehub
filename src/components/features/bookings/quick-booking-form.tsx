@@ -421,13 +421,18 @@ export function QuickBookingForm({
   const [summaryGuestPage, setSummaryGuestPage] = useState(0);
   const guestScrollRef = useRef<HTMLDivElement>(null);
   const groupBooking = additionalGuests.length > 0;
-  const organizerDraft: BookingOrderAttendeeInput = {
-    id: firstAttendeeId,
-    name: fullName.trim(),
-    isOrganizer: true,
-    serviceIds: selectedServiceIds,
-  };
-  const attendeeDrafts: BookingOrderAttendeeInput[] = [organizerDraft, ...additionalGuests];
+  const attendeeDrafts = useMemo<BookingOrderAttendeeInput[]>(
+    () => [
+      {
+        id: firstAttendeeId,
+        name: fullName.trim(),
+        isOrganizer: true,
+        serviceIds: selectedServiceIds,
+      },
+      ...additionalGuests,
+    ],
+    [firstAttendeeId, fullName, selectedServiceIds, additionalGuests]
+  );
   const visibleSummaryPage = Math.min(summaryGuestPage, Math.ceil(attendeeDrafts.length / 2) - 1);
   const allSelectedServiceIds = [
     ...new Set(attendeeDrafts.flatMap((attendee) => attendee.serviceIds)),
@@ -608,23 +613,42 @@ export function QuickBookingForm({
           const address = metadata.home_service_address;
           if (!address || typeof address !== "object" || Array.isArray(address)) continue;
           // Reuse only previously verified Google Places locations; never invent coordinates or IDs.
-          const addr = typeof address.formatted_address === "string"
-            ? address.formatted_address.trim()
-            : typeof address.full_address === "string" ? address.full_address.trim() : "";
+          const addr =
+            typeof address.formatted_address === "string"
+              ? address.formatted_address.trim()
+              : typeof address.full_address === "string"
+                ? address.full_address.trim()
+                : "";
           const { lat, lng, place_id: placeId } = address;
-          if (address.source !== "google_places" || !addr ||
-              typeof placeId !== "string" || !placeId.trim() ||
-              typeof lat !== "number" || !Number.isFinite(lat) || Math.abs(lat) > 90 ||
-              typeof lng !== "number" || !Number.isFinite(lng) || Math.abs(lng) > 180) continue;
+          if (
+            address.source !== "google_places" ||
+            !addr ||
+            typeof placeId !== "string" ||
+            !placeId.trim() ||
+            typeof lat !== "number" ||
+            !Number.isFinite(lat) ||
+            Math.abs(lat) > 90 ||
+            typeof lng !== "number" ||
+            !Number.isFinite(lng) ||
+            Math.abs(lng) > 180
+          )
+            continue;
           const addressComponents: GoogleAddressComponent[] = [];
           if (Array.isArray(address.address_components)) {
             for (const component of address.address_components) {
               if (!component || typeof component !== "object" || Array.isArray(component)) continue;
-              if (typeof component.long_name !== "string" || typeof component.short_name !== "string" || !Array.isArray(component.types)) continue;
+              if (
+                typeof component.long_name !== "string" ||
+                typeof component.short_name !== "string" ||
+                !Array.isArray(component.types)
+              )
+                continue;
               addressComponents.push({
                 long_name: component.long_name,
                 short_name: component.short_name,
-                types: component.types.filter((value): value is string => typeof value === "string"),
+                types: component.types.filter(
+                  (value): value is string => typeof value === "string"
+                ),
               });
             }
           }
@@ -1335,9 +1359,7 @@ export function QuickBookingForm({
     ]);
     // Resolve the organizer's exact therapist request before
     // moving into another guest's service configuration.
-    setActiveGuestId(
-      customerRequestedTherapist ? firstAttendeeId : id
-    );
+    setActiveGuestId(customerRequestedTherapist ? firstAttendeeId : id);
     setResourceId("");
     setFieldErrors((current) => ({ ...current, service: undefined, staffId: undefined }));
   }
@@ -1799,10 +1821,7 @@ export function QuickBookingForm({
       const incompleteGuest = additionalGuests.find(
         (guest) => guest.serviceIds.length === 0 || (guest.name?.trim().length ?? 0) < 2
       );
-      if (
-        nextErrors.staffId &&
-        (customerRequestedTherapist || hasConsultationService)
-      ) {
+      if (nextErrors.staffId && (customerRequestedTherapist || hasConsultationService)) {
         setActiveGuestId(firstAttendeeId);
       } else if (incompleteGuest) {
         setActiveGuestId(incompleteGuest.id);
@@ -2336,14 +2355,13 @@ export function QuickBookingForm({
               if (groupBooking && !isOrganizer) {
                 const waiting = guestAvailabilityPending;
                 const suggested = provisionalGuestStaff.get(attendee.id);
-                const statusText =
-                  waiting
-                    ? "Checking therapists…"
-                    : suggested
-                      ? `${suggested.nickname || suggested.fullName} · Suggested · Automatic`
-                      : attendee.serviceIds.length === 0
-                        ? "Select service first"
-                        : "Automatic assignment on Save";
+                const statusText = waiting
+                  ? "Checking therapists…"
+                  : suggested
+                    ? `${suggested.nickname || suggested.fullName} · Suggested · Automatic`
+                    : attendee.serviceIds.length === 0
+                      ? "Select service first"
+                      : "Automatic assignment on Save";
                 return (
                   <div>
                     <div
@@ -3148,7 +3166,10 @@ export function QuickBookingForm({
                           setHomeServiceAddress("");
                           setHomeServicePlace(null);
                           setHomeServiceAccessNote("");
-                          setFieldErrors((current) => ({ ...current, homeServiceAddress: undefined }));
+                          setFieldErrors((current) => ({
+                            ...current,
+                            homeServiceAddress: undefined,
+                          }));
                         }}
                         className="text-[11px] font-semibold text-[#006044] hover:underline"
                       >

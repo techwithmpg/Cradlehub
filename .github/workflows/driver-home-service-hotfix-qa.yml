@@ -81,4 +81,31 @@ jobs:
           tests/lib/home-service/confirmed-driver-notification.test.ts
           tests/lib/notifications/cradlehub-push-service-worker.test.ts
       - name: Next.js production build (requires isolated TEST Supabase environment)
-        run: pnpm build
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.TEST_SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.TEST_SUPABASE_ANON_KEY }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.TEST_SUPABASE_SERVICE_ROLE_KEY }}
+          TEST_SUPABASE_PROJECT_REF: ${{ vars.TEST_SUPABASE_PROJECT_REF }}
+        run: |
+          node --input-type=module <<'NODE'
+          const required = [
+            'NEXT_PUBLIC_SUPABASE_URL',
+            'NEXT_PUBLIC_SUPABASE_ANON_KEY',
+            'SUPABASE_SERVICE_ROLE_KEY',
+            'TEST_SUPABASE_PROJECT_REF',
+          ];
+          const missing = required.filter(name => !process.env[name]);
+          if (missing.length) {
+            console.error('Provision isolated TEST Supabase secrets and the TEST_SUPABASE_PROJECT_REF variable. Missing names:', missing.join(', '));
+            process.exit(1);
+          }
+          const url = new URL(process.env.NEXT_PUBLIC_SUPABASE_URL);
+          const ref = process.env.TEST_SUPABASE_PROJECT_REF;
+          if (!/^[a-z]{20}$/.test(ref) || ref === 'lsrbwqhvzjfpiabeolkv' ||
+              url.protocol !== 'https:' || url.hostname !== `${ref}.supabase.co` ||
+              url.username || url.password || url.port) {
+            console.error('Build requires the explicitly provisioned isolated TEST Supabase project.');
+            process.exit(1);
+          }
+          NODE
+          pnpm build
