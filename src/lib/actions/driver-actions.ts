@@ -174,4 +174,3 @@ export async function getDriverTodayTrips(driverId: string, date: string) {
   if (error) throw new Error(error.message);
   return data ?? [];
 }
-

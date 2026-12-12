@@ -576,4 +576,3 @@ export function AttendanceTodayView({
     </div>
   );
 }
-

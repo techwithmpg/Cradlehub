@@ -301,4 +301,3 @@ export async function getProspectiveDriverRecommendationsAction(
     return { success: false, error: "Failed to generate prospective driver recommendations" };
   }
 }
-

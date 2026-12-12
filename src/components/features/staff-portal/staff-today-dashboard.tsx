@@ -131,4 +131,3 @@ export function StaffTodayDashboard({ staff, bookings, date }: StaffTodayDashboa
     </div>
   );
 }
-

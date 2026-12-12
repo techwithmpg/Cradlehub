@@ -1344,6 +1344,3 @@ export function evaluateUnifiedOperationsFallback(
     evaluator_latency_ms: Math.round((performance.now() - t0) * 100) / 100,
   };
 }
-
-
-

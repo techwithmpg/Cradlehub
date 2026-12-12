@@ -281,5 +281,3 @@ export function deduplicateAndPrioritizeEvents(
     allDeduplicated: sorted,
   };
 }
-
-

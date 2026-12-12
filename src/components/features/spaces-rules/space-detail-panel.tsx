@@ -678,4 +678,3 @@ export function CrmSpaceDetailPanel({
     </div>
   );
 }
-

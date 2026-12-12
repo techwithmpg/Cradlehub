@@ -4035,5 +4035,3 @@ function inputClassName(hasError: boolean): string {
 function selectClassName(hasError: boolean): string {
   return cn(inputClassName(hasError), "appearance-auto");
 }
-
-
