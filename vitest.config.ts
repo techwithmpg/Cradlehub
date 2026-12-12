@@ -1,5 +1,5 @@
 import { fileURLToPath } from "node:url";
-import { defineConfig } from "vitest/config";
+import { configDefaults, defaultInclude, defineConfig } from "vitest/config";
 
 export default defineConfig({
   resolve: {
@@ -8,12 +8,12 @@ export default defineConfig({
     },
   },
   test: {
+    include: defaultInclude.flatMap((pattern) => [`src/${pattern}`, `tests/${pattern}`]),
     exclude: [
-      "**/node_modules/**",
+      ...configDefaults.exclude,
       "**/.next/**",
       "**/.tmp/**",
       "**/.claude/**",
-      "**/.git/**",
       "**/.worktrees/**",
       "**/.gate32-release-476bedbf/**",
     ],
