@@ -22,6 +22,7 @@ export type AttendanceScanIntentType =
   | "clock_out"
   | "early_clock_out"
   | "overtime_clock_out"
+  | "late_clock_out"
   | "already_checked_in"
   | "duplicate_scan"
   | "ambiguous_scan"
@@ -493,7 +494,11 @@ export function resolveAttendanceScanIntent(
     const latestNormalClockOut =
       toMillis(input.activeCheckin.latestNormalClockOutAt) ??
       (scheduledEnd !== null
-        ? scheduledEnd + input.settings.overtime_threshold_minutes * 60000
+        ? scheduledEnd + (
+            input.attendanceV2
+              ? (input.settings.clock_out_late_grace_minutes ?? 15)
+              : input.settings.overtime_threshold_minutes
+          ) * 60000
         : null);
     const scanAt = new Date(input.scanIso).getTime();
 
@@ -520,11 +525,17 @@ export function resolveAttendanceScanIntent(
 
     if (latestNormalClockOut !== null && scanAt > latestNormalClockOut) {
       return intent({
-        type: "overtime_clock_out",
+        type: input.attendanceV2
+          ? "late_clock_out"
+          : "overtime_clock_out",
         action: "clock_out",
         schedule,
-        title: "Overtime clock-out",
-        message: "Clock-out is after the scheduled end time.",
+        title: input.attendanceV2
+          ? "Late clock-out"
+          : "Overtime clock-out",
+        message: input.attendanceV2
+          ? "Clock-out can be recorded without granting extra working-time credit."
+          : "Clock-out is after the scheduled end time.",
       });
     }
 
@@ -663,6 +674,32 @@ export function resolveAttendanceScanIntent(
         schedule: input.schedule,
         window: clockOutWindow,
       }),
+    });
+  }
+
+  // A V2 first scan during an authorized shift can be late
+  // without representing a conflicting schedule.
+  // Earlier clock-out-window checks remain authoritative.
+  const arrival = Date.parse(input.scanIso);
+  const scheduledStart = Date.parse(schedule.scheduledStartAt ?? "");
+  const scheduledEnd = Date.parse(schedule.scheduledEndAt ?? "");
+
+  if (
+    input.attendanceV2 &&
+    input.schedule.status === "resolved" &&
+    input.schedule.isWorking &&
+    !input.schedule.isDayOff &&
+    schedule.selectedWindow &&
+    arrival > scheduledStart + input.settings.late_grace_minutes * 60_000 &&
+    arrival < scheduledEnd
+  ) {
+    return intent({
+      type: "late_clock_in",
+      action: "clock_in",
+      schedule,
+      severity: "warning",
+      title: "Late arrival recorded",
+      message: "Attendance recorded. Late arrival remains available for timing review.",
     });
   }
 

@@ -1,13 +1,44 @@
 "use client";
 
-import { isValidElement, useEffect, useState, type ReactNode } from "react";
-
-import { Activity, ChevronDown, ChevronLeft, ChevronRight, Minus } from "lucide-react";
+import {
+  isValidElement,
+  useCallback,
+  useEffect,
+  useState,
+  useTransition,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
+import { useRouter } from "next/navigation";
+import { toast } from "sonner";
+import {
+  Activity,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Loader2,
+  Minus,
+  Truck,
+  X,
+} from "lucide-react";
+import { createClient } from "@/lib/supabase/client";
+import { assignBookingDriverAction } from "@/lib/actions/driver-actions";
+import { CradleFlowFinancialEntry } from "@/components/features/crm/today/cradle-flow-financial-entry";
 
 type Presentation = {
   signature: string;
   open: boolean;
   selected: number;
+};
+
+type QuickActionState =
+  | { kind: "driver"; bookingId: string; branchId?: string; summary: string }
+  | { kind: "payment"; bookingId: string; branchId?: string; summary: string }
+  | null;
+
+type BranchDriverOption = {
+  id: string;
+  label: string;
 };
 
 function severityOf(event: unknown): string {
@@ -21,6 +52,299 @@ function severityOf(event: unknown): string {
   }
 
   return "unknown";
+}
+
+function extractEventMeta(event: unknown): {
+  title: string;
+  body: string;
+  entityId: string | null;
+  branchId: string | undefined;
+} {
+  if (typeof event !== "object" || event === null) {
+    return { title: "", body: "", entityId: null, branchId: undefined };
+  }
+  const rec = event as Record<string, unknown>;
+  const normalize12h = (s: string) => s.replace(/\b([01]?\d|2[0-3]):([0-5]\d)(?!:[0-5]\d|\s*(?:AM|PM|am|pm)\b)/g, (_m, h: string, m: string) => { const hr = Number(h); return `${hr % 12 || 12}:${m} ${hr >= 12 ? "PM" : "AM"}`; });
+  const title = normalize12h(typeof rec.title === "string" ? rec.title : "");
+  const body =
+    typeof rec.body === "string"
+      ? rec.body
+      : typeof rec.explanation === "string"
+        ? rec.explanation
+        : "";
+  const entityId = typeof rec.entityId === "string" ? rec.entityId : null;
+  const branchId = typeof rec.branchId === "string" ? rec.branchId : undefined;
+  return { title, body, entityId, branchId };
+}
+
+function PaymentIslandAction({ action, onClose, onCompleted }: {
+  action: Extract<QuickActionState, { kind: "payment" }>;
+  onClose: () => void;
+  onCompleted: () => void;
+}) {
+  const router = useRouter();
+  const [target, setTarget] = useState<{ id: string; branchId: string } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let active = true;
+    const supabase = createClient();
+    void (async () => {
+      try {
+        const { data, error } = await supabase.from("bookings")
+          .select("id, order_id, branch_id").eq("id", action.bookingId).maybeSingle();
+        if (!active) return;
+        if (error || !data || (action.branchId && data.branch_id !== action.branchId)) {
+          setError("Booking unavailable. Open Cash Flow to review the payment.");
+          return;
+        }
+        setTarget({ id: data.order_id ?? data.id, branchId: data.branch_id });
+      } catch {
+        if (active) setError("Could not load the booking. Open Cash Flow to review the payment.");
+      }
+    })();
+    return () => { active = false; };
+  }, [action.bookingId, action.branchId]);
+  if (target) return (
+    <CradleFlowFinancialEntry
+      request={{ mode: "customer_payment", orderId: target.id, branchId: target.branchId, allowLegacyCheckout: true }}
+      onClose={onClose}
+      onSuccess={onCompleted}
+      onLegacyCheckout={() => { onClose(); router.push(`/crm/bookings?bookingId=${encodeURIComponent(action.bookingId)}`); }}
+    />
+  );
+  return (
+    <div role="dialog" aria-modal="true" aria-label="Payment review" style={{ position: "fixed", inset: 0, zIndex: 80, display: "grid", placeItems: "center", background: "rgba(15,28,22,.45)", pointerEvents: "auto" }}>
+      <div style={{ background: "white", padding: 20, borderRadius: 16, maxWidth: 360 }}>
+        <p>{error ?? "Loading authorized payment workflow..."}</p>
+        {error && <button type="button" onClick={() => { onClose(); router.push("/crm/cash-flow?entry=payment"); }}>Open Cash Flow</button>}
+        <button type="button" onClick={onClose}>Close</button>
+      </div>
+    </div>
+  );
+}
+
+function QuickIslandActionModal({
+  action,
+  onClose,
+  onCompleted,
+}: {
+  action: QuickActionState;
+  onClose: () => void;
+  onCompleted: () => void;
+}) {
+  const [drivers, setDrivers] = useState<BranchDriverOption[]>([]);
+  const [selectedDriverId, setSelectedDriverId] = useState<string>("");
+  const [isPending, startTransition] = useTransition();
+
+  useEffect(() => {
+    if (!action || action.kind !== "driver") return;
+    let cancelled = false;
+    const supabase = createClient();
+    void (async () => {
+      let query = supabase
+        .from("staff")
+        .select("id, full_name, nickname, staff_type, system_role, is_active")
+        .eq("is_active", true)
+        .or("system_role.eq.driver,staff_type.eq.driver")
+        .order("full_name", { ascending: true })
+        .limit(40);
+      if (action.branchId) {
+        query = query.eq("branch_id", action.branchId);
+      }
+      const { data } = await query;
+      if (cancelled) return;
+      const list = (data ?? []).map((s) => ({
+        id: s.id,
+        label: s.nickname ? `${s.nickname} (${s.full_name})` : s.full_name,
+      }));
+      setDrivers(list);
+      const recMatch = action.summary.match(/assign driver\s+([a-z0-9_-]{1,24})/i);
+      const recCode = recMatch?.[1]?.toLowerCase();
+      const recommended = recCode
+        ? list.find((d) => d.label.toLowerCase().startsWith(recCode) || d.label.toLowerCase().includes(`(${recCode}`))
+        : undefined;
+      if (recommended) {
+        setSelectedDriverId(recommended.id);
+      } else if (list[0]) {
+        setSelectedDriverId(list[0].id);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [action]);
+
+  if (!action) return null;
+  if (action.kind === "payment") return <PaymentIslandAction key={`${action.bookingId}:${action.branchId ?? ""}`} action={action} onClose={onClose} onCompleted={onCompleted} />;
+
+  function handleSaveDriver() {
+    if (!action || action.kind !== "driver") return;
+    if (!selectedDriverId) {
+      toast.error("Select a driver first.");
+      return;
+    }
+    startTransition(async () => {
+      const res = await assignBookingDriverAction({
+        bookingId: action.bookingId,
+        driverId: selectedDriverId,
+      });
+      if (res?.success) {
+        toast.success("Driver assigned in place.");
+        onCompleted();
+        onClose();
+      } else {
+        toast.error(res?.error || "Could not assign driver.");
+      }
+    });
+  }
+
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Assign driver"
+      style={{
+        position: "fixed",
+        inset: 0,
+        zIndex: 80,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        padding: 16,
+        background: "rgba(15, 28, 22, 0.45)",
+        pointerEvents: "auto",
+      }}
+      onClick={onClose}
+    >
+      <div
+        style={{
+          width: "100%",
+          maxWidth: 420,
+          borderRadius: 18,
+          background: "#fff",
+          border: "1px solid #DCE5DF",
+          boxShadow: "0 20px 50px rgba(15, 28, 22, 0.25)",
+          overflow: "hidden",
+        }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            padding: "14px 16px",
+            borderBottom: "1px solid #E7ECE8",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <Truck size={16} color="#155A33" />
+            <strong style={{ fontSize: 14, color: "#1A241E" }}>
+              Assign Driver
+            </strong>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close modal"
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              width: 28,
+              height: 28,
+              borderRadius: 8,
+              border: "1px solid #E2E8E4",
+              background: "#F8FAF9",
+              cursor: "pointer",
+            }}
+          >
+            <X size={14} />
+          </button>
+        </div>
+
+        <div style={{ padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
+          <p style={{ fontSize: 12, color: "#4C5951", margin: 0 }}>{action.summary}</p>
+
+            <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 12 }}>
+              <span style={{ fontWeight: 600, color: "#1A241E" }}>Select Driver</span>
+              <select
+                value={selectedDriverId}
+                onChange={(e) => setSelectedDriverId(e.target.value)}
+                style={{
+                  height: 38,
+                  borderRadius: 10,
+                  border: "1px solid #CFD9D2",
+                  padding: "0 10px",
+                  fontSize: 13,
+                  background: "#fff",
+                }}
+              >
+                {drivers.length === 0 ? (
+                  <option value="">Loading branch staff/drivers...</option>
+                ) : (
+                  drivers.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.label}
+                    </option>
+                  ))
+                )}
+              </select>
+            </label>
+
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "flex-end",
+              gap: 8,
+              marginTop: 4,
+            }}
+          >
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={isPending}
+              style={{
+                height: 36,
+                padding: "0 14px",
+                borderRadius: 10,
+                border: "1px solid #DCE4DF",
+                background: "#fff",
+                fontSize: 12,
+                fontWeight: 600,
+                cursor: "pointer",
+              }}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={handleSaveDriver}
+              disabled={isPending}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 6,
+                height: 36,
+                padding: "0 16px",
+                borderRadius: 10,
+                border: "none",
+                background: "#155A33",
+                color: "#fff",
+                fontSize: 12,
+                fontWeight: 700,
+                cursor: "pointer",
+              }}
+            >
+              {isPending ? <Loader2 size={14} className="animate-spin" /> : null}
+              <span>Assign driver</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 export function CrmOperationalAlertIsland({
@@ -67,7 +391,9 @@ export function CrmOperationalAlertIsland({
     selected: 0,
   });
 
+  const router = useRouter();
   const [hovered, setHovered] = useState(false);
+  const [quickAction, setQuickAction] = useState<QuickActionState>(null);
   const [focused, setFocused] = useState(false);
 
   const sameQueue = presentation.signature === signature;
@@ -77,6 +403,55 @@ export function CrmOperationalAlertIsland({
   const selected = sameQueue ? Math.min(presentation.selected, Math.max(count - 1, 0)) : 0;
 
   const current = ordered[selected];
+
+  const handleDetailCaptureClick = useCallback(
+    (event: MouseEvent<HTMLDivElement>) => {
+      const target = event.target as HTMLElement | null;
+      const actionEl = target?.closest?.("a, button") as HTMLElement | null;
+      if (!actionEl) return;
+      const label = (actionEl.textContent ?? "").trim().toLowerCase();
+      const meta = extractEventMeta(current ? events[current.originalIndex] : null);
+      const combined = `${meta.title} ${meta.body} ${label}`.toLowerCase();
+
+      if (
+        meta.entityId &&
+        (label.includes("assign driver") ||
+          label.includes("review record") ||
+          label.includes("take action")) &&
+        (combined.includes("needs a driver") || combined.includes("assign driver"))
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+        setQuickAction({
+          kind: "driver",
+          bookingId: meta.entityId,
+          branchId: meta.branchId,
+          summary: meta.body || meta.title,
+        });
+        return;
+      }
+
+      if (
+        meta.entityId &&
+        (label.includes("record payment") ||
+          label.includes("review record") ||
+          label.includes("take action")) &&
+        (combined.includes("pending payment") ||
+          combined.includes("payment overdue") ||
+          combined.includes("unpaid"))
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+        setQuickAction({
+          kind: "payment",
+          bookingId: meta.entityId,
+          branchId: meta.branchId,
+          summary: meta.body || meta.title,
+        });
+      }
+    },
+    [current, events]
+  );
 
   useEffect(() => {
     if (!open || !canAutoMinimize || hovered || focused) {
@@ -114,8 +489,6 @@ export function CrmOperationalAlertIsland({
 
   if (!count) return null;
 
-  // Preserve the original presentation if the incoming
-  // alert cards do not provide reliable unique identities.
   if (!valid) {
     return (
       <div
@@ -325,7 +698,11 @@ export function CrmOperationalAlertIsland({
 
       {open && current && (
         <div data-cradle-island-detail>
-          <div data-cradle-island-card key={current.key}>
+          <div
+            data-cradle-island-card
+            key={current.key}
+            onClickCapture={handleDetailCaptureClick}
+          >
             {current.card}
           </div>
 
@@ -363,6 +740,12 @@ export function CrmOperationalAlertIsland({
           </div>
         </div>
       )}
+
+      <QuickIslandActionModal
+        action={quickAction}
+        onClose={() => setQuickAction(null)}
+        onCompleted={() => router.refresh()}
+      />
     </section>
   );
 }

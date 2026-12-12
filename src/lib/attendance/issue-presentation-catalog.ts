@@ -86,7 +86,7 @@ export const ATTENDANCE_ISSUE_CATALOG: Record<AttendanceIssueCategory, Attendanc
     steps: [
       "Open the staff schedule for today.",
       "Add or correct the shift only after confirming it.",
-      "Ask the staff member to scan again when the schedule is ready.",
+      "Save the corrected schedule. Attendance will automatically revalidate eligible saved scans.",
     ],
     recommendedAction: action("open_staff_schedule", "Open Staff Schedule"),
     secondaryActions: [
@@ -167,6 +167,15 @@ export const ATTENDANCE_ISSUE_CATALOG: Record<AttendanceIssueCategory, Attendanc
       action("view_latest_record", "View Latest Record"),
       action("escalate", "Escalate"),
     ],
+    severity: "warning",
+  },
+  work_time_review: {
+    title: "Working time needs review",
+    summary: "Attendance evidence is saved. Credited working hours require verification.",
+    explanation: "A working-time review is not a failed attendance scan.",
+    steps: ["Check the saved scan and schedule.", "Verify service history and reported work.", "Use an authorized correction if necessary."],
+    recommendedAction: action("correct_today_attendance", "Review Working Time"),
+    secondaryActions: [action("view_latest_record", "View Latest Record")],
     severity: "warning",
   },
   branch_assignment_review: {

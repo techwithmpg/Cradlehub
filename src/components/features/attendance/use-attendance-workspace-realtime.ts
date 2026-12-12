@@ -9,6 +9,7 @@ import { createClient } from "@/lib/supabase/client";
 
 const REFRESH_TABLES = [
   "attendance_exceptions",
+  "qr_scan_events",
   "attendance_corrections",
   "staff_devices",
   "bookings",
@@ -45,9 +46,8 @@ export function useAttendanceWorkspaceRealtime({
     const handleCheckin = (payload: { new: unknown }) => {
       if (isCompleteAttendanceCheckinRow(payload.new)) {
         callbacksRef.current.onCheckinChange(payload.new);
-      } else {
-        scheduleRefresh();
       }
+      scheduleRefresh();
     };
     channel
       .on(

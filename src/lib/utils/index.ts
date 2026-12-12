@@ -14,10 +14,16 @@ export function formatDate(date: Date | string): string {
 }
 
 export function formatTime(time: string): string {
-  const [h, m] = time.split(":").map(Number);
-  const period = (h ?? 0) >= 12 ? "PM" : "AM";
-  const display = (h ?? 0) % 12 || 12;
-  return `${display}:${String(m).padStart(2, "0")} ${period}`;
+  if (!time) return "—";
+  const trimmed = time.trim();
+  const match = trimmed.match(/(?:T|\b)(\d{1,2}):(\d{2})(?::\d{2})?/);
+  if (!match) return trimmed;
+  const hour24 = Number(match[1]);
+  const minute = match[2];
+  if (!Number.isFinite(hour24) || hour24 < 0 || hour24 > 23) return trimmed;
+  const suffix = hour24 >= 12 ? "PM" : "AM";
+  const hour12 = hour24 % 12 || 12;
+  return `${hour12}:${minute} ${suffix}`;
 }
 
 export function formatCurrency(amount: number): string {

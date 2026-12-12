@@ -147,3 +147,43 @@ describe("PERF-4 Attendance realtime row merge", () => {
     ).toBe(source);
   });
 });
+
+
+describe("Completed checkout realtime presentation", () => {
+  it("preserves successful checkout during working-time review", () => {
+    const data = workspace();
+
+    data.dailyStaffStates[0]!.issueCodes = [
+      "attendance_work_time_review",
+    ];
+
+    const actual = "2026-10-17T10:00:00Z";
+
+    const row = checkin({
+      status: "checked_out",
+      checked_out_at: actual,
+      exception_state: "open",
+      attendance_policy_snapshot: {
+        v2: {
+          version: 2,
+          creditedStartAt: "2026-10-17T00:05:00Z",
+          authorizedEndAt: "2026-10-17T09:00:00Z",
+          creditedEndAt: "2026-10-17T09:00:00Z",
+          actualClockOutAt: actual,
+          state: "review",
+          reason: "unverified_overtime",
+        },
+      },
+    });
+
+    const merged = mergeAttendanceWorkspaceCheckin(data, row);
+
+    expect(
+      merged.dailyStaffStates[0]?.operationalStatus
+    ).toBe("clocked_out");
+
+    expect(
+      merged.dailyStaffStates[0]?.actionRequired
+    ).toBe(true);
+  });
+});

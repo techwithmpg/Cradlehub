@@ -10,8 +10,13 @@ function mockTables(tables: Record<string, Array<Record<string, unknown>>>, fail
   mockCreateClient.mockResolvedValue({
     from(table: string) {
       const filters: Array<[string, unknown]> = [];
+      let selectedColumns = "";
+
       const query = {
-        select: () => query,
+        select: (columns: string) => {
+          selectedColumns = columns;
+          return query;
+        },
         limit: () => query,
         or: () => query,
         in: (column: string, values: unknown[]) => {
@@ -29,7 +34,20 @@ function mockTables(tables: Record<string, Array<Record<string, unknown>>>, fail
               Array.isArray(value) ? value.includes(row[column]) : row[column] === value
             )
           );
-          return Promise.resolve({ data, error: table === failTable ? { message: 'missing relation' } : null }).then(resolve);
+          const embeddedMovementFailure =
+            failTable === "financial_account_movements" &&
+            table === "financial_transactions" &&
+            selectedColumns.includes("financial_account_movements");
+
+          const failed =
+            table === failTable || embeddedMovementFailure;
+
+          return Promise.resolve({
+            data,
+            error: failed
+              ? { message: "missing relation" }
+              : null,
+          }).then(resolve);
         },
       };
       return query;
@@ -138,17 +156,90 @@ describe('Cash Flow mixed canonical and booking snapshots', () => {
   });
 
   it.each([
-    'financial_accounts',
-    'financial_transactions',
-    'financial_account_movements',
-    'order_payable_items',
-    'v_booking_order_financial_summaries',
-    'daily_cash_reconciliations',
-  ])('surfaces a required %s query failure instead of a zero-activity view', async (table) => {
-    mockTables({}, table);
-    await expect(getCashFlowData('branch-a', 'Main Spa', '2026-09-29'))
-      .rejects.toThrow(/Cash Flow database contract unavailable/);
-  });
+    ["financial_accounts", "financial_accounts"],
+    [
+      "financial_transactions",
+      "financial_transactions or financial_account_movements",
+    ],
+    [
+      "financial_account_movements",
+      "financial_transactions or financial_account_movements",
+    ],
+    ["bookings", "bookings"],
+    ["cash_sessions", "cash_sessions"],
+    ["daily_cash_reconciliations", "daily_cash_reconciliations"],
+  ])(
+    "rejects failed required %s reads instead of reporting zero activity",
+    async (table, relation) => {
+      mockTables({}, table);
+
+      await expect(
+        getCashFlowData("branch-a", "Main Spa", "2026-09-29")
+      ).rejects.toMatchObject({
+        name: "CashFlowRequiredDataError",
+        relation,
+      });
+    }
+  );
+
+  it.each([
+    "order_payable_items",
+    "booking_orders",
+    "v_booking_order_financial_summaries",
+  ])(
+    "rejects failed %s reads when a payable order exists",
+    async (table) => {
+      mockTables({
+        financial_accounts: [],
+        financial_expense_categories: [],
+        staff: [],
+        cash_sessions: [],
+        financial_transactions: [],
+        bookings: [{
+          id: "booking-a",
+          branch_id: "branch-a",
+          booking_date: "2026-09-29",
+          start_time: "10:00:00",
+          type: "walkin",
+          delivery_type: "in_spa",
+          status: "confirmed",
+          payment_status: "unpaid",
+          amount_paid: 0,
+          order_id: "order-a",
+          metadata: { price_paid: 800 },
+          customers: { full_name: "Customer", phone: null },
+          services: { name: "Massage", duration_minutes: 60 },
+        }],
+        booking_orders: [{
+          id: "order-a",
+          metadata: { total_amount: 800 },
+        }],
+        order_payable_items: [{
+          id: "item-a",
+          order_id: "order-a",
+          booking_id: "booking-a",
+          amount: 800,
+          description: "Massage",
+          charge_type: "service",
+          sequence: 1,
+        }],
+        v_booking_order_financial_summaries: [{
+          order_id: "order-a",
+          total_payable: 800,
+          net_allocated: 0,
+          remaining_balance: 800,
+          payment_state: "unpaid",
+        }],
+      }, table);
+
+      await expect(
+        getCashFlowData("branch-a", "Main Spa", "2026-09-29")
+      ).rejects.toMatchObject({
+        name: "CashFlowRequiredDataError",
+        relation: table,
+      });
+    }
+  );
 
   it('shows canonical money once and flags an unmatched booking without inflating Today or Day Close', async () => {
     mockTables({

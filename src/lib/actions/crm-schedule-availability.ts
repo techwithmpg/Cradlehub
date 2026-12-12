@@ -1,6 +1,10 @@
 "use server";
 
 import { z } from "zod";
+import {
+  recoverAttendanceAfterScheduleSave,
+  type ScheduleAttendanceRecoveryResult,
+} from "@/lib/attendance/schedule-recovery-service";
 import { createClient } from "@/lib/supabase/server";
 import { isDevAuthBypassEnabled } from "@/lib/dev-bypass";
 import { canonicalizeSystemRole } from "@/constants/staff";
@@ -31,6 +35,7 @@ type ScheduleActionResult =
       ok: true;
       rowsWritten: number;
       savedRows: SavedStaffScheduleRow[];
+      attendanceRecovery?: ScheduleAttendanceRecoveryResult;
     }
   | ScheduleActionFailure;
 
@@ -139,13 +144,22 @@ export async function updateCrmStaffWeeklyAvailabilityAction(
     return genericScheduleActionFailure("UNAUTHORIZED", PERMISSION_ERROR);
   }
 
-  return toWebWeeklyResult(
-    await replaceStaffWeeklySchedule(
-      contextResult.context.supabase,
-      contextResult.context.actor,
-      rawInput
-    )
+  const result = await replaceStaffWeeklySchedule(
+    contextResult.context.supabase,
+    contextResult.context.actor,
+    rawInput
   );
+
+  if (!result.ok) return toWebWeeklyResult(result);
+
+  const attendanceRecovery =
+    await recoverAttendanceAfterScheduleSave({
+      branchId,
+      actorStaffId: contextResult.context.actor.staffId,
+      savedRows: result.savedRows,
+    });
+
+  return { ...result, attendanceRecovery };
 }
 
 export async function updateCrmStaffWeeklyWindowScheduleAction(
@@ -163,13 +177,25 @@ export async function updateCrmStaffWeeklyWindowScheduleAction(
     return genericScheduleActionFailure("UNAUTHORIZED", PERMISSION_ERROR);
   }
 
-  return toWebWeeklyResult(
-    await replaceStaffWeeklyWindowSchedule(
-      contextResult.context.supabase,
-      contextResult.context.actor,
-      rawInput
-    )
+  const result = await replaceStaffWeeklyWindowSchedule(
+    contextResult.context.supabase,
+    contextResult.context.actor,
+    rawInput
   );
+
+  if (!result.ok) return toWebWeeklyResult(result);
+
+  const attendanceRecovery =
+    await recoverAttendanceAfterScheduleSave({
+      branchId,
+      actorStaffId: contextResult.context.actor.staffId,
+      savedRows: result.savedRows,
+    });
+
+  return {
+    ...result,
+    attendanceRecovery,
+  };
 }
 
 export async function upsertCrmScheduleOverrideAction(

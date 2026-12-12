@@ -14,6 +14,9 @@ import { usePathname, useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
 import {
+  requiresScannerDocumentNavigation,
+} from "@/lib/scanner/camera-navigation";
+import {
   StaffNotificationToastController,
   type IncomingStaffToastInput,
 } from "@/lib/staff-pwa/toast-notifications";
@@ -127,6 +130,22 @@ export function StaffNotificationsProvider({
                 onAction={(href) => {
                   toast.dismiss(toastId);
                   onDismiss();
+                  const destination = new URL(
+                    href,
+                    window.location.href
+                  );
+
+                  if (
+                    destination.origin === window.location.origin &&
+                    requiresScannerDocumentNavigation(
+                      window.location.pathname,
+                      destination.pathname
+                    )
+                  ) {
+                    window.location.assign(destination.href);
+                    return;
+                  }
+
                   routerRef.current.push(href);
                 }}
               />

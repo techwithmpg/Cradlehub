@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/features/staff-pwa/camera-boundary-link";
 import { ChevronRight, ClipboardList, QrCode } from "lucide-react";
 import { StaffNoticesBellLink } from "@/components/features/staff-portal/staff-notices-bell-link";
 import { staffNotificationWorkspace } from "@/lib/staff-pwa/notice-policy";

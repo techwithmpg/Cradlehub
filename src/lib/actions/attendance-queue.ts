@@ -1,6 +1,20 @@
 "use server";
 
+import { canonicalizeSystemRole } from "@/constants/staff-roles";
+import { canManageBookings } from "@/lib/auth/crm-permissions";
+import { getLayoutStaffContext } from "@/lib/queries/staff-context";
 import { createAdminClient } from "@/lib/supabase/admin";
+
+async function authorizeAttendanceQueue(branchId: string): Promise<string | null> {
+  const context = await getLayoutStaffContext();
+  if (!context) return "Unauthorized";
+  const { me } = context;
+  if (!me || !canManageBookings(me.system_role)) return "Forbidden";
+  if (canonicalizeSystemRole(me.system_role) !== "owner" && me.branch_id !== branchId) {
+    return "You can only view the attendance queue for your assigned branch.";
+  }
+  return null;
+}
 
 export type AttendanceQueueSuggestion = {
   staffId: string;
@@ -42,6 +56,9 @@ export async function getAttendanceQueueSuggestionAction(
   if (!parsed.date || typeof parsed.date !== "string") {
     return { success: false, error: "Date is required" };
   }
+
+  const accessError = await authorizeAttendanceQueue(parsed.branchId);
+  if (accessError) return { success: false, error: accessError };
 
   const admin = createAdminClient();
 
@@ -159,6 +176,9 @@ export async function getAttendanceQueueStatusAction(
     return { success: false, error: "Date is required" };
   }
 
+  const accessError = await authorizeAttendanceQueue(parsed.branchId);
+  if (accessError) return { success: false, error: accessError };
+
   const admin = createAdminClient();
 
   const { data: checkins, error: checkinsError } = await admin
@@ -186,6 +206,7 @@ export async function getAttendanceQueueStatusAction(
       .from("staff")
       .select("id, full_name, nickname")
       .eq("id", nextUpId)
+      .eq("branch_id", parsed.branchId)
       .maybeSingle();
 
     if (staffRow) {

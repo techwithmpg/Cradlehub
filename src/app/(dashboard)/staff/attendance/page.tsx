@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/features/staff-pwa/camera-boundary-link";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { QrCode } from "lucide-react";

@@ -41,6 +41,7 @@ import { cn, formatCurrency } from "@/lib/utils";
 import {
   PlacesAutocomplete,
   type PlaceSelectResult,
+  type GoogleAddressComponent,
   type PlacesAutocompleteStatus,
 } from "@/components/public/places-autocomplete";
 import {
@@ -555,6 +556,101 @@ export function QuickBookingForm({
   };
 
   const isHomeService = mode === "home_service";
+  const [savedCustomerPlaces, setSavedCustomerPlaces] = useState<
+    Array<{
+      key: string;
+      formattedAddress: string;
+      lat: number;
+      lng: number;
+      placeId: string;
+      accessNote: string;
+      addressComponents: GoogleAddressComponent[];
+      mapUrl: string;
+    }>
+  >([]);
+
+  useEffect(() => {
+    const customerId = selectedCustomer?.id;
+    if (!isHomeService || !customerId) {
+      setSavedCustomerPlaces([]);
+      return;
+    }
+    let cancelled = false;
+    setSavedCustomerPlaces([]);
+    void (async () => {
+      try {
+        const { createClient } = await import("@/lib/supabase/client");
+        const supabase = createClient();
+        const { data } = await supabase
+          .from("bookings")
+          .select("id, metadata, booking_date")
+          .eq("customer_id", customerId)
+          .eq("branch_id", branchId)
+          .eq("delivery_type", "home_service")
+          .order("booking_date", { ascending: false })
+          .limit(10);
+
+        if (cancelled || !data) return;
+        const seen = new Set<string>();
+        const places: Array<{
+          key: string;
+          formattedAddress: string;
+          lat: number;
+          lng: number;
+          placeId: string;
+          accessNote: string;
+          addressComponents: GoogleAddressComponent[];
+          mapUrl: string;
+        }> = [];
+        for (const row of data) {
+          const metadata = row.metadata;
+          if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) continue;
+          const address = metadata.home_service_address;
+          if (!address || typeof address !== "object" || Array.isArray(address)) continue;
+          // Reuse only previously verified Google Places locations; never invent coordinates or IDs.
+          const addr = typeof address.formatted_address === "string"
+            ? address.formatted_address.trim()
+            : typeof address.full_address === "string" ? address.full_address.trim() : "";
+          const { lat, lng, place_id: placeId } = address;
+          if (address.source !== "google_places" || !addr ||
+              typeof placeId !== "string" || !placeId.trim() ||
+              typeof lat !== "number" || !Number.isFinite(lat) || Math.abs(lat) > 90 ||
+              typeof lng !== "number" || !Number.isFinite(lng) || Math.abs(lng) > 180) continue;
+          const addressComponents: GoogleAddressComponent[] = [];
+          if (Array.isArray(address.address_components)) {
+            for (const component of address.address_components) {
+              if (!component || typeof component !== "object" || Array.isArray(component)) continue;
+              if (typeof component.long_name !== "string" || typeof component.short_name !== "string" || !Array.isArray(component.types)) continue;
+              addressComponents.push({
+                long_name: component.long_name,
+                short_name: component.short_name,
+                types: component.types.filter((value): value is string => typeof value === "string"),
+              });
+            }
+          }
+          const norm = addr.toLowerCase();
+          if (seen.has(norm)) continue;
+          seen.add(norm);
+          places.push({
+            key: row.id,
+            formattedAddress: addr,
+            lat,
+            lng,
+            placeId,
+            accessNote: typeof address.access_note === "string" ? address.access_note.trim() : "",
+            addressComponents,
+            mapUrl: `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`,
+          });
+        }
+        setSavedCustomerPlaces(places);
+      } catch {
+        // Ignore lookup failure; user can still search a new address
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isHomeService, selectedCustomer?.id, branchId]);
   const initialSelectedServiceIds = useMemo(
     () => (initialServiceId ? [initialServiceId] : []),
     [initialServiceId]
@@ -1237,8 +1333,11 @@ export function QuickBookingForm({
         serviceIds: [],
       },
     ]);
-    setActiveGuestId(id);
-    setGuestSelectedStaffIds({});
+    // Resolve the organizer's exact therapist request before
+    // moving into another guest's service configuration.
+    setActiveGuestId(
+      customerRequestedTherapist ? firstAttendeeId : id
+    );
     setResourceId("");
     setFieldErrors((current) => ({ ...current, service: undefined, staffId: undefined }));
   }
@@ -1700,8 +1799,15 @@ export function QuickBookingForm({
       const incompleteGuest = additionalGuests.find(
         (guest) => guest.serviceIds.length === 0 || (guest.name?.trim().length ?? 0) < 2
       );
-      if (incompleteGuest) {
+      if (
+        nextErrors.staffId &&
+        (customerRequestedTherapist || hasConsultationService)
+      ) {
+        setActiveGuestId(firstAttendeeId);
+      } else if (incompleteGuest) {
         setActiveGuestId(incompleteGuest.id);
+      } else if (nextErrors.service) {
+        setActiveGuestId(firstAttendeeId);
       }
       if (incompleteGuest && guestScrollRef.current) {
         guestScrollRef.current.scrollTop = guestScrollRef.current.scrollHeight;
@@ -2231,15 +2337,13 @@ export function QuickBookingForm({
                 const waiting = guestAvailabilityPending;
                 const suggested = provisionalGuestStaff.get(attendee.id);
                 const statusText =
-                  index >= 4
-                    ? "Layout preview · availability not checked"
-                    : waiting
-                      ? "Checking therapists…"
-                      : suggested
-                        ? `${suggested.nickname || suggested.fullName} · Suggested · Automatic`
-                        : attendee.serviceIds.length === 0
-                          ? "Select service first"
-                          : "Automatic assignment on Save";
+                  waiting
+                    ? "Checking therapists…"
+                    : suggested
+                      ? `${suggested.nickname || suggested.fullName} · Suggested · Automatic`
+                      : attendee.serviceIds.length === 0
+                        ? "Select service first"
+                        : "Automatic assignment on Save";
                 return (
                   <div>
                     <div
@@ -2368,9 +2472,22 @@ export function QuickBookingForm({
                       <button
                         type="button"
                         onClick={() => {
+                          setActiveGuestId(firstAttendeeId);
+                          setSummaryGuestPage(0);
                           setAdditionalGuests([]);
                           setGuestSelectedStaffIds({});
-                          setFieldErrors((current) => ({ ...current, staffId: undefined }));
+                          setLineQuotes((current) =>
+                            Object.fromEntries(
+                              Object.entries(current).filter(([key]) =>
+                                key.startsWith(`${firstAttendeeId}:`)
+                              )
+                            )
+                          );
+                          setFieldErrors((current) => ({
+                            ...current,
+                            staffId: undefined,
+                            service: undefined,
+                          }));
                         }}
                         disabled={isSaving}
                         className="rounded border border-amber-400 bg-white px-2 py-1 text-[11px] font-medium text-amber-900 hover:bg-amber-100"
@@ -3022,7 +3139,67 @@ export function QuickBookingForm({
               {/* Destination coordinates remain tied to a verified Places result. */}
               {isHomeService ? (
                 <div className="min-w-0 space-y-1.5">
-                  <FieldLabel icon={<MapPin size={14} />} label="Service Location" />
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <FieldLabel icon={<MapPin size={14} />} label="Service Location" />
+                    {savedCustomerPlaces.length > 0 ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setHomeServiceAddress("");
+                          setHomeServicePlace(null);
+                          setHomeServiceAccessNote("");
+                          setFieldErrors((current) => ({ ...current, homeServiceAddress: undefined }));
+                        }}
+                        className="text-[11px] font-semibold text-[#006044] hover:underline"
+                      >
+                        + Enter new location
+                      </button>
+                    ) : null}
+                  </div>
+                  {savedCustomerPlaces.length > 0 ? (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[10px] font-medium text-[var(--cs-text-muted)]">
+                        Saved:
+                      </span>
+                      {savedCustomerPlaces.map((saved) => {
+                        const isActive =
+                          homeServicePlace?.formattedAddress.toLowerCase() ===
+                          saved.formattedAddress.toLowerCase();
+                        return (
+                          <button
+                            key={saved.key}
+                            type="button"
+                            onClick={() => {
+                              setHomeServiceAddress(saved.formattedAddress);
+                              setHomeServiceAccessNote(saved.accessNote);
+                              setHomeServicePlace({
+                                placeId: saved.placeId,
+                                formattedAddress: saved.formattedAddress,
+                                lat: saved.lat,
+                                lng: saved.lng,
+                                mapUrl: saved.mapUrl,
+                                addressComponents: saved.addressComponents,
+                                source: "google_places",
+                              });
+                              setFieldErrors((current) => ({
+                                ...current,
+                                homeServiceAddress: undefined,
+                              }));
+                            }}
+                            className={cn(
+                              "max-w-[260px] truncate rounded-full border px-2.5 py-1 text-[11px] font-medium transition",
+                              isActive
+                                ? "border-[#006044] bg-[#EAF6EE] text-[#163E32]"
+                                : "border-[#DCE4DF] bg-[#FAF8F5] text-[#493F37] hover:bg-[#F0ECE5]"
+                            )}
+                            title={saved.formattedAddress}
+                          >
+                            {saved.formattedAddress}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : null}
                   <PlacesAutocomplete
                     value={homeServiceAddress}
                     onChange={setHomeServiceAddress}

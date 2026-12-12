@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import {
   Camera,
   CameraOff,
-  CheckCircle2,
+
   Flashlight,
   Loader2,
   QrCode,
@@ -242,13 +242,13 @@ function Viewfinder({
         <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-2.5 bg-[#0E2B20]/70 backdrop-blur-[2px]">
           <div className="flex h-14 w-14 items-center justify-center rounded-full border border-emerald-300 bg-emerald-500/20">
             {state === "code_detected" ? (
-              <CheckCircle2 size={30} className="text-emerald-300" aria-hidden="true" />
+              <QrCode size={30} className="text-emerald-300" aria-hidden="true" />
             ) : (
               <Loader2 size={28} className="animate-spin text-emerald-200" aria-hidden="true" />
             )}
           </div>
           <span className="rounded-full bg-black/55 px-3.5 py-1 text-xs font-semibold text-emerald-100">
-            {state === "code_detected" ? "QR Code Locked!" : "Verifying…"}
+            {state === "code_detected" ? "QR detected" : "Verifying…"}
           </span>
         </div>
       )}

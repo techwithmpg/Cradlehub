@@ -25,16 +25,31 @@ vi.mock("@/lib/supabase/admin", () => ({
     throw new Error("Test must use its explicitly supplied scoped client");
   }),
 }));
-vi.mock("@/lib/engine/slot-time", () => ({
+vi.mock("@/lib/engine/slot-time", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/engine/slot-time")>()),
   getBranchBusinessDate: () => "2026-11-09",
 }));
 vi.mock("@/app/(dashboard)/crm/waitlist/actions", () => ({
   getWaitlistAction: queries.getWaitlistAction,
 }));
 
+function waitlistQuery() {
+  return {
+    select: vi.fn().mockReturnThis(),
+    eq: vi.fn().mockReturnThis(),
+    order: vi.fn().mockReturnThis(),
+    limit: vi.fn().mockResolvedValue({
+      data: [],
+      error: null,
+    }),
+  };
+}
 function scopedClient(): SupabaseClient<Database> {
   return {
-    from: (table: string) => ({
+    from: (table: string) =>
+      table === "waitlist_requests"
+        ? waitlistQuery()
+        : ({
       select: () => ({
         eq: () => ({
           eq: () => ({

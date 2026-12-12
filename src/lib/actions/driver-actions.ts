@@ -56,7 +56,7 @@ export async function assignBookingDriverAction(rawInput: unknown): Promise<{
     ctx.supabase,
     {
       staffId: ctx.me.id,
-      branchId: ctx.me.branch_id,
+      branchId: ctx.me.branch_id ?? "",
       role: ctx.me.system_role,
       // Preserve current hosted behavior: owners may operate cross-branch.
       allowOwnerCrossBranch: true,

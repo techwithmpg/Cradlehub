@@ -52,8 +52,8 @@ describe("Cradle Flow single-service recipient identity", () => {
     expect(screen.queryByRole("button", { name: "Booking Contact" })).toBeNull();
     expect(screen.getByText("Swedish Massage 90min")).toBeTruthy();
     expect(screen.getByText("Guest")).toBeTruthy();
-    expect(screen.getByText("Booked by:")).toBeTruthy();
-    expect(screen.getByText(/Booked by:.*Booking Contact/)).toBeTruthy();
+    expect(screen.getByText("Booked by")).toBeTruthy();
+    expect(screen.getByText("Booking Contact")).toBeTruthy();
   });
   it("shows the financial order payable after a discount, not the earlier quote", () => {
     const booking = {
@@ -83,9 +83,10 @@ describe("Cradle Flow single-service recipient identity", () => {
         onAssignTherapist={vi.fn()}
       />
     );
-    expect(screen.getByText("order payable")).toBeTruthy();
     expect(screen.getByText("₱560.00")).toBeTruthy();
+    expect(screen.getByText("PAID", { exact: true })).toBeTruthy();
     expect(screen.queryByText("₱700.00")).toBeNull();
+    expect(screen.queryByText(/₱140\.00\s+DUE/i)).toBeNull();
   });
 
 });

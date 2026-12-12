@@ -468,3 +468,27 @@ describe("CRM Open-Close attendance schedule", () => {
     }
   });
 });
+
+
+describe("V2 delayed clock-out", () => {
+  it("accepts delayed departure without classifying it as overtime", () => {
+    const result = resolveAttendanceScanIntent(
+      input({
+        attendanceV2: true,
+        scanIso: "2026-07-10T11:00:00.000Z",
+        scanTime: "19:00:00",
+        activeCheckin: {
+          checkedInAt: "2026-07-10T01:00:00.000Z",
+          scheduledStartAt: "2026-07-10T01:00:00.000Z",
+          scheduledEndAt: "2026-07-10T10:00:00.000Z",
+          earliestNormalClockOutAt: "2026-07-10T09:55:00.000Z",
+          latestNormalClockOutAt: "2026-07-10T10:15:00.000Z",
+        },
+      })
+    );
+
+    expect(result.type).toBe("late_clock_out");
+    expect(result.action).toBe("clock_out");
+    expect(result.shouldWriteAttendance).toBe(true);
+  });
+});

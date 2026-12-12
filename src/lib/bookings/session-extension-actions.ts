@@ -9,6 +9,7 @@ import { isDevAuthBypassEnabled, getDevBypassLayoutStaff } from "@/lib/dev-bypas
 import { resolveExactCrmBookingTime } from "@/lib/engine/exact-crm-booking-time";
 import { bookingBlocksAvailability } from "@/lib/bookings/hold-status";
 import { rangesOverlap, timeToMinutes } from "@/lib/engine/slot-time";
+import { formatTime12h } from "@/lib/utils/time-format";
 import { createOrUpdateNotification } from "@/lib/notifications/workflow-notifications-store";
 import { logError } from "@/lib/logger";
 import { revalidateOperationalBookingSurfaces } from "@/lib/bookings/revalidate-booking-surfaces";
@@ -295,7 +296,7 @@ export async function previewSessionExtensionAction(input: {
         newTotalPrice,
         resolution: {
           kind: "blocked",
-          reason: `${roomRow?.name ?? "The assigned room"} reaches full capacity (${roomCap}) including ${roomResetMins}m turnover reset between ${currentEndTime.slice(0, 5)} and ${newEndTime.slice(0, 5)}.`,
+          reason: `${roomRow?.name ?? "The assigned room"} reaches full capacity (${roomCap}) including ${roomResetMins}m turnover reset between ${formatTime12h(currentEndTime)} and ${formatTime12h(newEndTime)}.`,
         },
       };
     }
@@ -317,7 +318,7 @@ export async function previewSessionExtensionAction(input: {
       newTotalPrice,
       resolution: {
         kind: "clear",
-        summary: `Ready to extend by +${extraMinutes} min (until ${newEndTime.slice(0, 5)}).`,
+        summary: `Ready to extend by +${extraMinutes} min (until ${formatTime12h(newEndTime)}).`,
       },
     };
   }
@@ -345,7 +346,7 @@ export async function previewSessionExtensionAction(input: {
       newTotalPrice,
       resolution: {
         kind: "clear",
-        summary: `Therapist and room are available until ${newEndTime.slice(0, 5)}. Checkout balance will update automatically (+₱${additionalPrice.toFixed(2)}).`,
+        summary: `Therapist and room are available until ${formatTime12h(newEndTime)}. Checkout balance will update automatically (+₱${additionalPrice.toFixed(2)}).`,
       },
     };
   }
@@ -414,7 +415,7 @@ export async function previewSessionExtensionAction(input: {
       newTotalPrice,
       resolution: {
         kind: "blocked",
-        reason: `Therapist has an upcoming booking at ${nextBooking.start_time.slice(0, 5)} (${nextCustomerName}).`,
+        reason: `Therapist has an upcoming booking at ${formatTime12h(nextBooking.start_time)} (${nextCustomerName}).`,
       },
     };
   }
@@ -449,7 +450,7 @@ export async function previewSessionExtensionAction(input: {
       newTotalPrice,
       resolution: {
         kind: "blocked",
-        reason: `Therapist is booked at ${nextBooking.start_time.slice(0, 5)} for ${nextCustomerName}, and no other qualified therapist is free to take over that appointment.`,
+        reason: `Therapist is booked at ${formatTime12h(nextBooking.start_time)} for ${nextCustomerName}, and no other qualified therapist is free to take over that appointment.`,
       },
     };
   }
@@ -470,14 +471,14 @@ export async function previewSessionExtensionAction(input: {
       kind: "domino_auto_swap",
       conflictingBookingId: nextBooking.id,
       conflictingCustomerName: nextCustomerName,
-      conflictingStartTime: nextBooking.start_time.slice(0, 5),
+      conflictingStartTime: formatTime12h(nextBooking.start_time),
       replacementStaffId: replacement.staffId,
       replacementStaffName: replacement.fullName,
       replacementStatusLabel: replacement.statusLabel,
       wasCustomerRequested,
       summary: wasCustomerRequested
-        ? `Note: ${nextCustomerName} (${nextBooking.start_time.slice(0, 5)}) requested this therapist, but ${replacement.fullName} (${replacement.statusLabel}) can cover if approved.`
-        : `Smart Auto-Swap Ready: ${nextCustomerName}'s ${nextBooking.start_time.slice(0, 5)} appointment ("Any Therapist") will automatically move to ${replacement.fullName} (${replacement.statusLabel}).`,
+        ? `Note: ${nextCustomerName} (${formatTime12h(nextBooking.start_time)}) requested this therapist, but ${replacement.fullName} (${replacement.statusLabel}) can cover if approved.`
+        : `Smart Auto-Swap Ready: ${nextCustomerName}'s ${formatTime12h(nextBooking.start_time)} appointment ("Any Therapist") will automatically move to ${replacement.fullName} (${replacement.statusLabel}).`,
     },
   };
 }
@@ -883,7 +884,7 @@ export async function commitSessionExtensionAction(input: {
       actorStaffId: operator.id,
       type: "booking_status_changed",
       title: `Session Extended +${preview.extraMinutes} min`,
-      body: `${custName}'s session has been extended by +${preview.extraMinutes} min (new finish time: ${preview.newEndTime.slice(0, 5)}).`,
+      body: `${custName}'s session has been extended by +${preview.extraMinutes} min (new finish time: ${formatTime12h(preview.newEndTime)}).`,
       entityType: "booking",
       entityId: booking.id,
       actionHref: "/staff-portal",

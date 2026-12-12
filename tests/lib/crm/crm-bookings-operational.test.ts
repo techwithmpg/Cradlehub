@@ -17,10 +17,10 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/lib/queries/crm-context", () => ({
   getFrontDeskContext: mocks.getFrontDeskContext,
 }));
-vi.mock("@/lib/engine/slot-time", () => ({
+vi.mock("@/lib/engine/slot-time", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/engine/slot-time")>()),
   getBranchBusinessDate: mocks.getBranchBusinessDate,
-  addDaysToYmd: (ymd: string, days: number) =>
-    new Date(Date.parse(`${ymd}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10),
+
 }));
 vi.mock("@/lib/queries/bookings", () => ({
   getCrmBookingsCommandCenterRows: mocks.getCrmBookingsCommandCenterRows,
@@ -66,6 +66,24 @@ function setupAdminMock(options?: {
     from: vi.fn((table: string) => {
       if (table === "bookings") {
         return query;
+      }
+
+      if (table === "waitlist_requests") {
+        return {
+          select: vi.fn().mockReturnThis(),
+          eq: vi.fn().mockReturnThis(),
+          order: vi.fn().mockReturnThis(),
+          limit: vi.fn(async () => {
+            const result = await mocks.getWaitlistAction();
+
+            return {
+              data: result.data,
+              error: result.ok
+                ? null
+                : { message: "Waitlist unavailable" },
+            };
+          }),
+        };
       }
       if (table === "v_booking_order_financial_summaries") {
         return {

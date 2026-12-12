@@ -121,7 +121,27 @@ export function StatusPill({ value, tone }: { value: string; tone?: AttendanceTo
   );
 }
 
-export function StaffAvatar({ name, className }: { name: string; className?: string }) {
+export function StaffAvatar({
+  name,
+  avatarUrl,
+  className,
+}: {
+  name: string;
+  avatarUrl?: string | null;
+  className?: string;
+}) {
+  if (avatarUrl) {
+    return (
+      <img
+        src={avatarUrl}
+        alt={name}
+        className={cn(
+          "size-8 shrink-0 rounded-full object-cover border border-[var(--cs-border-soft)]",
+          className
+        )}
+      />
+    );
+  }
   return (
     <span
       className={cn(

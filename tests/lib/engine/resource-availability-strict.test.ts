@@ -3,7 +3,7 @@ import { fakeDatabase } from "../../helpers/stage08a-db";
 vi.mock("server-only", () => ({}));
 const mocks = vi.hoisted(() => ({ admin: vi.fn() }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: mocks.admin }));
-import { isResourceAvailable, allocateResourcesForAttendees } from "@/lib/engine/resource-availability";
+import { isResourceAvailable, getResourceAvailabilityDetail, allocateResourcesForAttendees } from "@/lib/engine/resource-availability";
 let db: ReturnType<typeof fakeDatabase>;
 const args = { resourceId: "room", date: "2026-10-10", startTime: "10:00", endTime: "11:00" };
 beforeEach(() => {
@@ -60,4 +60,110 @@ it("rejects an attendee when only inactive mapped rooms remain", async () => {
     windows: [{ startTime: "10:00", endTime: "11:00" }],
     eligibleResourceIdsByWindow: [["room-a"]],
   })).toBeNull();
+});
+
+
+it("exposes remaining capacity in a partially reserved room", async () => {
+  db = fakeDatabase({
+    branch_resources: [{ id: "room", capacity: 2 }],
+    bookings: [{
+      id: "booking-1",
+      resource_id: "room",
+      booking_date: args.date,
+      start_time: "10:00",
+      end_time: "11:00",
+      status: "confirmed",
+      hold_expires_at: null,
+    }],
+  });
+
+  mocks.admin.mockReturnValue(db.client);
+
+  expect(await getResourceAvailabilityDetail(
+    args, { throwOnError: true }
+  )).toEqual({
+    available: true,
+    remainingCapacity: 1,
+  });
+});
+
+it("reports zero remaining capacity for a fully reserved room", async () => {
+  db = fakeDatabase({
+    branch_resources: [{ id: "room", capacity: 2 }],
+    bookings: ["booking-1", "booking-2"].map(id => ({
+      id,
+      resource_id: "room",
+      booking_date: args.date,
+      start_time: "10:00",
+      end_time: "11:00",
+      status: "confirmed",
+      hold_expires_at: null,
+    })),
+  });
+
+  mocks.admin.mockReturnValue(db.client);
+
+  expect(await getResourceAvailabilityDetail(
+    args, { throwOnError: true }
+  )).toEqual({
+    available: false,
+    remainingCapacity: 0,
+  });
+});
+
+it("excludes the current booking when changing its room", async () => {
+  db = fakeDatabase({
+    branch_resources: [{ id: "room", capacity: 2 }],
+    bookings: [{
+      id: "current-booking",
+      resource_id: "room",
+      booking_date: args.date,
+      start_time: "10:00",
+      end_time: "11:00",
+      status: "confirmed",
+      hold_expires_at: null,
+    }],
+  });
+
+  mocks.admin.mockReturnValue(db.client);
+
+  expect(await getResourceAvailabilityDetail({
+    ...args,
+    excludeBookingId: "current-booking",
+  }, { throwOnError: true })).toEqual({
+    available: true,
+    remainingCapacity: 2,
+  });
+});
+
+it("does not count cancelled bookings against capacity", async () => {
+  db = fakeDatabase({
+    branch_resources: [{ id: "room", capacity: 2 }],
+    bookings: [{
+      id: "cancelled-booking",
+      resource_id: "room",
+      booking_date: args.date,
+      start_time: "10:00",
+      end_time: "11:00",
+      status: "cancelled",
+      hold_expires_at: null,
+    }],
+  });
+
+  mocks.admin.mockReturnValue(db.client);
+
+  expect(await getResourceAvailabilityDetail(
+    args, { throwOnError: true }
+  )).toEqual({
+    available: true,
+    remainingCapacity: 2,
+  });
+});
+
+it("never returns guessed capacity after a failed strict lookup", async () => {
+  db.errors.bookings = { message: "db failure" };
+
+  await expect(getResourceAvailabilityDetail(
+    args, { throwOnError: true }
+  )).rejects.toEqual({ message: "db failure" });
 });

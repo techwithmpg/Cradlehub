@@ -305,8 +305,11 @@ export function useStaffScanner({
                 return;
               }
             } catch {
-              // Fall back to jsQR on next frame if native detector throws
-              animFrameRef.current = requestAnimationFrame(processFrame);
+              // A native decoder can reject after the scanner
+              // has been stopped or the app has been backgrounded.
+              if (isCurrent() && !lockedRef.current) {
+                animFrameRef.current = requestAnimationFrame(processFrame);
+              }
               return;
             }
             if (isCurrent() && !lockedRef.current) {

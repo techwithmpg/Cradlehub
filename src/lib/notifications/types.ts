@@ -57,6 +57,7 @@ export type NotificationType =
   | "shift_swap_accepted"
   | "shift_swap_declined"
   | "attendance_closing_escalation"
+  | "attendance_emergency_departure"
   | "attendance_provisional_auto_close"
   | "branch_correction_resolved"
   | "branch_correction_rejected"

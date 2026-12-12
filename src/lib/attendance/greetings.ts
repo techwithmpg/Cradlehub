@@ -131,6 +131,8 @@ export function attendanceReviewLabel(
       return "Recorded · No schedule found";
     case "off_day_exception":
       return "Recorded · Scheduled off day";
+    case "emergency_departure":
+      return "Recorded - Emergency handover needed";
     case "early_clock_out":
       return "Recorded · Early clock-out";
     case "overtime_clock_out":

@@ -9,6 +9,7 @@ export type AttendanceIssueCategory =
   | "stale_open_attendance"
   | "duplicate_scan"
   | "clock_out_review"
+  | "work_time_review"
   | "branch_assignment_review"
   | "device_limit_reached"
   | "inactive_staff"

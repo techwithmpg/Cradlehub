@@ -98,7 +98,14 @@ export function safeAttendanceNoticeCopy(
       const isFinalHomeService = metadata.reminderKind === "final_home_service";
       const sanitized = sanitizeStaffNoticeText({
         type: notice.type,
-        title: "You forgot to clock out",
+        title:
+          metadata.interval === 1
+            ? "Time to clock out"
+            : metadata.interval === 2
+              ? "Clock-out reminder"
+              : metadata.interval === 3
+                ? "Clock-out overdue"
+                : "You forgot to clock out",
         body: isFinalHomeService
           ? portalEligible
             ? 'Your final home-service assignment and wrap-up buffer are complete with no remaining duty. Open My Attendance and tap "Clock out" if eligible, or use the branch QR.'

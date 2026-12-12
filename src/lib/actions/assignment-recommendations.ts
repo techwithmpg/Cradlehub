@@ -20,7 +20,7 @@ import {
 // ── Validation ─────────────────────────────────────────────────────────────────
 
 const recommendSchema = z.object({
-  bookingId: z.string().uuid(),
+  bookingId: z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, "Invalid UUID"),
 });
 
 // ── Auth helper ────────────────────────────────────────────────────────────────
@@ -61,7 +61,7 @@ async function requireRecommendationAccess(): Promise<RecCtx> {
   if (!me) return { error: "No active staff record" };
   if (!canAccessCrmWorkspace(me.system_role)) return { error: "Insufficient permissions" };
 
-  return { supabase, me: { id: me.id, branch_id: me.branch_id, system_role: me.system_role } };
+  return { supabase, me: { id: me.id, branch_id: me.branch_id ?? "", system_role: me.system_role } };
 }
 
 // ── Return types ───────────────────────────────────────────────────────────────

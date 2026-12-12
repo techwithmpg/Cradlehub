@@ -20,15 +20,26 @@ vi.mock("@/lib/queries/bookings", () => ({
 vi.mock("@/app/(dashboard)/crm/waitlist/actions", () => ({
   getWaitlistAction: vi.fn(async () => ({ ok: true, data: [] })),
 }));
-vi.mock("@/lib/engine/slot-time", () => ({
+vi.mock("@/lib/engine/slot-time", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/engine/slot-time")>()),
   getBranchBusinessDate: () => "2026-10-13",
-  addDaysToYmd: (ymd: string, days: number) =>
-    new Date(Date.parse(`${ymd}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10),
+
 }));
 vi.mock("@/lib/logger", () => ({ logError: vi.fn() }));
 
 import { GET } from "@/app/api/crm/bookings/route";
 
+function waitlistQuery() {
+  return {
+    select: vi.fn().mockReturnThis(),
+    eq: vi.fn().mockReturnThis(),
+    order: vi.fn().mockReturnThis(),
+    limit: vi.fn().mockResolvedValue({
+      data: [],
+      error: null,
+    }),
+  };
+}
 function lookup(row: { booking_date: string } | null) {
   const query = {
     select: vi.fn(),
@@ -37,7 +48,13 @@ function lookup(row: { booking_date: string } | null) {
   };
   query.select.mockReturnValue(query);
   query.eq.mockReturnValue(query);
-  mocks.createClient.mockResolvedValue({ from: vi.fn(() => query) });
+  mocks.createClient.mockResolvedValue({
+    from: vi.fn((table: string) =>
+      table === "waitlist_requests"
+        ? waitlistQuery()
+        : query
+    ),
+  });
   return query;
 }
 

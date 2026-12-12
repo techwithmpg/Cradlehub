@@ -32,6 +32,11 @@ describe("Staff scanner camera permissions policy", () => {
     "/staff/progress",
     "/staff/more",
     "/staff/driver",
+    "/staff/driver/trips",
+    "/staff/driver/map",
+    "/staff/attendance",
+    "/staff/notices",
+    "/staff/scanner",
     "/staff/utility",
     "/crm",
     "/owner",
@@ -39,6 +44,9 @@ describe("Staff scanner camera permissions policy", () => {
     "/staffing",
     "/scan/att_test",
     "/sw.js",
+    "/staff-sw.js",
+    "/cradlehub-push-sw.js",
+    "/api/attendance/public-scan",
   ])(
     "retains camera denial for non-scanner route: %s",
     async (path) =>

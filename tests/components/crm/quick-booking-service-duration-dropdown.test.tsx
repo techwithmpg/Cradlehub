@@ -304,15 +304,38 @@ describe("CRM Quick Booking inline service duration dropdown", () => {
       expect(option2h.getAttribute("aria-pressed")).toBe("true");
     });
 
-    // Both cards remain expanded, with independent duration quotes.
+    // Switching guests must preserve independent duration quotes.
+    fireEvent.click(screen.getByRole("button", { name: /^1\. / }));
     const guest1 = within(screen.getByRole("region", { name: "Guest 1 booking details" }));
     const guest1Durations = guest1.getByRole("group", {
       name: "Duration options for Swedish Massage",
     });
     expect(
-      within(guest1Durations).getByRole("button", { name: "1h" }).getAttribute("aria-pressed")
+      (await within(guest1Durations).findByRole("button", { name: "1h" }))
+        .getAttribute("aria-pressed")
     ).toBe("true");
-    expect(guest2.getAllByText(/₱1,200/).length).toBeGreaterThan(0);
+
+    fireEvent.click(screen.getByRole("button", { name: /^2\. / }));
+
+    const reopenedGuest2 = within(
+      screen.getByRole("region", { name: "Guest 2 booking details" })
+    );
+
+    const reopenedDurations = reopenedGuest2.getByRole("group", {
+      name: "Duration options for Swedish Massage",
+    });
+
+    await waitFor(() => {
+      expect(
+        within(reopenedDurations)
+          .getByRole("button", { name: "2h" })
+          .getAttribute("aria-pressed")
+      ).toBe("true");
+
+      expect(
+        reopenedGuest2.getAllByText(/₱1,200/).length
+      ).toBeGreaterThan(0);
+    });
   });
 
   it("displays a retryable error message when quote request fails", async () => {
@@ -346,7 +369,7 @@ describe("CRM Quick Booking inline service duration dropdown", () => {
     expect(screen.getAllByText(/1h/).length).toBeGreaterThan(0);
   });
 
-  it("stacks four expanded Walk-in guests, reveals additions, and enforces the server limit", () => {
+  it("supports additional Walk-in guests with one active editor and a scrollable guest list", () => {
     setupQuotesFetch();
     render(
       <QuickBookingForm
@@ -368,17 +391,41 @@ describe("CRM Quick Booking inline service duration dropdown", () => {
     Object.defineProperty(guestArea, "scrollHeight", { configurable: true, value: 900 });
     expect(guestArea.className).toContain("overflow-x-hidden");
     expect(guestArea.className).toContain("lg:overflow-y-auto");
-    expect(guestArea.children).toHaveLength(1);
+    expect(
+      screen.getAllByRole("region", { name: /Guest \d+ booking details/ })
+    ).toHaveLength(1);
 
-    for (let count = 2; count <= 4; count += 1) {
+    for (let count = 2; count <= 5; count += 1) {
       fireEvent.click(screen.getByRole("button", { name: "Add Guest" }));
-      expect(guestArea.children).toHaveLength(count);
-      expect(screen.getByRole("region", { name: `Guest ${count} booking details` })).toBeTruthy();
-      expect(guestArea.scrollTop).toBe(900);
+
+      expect(
+        screen.getAllByRole("button", { name: /^\d+\. .*services/ })
+      ).toHaveLength(count);
+
+      expect(
+        screen.getAllByRole("region", { name: /Guest \d+ booking details/ })
+      ).toHaveLength(1);
+
+      expect(
+        screen.getByRole("region", {
+          name: `Guest ${count} booking details`,
+        })
+      ).toBeTruthy();
     }
 
-    expect(screen.getByRole("button", { name: "Add Guest" }).hasAttribute("disabled")).toBe(true);
-    expect(screen.getByText("Current CRM booking contract supports up to 4 guests.")).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Add Guest" }).hasAttribute("disabled")
+    ).toBe(false);
+
+    expect(
+      screen.queryByText(/Layout preview · availability not checked/)
+    ).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /^1\. / }));
+
+    expect(
+      screen.getByRole("region", { name: "Guest 1 booking details" })
+    ).toBeTruthy();
     expect(screen.getByRole("button", { name: "Save Booking" })).toBeTruthy();
   });
 

@@ -62,7 +62,11 @@ beforeEach(() => {
   vi.mocked(jsQR).mockReturnValue(null);
   getUserMedia.mockReset();
 });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 describe("Staff scanner capture lifecycle", () => {
   it("stops every track on hide, clears video, cancels decode; visible waits for explicit retry", async () => {
@@ -71,7 +75,14 @@ describe("Staff scanner capture lifecycle", () => {
     const hook = setup();
     await start(hook);
     expect(hook.result.current.state).toBe("scanning");
-    expect(getUserMedia).toHaveBeenCalledWith({ video: { facingMode: { ideal: "environment" } }, audio: false });
+    expect(getUserMedia).toHaveBeenCalledWith({
+      video: {
+        facingMode: { ideal: "environment" },
+        width: { ideal: 1280 },
+        height: { ideal: 720 },
+      },
+      audio: false,
+    });
     visibility(true);
     first.stops.forEach(stop => expect(stop).toHaveBeenCalledOnce());
     expect(hook.video.srcObject).toBeNull();
@@ -101,14 +112,81 @@ describe("Staff scanner capture lifecycle", () => {
   it("locks duplicate jsQR frames and passes the unclassified raw payload once", async () => {
     const active = media(); getUserMedia.mockResolvedValue(active.stream);
     const hook = setup(); await start(hook);
-    vi.mocked(jsQR).mockReturnValue({ data: "javascript:untrusted" } as ReturnType<typeof jsQR>);
+    vi.useFakeTimers();
+
+    vi.mocked(jsQR).mockReturnValue({
+      data: "javascript:untrusted",
+    } as ReturnType<typeof jsQR>);
+
     const callback = await frame();
-    await act(async () => { callback(0); });
-    expect(hook.onDecode).toHaveBeenCalledExactlyOnceWith("javascript:untrusted", expect.any(String));
+
+    await act(async () => {
+      callback(0);
+      callback(0);
+    });
+
+    expect(hook.result.current.state).toBe("code_detected");
+    expect(hook.onDecode).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(219);
+    });
+
+    expect(hook.onDecode).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+
+    expect(hook.onDecode).toHaveBeenCalledExactlyOnceWith(
+      "javascript:untrusted",
+      expect.any(String)
+    );
+
+    await act(async () => {
+      callback(0);
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+
+    expect(hook.onDecode).toHaveBeenCalledTimes(1);
     expect(hook.result.current.state).toBe("code_detected");
     active.stops.forEach(stop => expect(stop).toHaveBeenCalledOnce());
     expect(frames.size).toBe(0);
   });
+  it("cancels delayed QR delivery when the scanner is backgrounded", async () => {
+    const active = media();
+    getUserMedia.mockResolvedValue(active.stream);
+
+    const hook = setup();
+    await start(hook);
+
+    vi.useFakeTimers();
+
+    vi.mocked(jsQR).mockReturnValue({
+      data: "att_test",
+    } as ReturnType<typeof jsQR>);
+
+    await frame();
+
+    expect(hook.result.current.state).toBe("code_detected");
+
+    visibility(true);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+
+    expect(hook.onDecode).not.toHaveBeenCalled();
+    expect(hook.result.current.state).toBe("paused");
+    expect(hook.video.srcObject).toBeNull();
+    expect(frames.size).toBe(0);
+
+    active.stops.forEach(stop => expect(stop).toHaveBeenCalledOnce());
+
+    visibility(false);
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
+  });
+
   it("discards native decode completing after hide and never restarts in the background", async () => {
     const pending = deferred<{ rawValue: string }[]>();
     const detect = vi.fn(() => pending.promise);
@@ -129,15 +207,78 @@ describe("Staff scanner capture lifecycle", () => {
     vi.stubGlobal("BarcodeDetector", class { detect = detect; });
     getUserMedia.mockResolvedValue(media().stream);
     const hook = setup(); await start(hook);
+    vi.useFakeTimers();
+
     const callback = await frame();
-    await act(async () => { await callback(0); });
-    expect(hook.onDecode).toHaveBeenCalledExactlyOnceWith("act_test", expect.any(String));
+
+    await act(async () => {
+      await callback(0);
+      await callback(0);
+    });
+
+    expect(hook.onDecode).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(220);
+    });
+
+    expect(hook.onDecode).toHaveBeenCalledExactlyOnceWith(
+      "act_test",
+      expect.any(String)
+    );
+
+    expect(detect).toHaveBeenCalledTimes(1);
+
+    vi.useRealTimers();
     vi.stubGlobal("BarcodeDetector", class { constructor() { throw new Error("unsupported"); } });
     await act(async () => { hook.result.current.scanAgain(); });
     await act(async () => { hook.video.dispatchEvent(new Event("loadedmetadata")); });
     await frame();
     expect(jsQR).toHaveBeenCalledOnce();
   });
+  it("does not schedule a fallback frame after an obsolete native decoder rejects", async () => {
+    let rejectDetection!: (reason: Error) => void;
+
+    const pending = new Promise<{ rawValue: string }[]>((_, reject) => {
+      rejectDetection = reject;
+    });
+
+    const detect = vi.fn(() => pending);
+
+    vi.stubGlobal("BarcodeDetector", class {
+      detect = detect;
+    });
+
+    const active = media();
+    getUserMedia.mockResolvedValue(active.stream);
+
+    const hook = setup();
+    await start(hook);
+
+    const entry = frames.entries().next().value!;
+    frames.delete(entry[0]);
+
+    let decoding: unknown;
+
+    act(() => {
+      decoding = entry[1](0);
+    });
+
+    visibility(true);
+
+    await act(async () => {
+      rejectDetection(new Error("Camera stopped"));
+      await decoding;
+    });
+
+    expect(frames.size).toBe(0);
+    expect(hook.onDecode).not.toHaveBeenCalled();
+    expect(hook.result.current.state).toBe("paused");
+    expect(hook.video.srcObject).toBeNull();
+
+    active.stops.forEach(stop => expect(stop).toHaveBeenCalledOnce());
+  });
+
   it("does not resume from a late play promise after hide", async () => {
     getUserMedia.mockResolvedValue(media().stream);
     const hook = setup(); const play = deferred<void>(); hook.video.play = vi.fn(() => play.promise);
@@ -146,23 +287,94 @@ describe("Staff scanner capture lifecycle", () => {
     expect(frames.size).toBe(0);
     expect(hook.result.current.state).toBe("paused");
   });
-  it("falls back to another camera without audio and reports permission denial", async () => {
-    getUserMedia.mockRejectedValue(new DOMException("Denied", "NotAllowedError"));
-    const hook = setup(); await start(hook);
-    expect(getUserMedia).toHaveBeenNthCalledWith(2, { video: true, audio: false });
+  it("respects permission denial without requesting the camera repeatedly", async () => {
+    getUserMedia.mockRejectedValue(
+      new DOMException("Denied", "NotAllowedError")
+    );
+
+    const hook = setup();
+    await start(hook);
+
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
     expect(hook.result.current.state).toBe("permission_denied");
+    expect(hook.onDecode).not.toHaveBeenCalled();
+    expect(hook.video.srcObject).toBeNull();
+    expect(frames.size).toBe(0);
   });
-  it("automatically attempts startScan on initial mount when autoStart is enabled without second tap", async () => {
-    const streamObj = media();
-    getUserMedia.mockResolvedValue(streamObj.stream);
-    const onDecode = vi.fn();
-    const hook = renderHook(() => useStaffScanner({ onDecode, autoStart: true }));
-    expect(getUserMedia).toHaveBeenCalledWith({
-      video: { facingMode: { ideal: "environment" } },
+
+  it("falls back through compatible camera constraints without audio", async () => {
+    const active = media();
+
+    getUserMedia
+      .mockRejectedValueOnce(
+        new DOMException("Unsupported resolution", "OverconstrainedError")
+      )
+      .mockRejectedValueOnce(
+        new DOMException("Preferred camera unavailable", "NotFoundError")
+      )
+      .mockResolvedValueOnce(active.stream);
+
+    const hook = setup();
+    await start(hook);
+
+    expect(getUserMedia).toHaveBeenCalledTimes(3);
+
+    expect(getUserMedia).toHaveBeenNthCalledWith(1, {
+      video: {
+        facingMode: { ideal: "environment" },
+        width: { ideal: 1280 },
+        height: { ideal: 720 },
+      },
       audio: false,
     });
-    expect(hook.result.current.state).toBe("permission_request");
+
+    expect(getUserMedia).toHaveBeenNthCalledWith(2, {
+      video: { facingMode: "environment" },
+      audio: false,
+    });
+
+    expect(getUserMedia).toHaveBeenNthCalledWith(3, {
+      video: true,
+      audio: false,
+    });
+
+    expect(hook.result.current.state).toBe("scanning");
+    expect(hook.video.srcObject).toBe(active.stream);
+
     hook.unmount();
+    active.stops.forEach(stop => expect(stop).toHaveBeenCalledOnce());
+  });
+  it("automatically attempts startScan on initial mount when autoStart is enabled without second tap", async () => {
+    const pending = deferred<MediaStream>();
+    const active = media();
+
+    getUserMedia.mockReturnValue(pending.promise);
+
+    const hook = setup(true);
+
+    await act(async () => {});
+
+    expect(getUserMedia).toHaveBeenCalledExactlyOnceWith({
+      video: {
+        facingMode: { ideal: "environment" },
+        width: { ideal: 1280 },
+        height: { ideal: 720 },
+      },
+      audio: false,
+    });
+
+    expect(hook.result.current.state).toBe("permission_request");
+
+    await act(async () => {
+      pending.resolve(active.stream);
+    });
+
+    expect(hook.result.current.state).toBe("scanning");
+    expect(hook.video.srcObject).toBe(active.stream);
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
+
+    hook.unmount();
+    active.stops.forEach(stop => expect(stop).toHaveBeenCalledOnce());
   });
   it("does not auto-loop on permission denial with autoStart", async () => {
     getUserMedia.mockRejectedValue(new DOMException("Denied", "NotAllowedError"));
@@ -170,8 +382,8 @@ describe("Staff scanner capture lifecycle", () => {
     const hook = renderHook(() => useStaffScanner({ onDecode, autoStart: true }));
     await act(async () => {});
     expect(hook.result.current.state).toBe("permission_denied");
-    // Primary attempt + fallback attempt only, no infinite loop
-    expect(getUserMedia).toHaveBeenCalledTimes(2);
+    // Explicit permission denial must not trigger another request.
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
     hook.unmount();
   });
   it("does not auto-resume when returning from hidden state with autoStart", async () => {

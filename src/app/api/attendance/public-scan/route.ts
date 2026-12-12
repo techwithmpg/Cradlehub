@@ -25,6 +25,8 @@ type PublicScanBody = {
   location?: AttendanceLocation | null;
   intentionalEarlyDeparture?: boolean;
   earlyDepartureReason?: string | null;
+  emergencyDeparture?: boolean;
+  expectedCheckinId?: string | null;
 };
 
 function revalidatePublicScanResult(result: PublicScanResult): void {
@@ -150,7 +152,15 @@ export async function POST(request: NextRequest) {
       ...requestContext,
       rawDeviceCredential: identity.rawDeviceCredential,
       intentionalEarlyDeparture: input.intentionalEarlyDeparture === true,
-      earlyDepartureReason: input.earlyDepartureReason ?? null,
+      earlyDepartureReason:
+        typeof input.earlyDepartureReason === "string"
+          ? input.earlyDepartureReason.trim()
+          : null,
+      emergencyDeparture: input.emergencyDeparture === true,
+      expectedCheckinId:
+        typeof input.expectedCheckinId === "string"
+          ? input.expectedCheckinId
+          : null,
     });
     const result: PublicScanResult = {
       ...scanResult,

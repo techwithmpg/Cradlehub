@@ -1,5 +1,8 @@
 "use client";
 
+import { formatTime12h } from "@/lib/utils/time-format";
+
+
 import Link from "next/link";
 import { Users } from "lucide-react";
 import type { StaffAvailability } from "./manager-today-utils";
@@ -115,7 +118,7 @@ export function StaffAvailabilityPanel({
                 </div>
                 {s.currentBooking && (
                   <div style={{ fontSize: "0.6875rem", color: "var(--cs-text-muted)" }}>
-                    {s.currentBooking.service_name} · {s.currentBooking.start_time.slice(0, 5)}
+                    {s.currentBooking.service_name} · {formatTime12h(s.currentBooking.start_time)}
                   </div>
                 )}
               </div>

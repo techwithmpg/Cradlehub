@@ -1,5 +1,7 @@
 "use client";
 
+import { formatTime12h } from "@/lib/utils/time-format";
+
 import {
   AdminDialog,
   AdminOverlayBody,
@@ -107,8 +109,8 @@ export function CradleFlowGroupDialog({
                   </span>
                 </div>
                 <div className="mt-1 text-xs">
-                  {line.service_name ?? "Service"} · {line.start_time.slice(0, 5)}–
-                  {line.end_time.slice(0, 5)}
+                  {line.service_name ?? "Service"} · {formatTime12h(line.start_time)}–
+                  {formatTime12h(line.end_time)}
                 </div>
                 <div className="mt-1 text-xs text-[var(--cs-text-muted)]">
                   Therapist: {line.staff_name ?? "Not assigned"}

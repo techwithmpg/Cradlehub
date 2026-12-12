@@ -61,7 +61,11 @@ import {
 } from "@/lib/attendance/clock-in-authority";
 import { verifyAttendanceGeofence } from "@/lib/attendance/geofence-server";
 import { attendanceV2Enabled } from "@/lib/attendance/v2-server";
-import { EARLY_ARRIVAL_LIMIT_MINUTES, readAttendanceCredit } from "@/lib/attendance/v2-policy";
+import {
+  clockOutDiscipline,
+  EARLY_ARRIVAL_LIMIT_MINUTES,
+  readAttendanceCredit,
+} from "@/lib/attendance/v2-policy";
 import type { AttendanceLocation, GeofenceFailure } from "@/lib/attendance/geofence";
 
 export type ScanRequestContext = {
@@ -72,6 +76,8 @@ export type ScanRequestContext = {
   location?: AttendanceLocation | null;
   intentionalEarlyDeparture?: boolean;
   earlyDepartureReason?: string | null;
+  emergencyDeparture?: boolean;
+  expectedCheckinId?: string | null;
 };
 
 function blockedGeofenceResult(reason: GeofenceFailure): PublicScanResult {
@@ -2184,6 +2190,10 @@ async function reconcileProvisionalClockOut(params: {
   const operationId = normalizeAttendanceOperationId(params.ctx.requestId);
   const metrics = computeAttendanceMetrics({
     checkedInAt: params.checkin.checked_in_at,
+    credit:
+      readAttendanceCredit(
+        params.checkin.attendance_policy_snapshot
+      ) ?? undefined,
     checkedOutAt: params.actualClockOutAt,
     scheduledStartAt: params.checkin.scheduled_start_at ?? null,
     scheduledEndAt: params.checkin.scheduled_end_at ?? null,
@@ -2608,6 +2618,7 @@ async function processAttendanceScan(
   const branchName = first(point.branches)?.name ?? "Branch";
 
   if (
+    !(ctx.intentionalEarlyDeparture && ctx.expectedCheckinId) &&
     await findRecentDuplicate(admin, {
       pointId: point.id,
       deviceId: device.id,
@@ -2795,6 +2806,34 @@ async function processAttendanceScan(
         scannedBusinessDate: branchNow.businessDate,
       })
     : false;
+  // A stale departure confirmation must never open a new shift.
+  if (
+    ctx.intentionalEarlyDeparture &&
+    (
+      !activeCheckin ||
+      (ctx.expectedCheckinId &&
+        ctx.expectedCheckinId !== activeCheckin.id) ||
+      activeCheckin.branch_id !== point.branch_id ||
+      (!activeCheckinMatchesSchedule &&
+        !openShiftIsCurrentBusinessDay) ||
+      (ctx.emergencyDeparture &&
+        (!attendanceV2 ||
+          ctx.expectedCheckinId !== activeCheckin.id))
+    )
+  ) {
+    return withOperationId(
+      blocked(
+        "Departure confirmation expired",
+        "Scan your current branch QR again, or contact CRM for assistance.",
+        {
+          reasonCode: "attendance_state_mismatch",
+          securityNote: "No attendance change was recorded.",
+        }
+      ),
+      normalizeAttendanceOperationId(ctx.requestId)
+    );
+  }
+
   const captureInvalidClockIn = () =>
     recordAttendanceRecoveryIntent({
       admin,
@@ -2838,7 +2877,11 @@ async function processAttendanceScan(
     activeCheckin.attendance_policy_source = dynamicPolicy.source;
     activeCheckin.attendance_policy_snapshot = {
       ...dynamicPolicy.snapshot,
-      ...(priorCredit ? { v2: priorCredit } : {}),
+      ...(
+        !readAttendanceCredit(dynamicPolicy.snapshot) && priorCredit
+          ? { v2: priorCredit }
+          : {}
+      ),
     };
 
     // After midnight, an open same-business-day shift must clock OUT.
@@ -3046,6 +3089,17 @@ async function processAttendanceScan(
       return recoveryRow.operation_result;
     }
 
+    const emergencyDeparture =
+      attendanceV2 &&
+      ctx.intentionalEarlyDeparture === true &&
+      ctx.emergencyDeparture === true &&
+      ctx.expectedCheckinId === activeCheckin.id;
+
+    const pendingDuty =
+      dynamicPolicy.hasActiveAssignment ||
+      dynamicPolicy.hasUpcomingAssignment ||
+      dynamicPolicy.snapshot?.hasOpenCashSession === true;
+
     const earliestClockOutIso =
       activeCheckin.earliest_normal_clock_out_at ??
       (activeCheckin.scheduled_end_at
@@ -3087,9 +3141,8 @@ async function processAttendanceScan(
             readAttendanceCredit(activeCheckin.attendance_policy_snapshot)?.creditedStartAt ?? null,
           earliestNormalClockOutAt: earliestClockOutIso,
           branchTimezone: settings.timezone,
-          earlyDepartureAllowed:
-            !dynamicPolicy.hasActiveAssignment &&
-            dynamicPolicy.snapshot?.hasOpenCashSession !== true,
+          earlyDepartureAllowed: !pendingDuty,
+          emergencyDepartureAllowed: attendanceV2,
         },
       });
       const committed = await commit(admin, {
@@ -3121,48 +3174,64 @@ async function processAttendanceScan(
       return committed.result;
     }
 
-    if (ctx.intentionalEarlyDeparture) {
-      const trimmedReason = ctx.earlyDepartureReason?.trim() ?? "";
-      if (!trimmedReason) {
-        return withOperationId(
-          blocked(
-            "Reason required for early departure",
-            "Enter a brief reason before confirming an early clock-out.",
-            {
-              reasonCode: "early_departure_reason_required",
-              securityNote: "No attendance change was recorded.",
-            }
-          ),
-          normalizeAttendanceOperationId(ctx.requestId)
-        );
-      }
-      if (dynamicPolicy.hasActiveAssignment) {
-        return withOperationId(
-          blocked(
-            "Complete your current assignment first",
-            "You still have an active treatment or dispatch assignment in progress.",
-            {
-              reasonCode: "active_assignment",
-              securityNote: "No attendance change was recorded.",
-            }
-          ),
-          normalizeAttendanceOperationId(ctx.requestId)
-        );
-      }
-      if (dynamicPolicy.snapshot?.hasOpenCashSession === true) {
-        return withOperationId(
-          blocked(
-            "Hand over open cash session first",
-            "Close or hand over your open cash drawer before leaving early.",
-            {
-              reasonCode: "open_cash_session",
-              securityNote: "No attendance change was recorded.",
-            }
-          ),
-          normalizeAttendanceOperationId(ctx.requestId)
-        );
-      }
+    const departureReason = ctx.earlyDepartureReason?.trim() ?? "";
+
+    if (
+      ctx.intentionalEarlyDeparture &&
+      (!departureReason || departureReason.length > 300)
+    ) {
+      return withOperationId(
+        blocked(
+          "Departure reason required",
+          "Enter a brief reason of up to 300 characters before confirming.",
+          {
+            reasonCode: "early_departure_reason_required",
+            securityNote: "No attendance change was recorded.",
+          }
+        ),
+        normalizeAttendanceOperationId(ctx.requestId)
+      );
     }
+
+    if (pendingDuty && !emergencyDeparture) {
+      return withOperationId(
+        blocked(
+          "An assignment still needs handover",
+          "Complete or hand over your duties normally. If you must leave because of an emergency, explicitly confirm an emergency departure and notify CRM.",
+          {
+            reasonCode:
+              dynamicPolicy.snapshot?.hasOpenCashSession === true
+                ? "open_cash_session"
+                : "active_assignment",
+            securityNote: "Your attendance and assignments remain unchanged.",
+            midShiftCheck: {
+              checkinId: activeCheckin.id,
+              checkedInAt: activeCheckin.checked_in_at,
+              scheduledStartAt: activeCheckin.scheduled_start_at ?? null,
+              scheduledEndAt: activeCheckin.scheduled_end_at ?? null,
+              creditedStartAt:
+                readAttendanceCredit(
+                  activeCheckin.attendance_policy_snapshot
+                )?.creditedStartAt ?? null,
+              earliestNormalClockOutAt: earliestClockOutIso,
+              branchTimezone: settings.timezone,
+              earlyDepartureAllowed: false,
+              emergencyDepartureAllowed: attendanceV2,
+            },
+          }
+        ),
+        normalizeAttendanceOperationId(ctx.requestId)
+      );
+    }
+    const discipline = attendanceV2
+      ? clockOutDiscipline({
+          actualAt: nowIso,
+          earliestAt:
+            activeCheckin.earliest_normal_clock_out_at ?? null,
+          latestAt:
+            activeCheckin.latest_normal_clock_out_at ?? null,
+        })
+      : null;
 
     const metrics = computeAttendanceMetrics({
       checkedInAt: activeCheckin.checked_in_at,
@@ -3176,9 +3245,12 @@ async function processAttendanceScan(
       earlyLeaveGraceMinutes: settings.early_leave_threshold_minutes,
     });
     const timingReasonCode =
-      metrics.earlyLeaveMinutes > 0
+      metrics.earlyLeaveMinutes > 0 ||
+      discipline?.kind === "early"
         ? "early_clock_out"
-        : metrics.overtimeMinutes >=
+        : !attendanceV2 &&
+          metrics.overtimeMinutes > 0 &&
+          metrics.overtimeMinutes >=
             policySnapshotNumber(
               activeCheckin,
               "overtimeThresholdMinutes",
@@ -3188,16 +3260,22 @@ async function processAttendanceScan(
           : "clock_out";
     const clockOutMatchesCurrentAttendanceDay =
       activeCheckinMatchesSchedule || openShiftIsCurrentBusinessDay;
-    const clockOutReasonCode = clockOutMatchesCurrentAttendanceDay
-      ? timingReasonCode
-      : "stale_open_checkin";
+    const clockOutReasonCode = emergencyDeparture
+      ? "emergency_departure"
+      : clockOutMatchesCurrentAttendanceDay
+        ? timingReasonCode
+        : "stale_open_checkin";
     const anomalyCodes = [
+      ...(emergencyDeparture ? ["emergency_departure"] : []),
       ...(clockOutMatchesCurrentAttendanceDay ? [] : ["stale_open_checkin"]),
       ...(timingReasonCode === "clock_out" ? [] : [timingReasonCode]),
     ];
     const needsClockOutReview = anomalyCodes.length > 0;
-    const clockOutReviewReason =
-      timingReasonCode !== "clock_out" ? timingReasonCode : clockOutReasonCode;
+    const clockOutReviewReason = emergencyDeparture
+      ? "emergency_departure"
+      : timingReasonCode !== "clock_out"
+        ? timingReasonCode
+        : clockOutReasonCode;
     const greeting = buildAttendanceGreeting({
       staffId: device.staff_id,
       nickname: staffNickname,
@@ -3208,10 +3286,22 @@ async function processAttendanceScan(
       requestId: ctx.requestId,
       businessDate: branchNow.businessDate,
     });
-    const result = success(greeting.title, greeting.message, {
+    const result = success(
+      emergencyDeparture ? "Emergency clock-out recorded" : greeting.title,
+      emergencyDeparture
+        ? "Your departure was recorded. CRM has been alerted to arrange or verify handover of your remaining duties."
+        : greeting.message,
+      {
       reasonCode: clockOutReasonCode,
       severity: needsClockOutReview ? "warning" : "success",
-      reviewLabel: attendanceReviewLabel(clockOutReviewReason, needsClockOutReview),
+      reviewLabel:
+        attendanceReviewLabel(
+          clockOutReviewReason,
+          needsClockOutReview
+        ) ??
+        (discipline?.kind === "late"
+          ? "Recorded - Late clock-out"
+          : undefined),
       securityNote: "This device is recognized and ready for future scans.",
       attendance: {
         action: "clock_out",
@@ -3230,10 +3320,14 @@ async function processAttendanceScan(
     const exception =
       anomalyCodes.length > 0
         ? {
-            exceptionType: clockOutMatchesCurrentAttendanceDay
-              ? timingReasonCode
-              : "stale_open_checkin",
-            message: !clockOutMatchesCurrentAttendanceDay
+            exceptionType: emergencyDeparture
+              ? "emergency_departure"
+              : clockOutMatchesCurrentAttendanceDay
+                ? timingReasonCode
+                : "stale_open_checkin",
+            message: emergencyDeparture
+              ? "Emergency departure recorded. CRM must verify or arrange handover."
+              : !clockOutMatchesCurrentAttendanceDay
               ? `${staffName}'s sole open attendance record was closed even though it did not match the current schedule.`
               : metrics.earlyLeaveMinutes > 0
                 ? `${staffName} clocked out ${formatMinutesCompact(metrics.earlyLeaveMinutes)} early.`
@@ -3241,6 +3335,13 @@ async function processAttendanceScan(
             metadata: {
               anomalyCodes,
               metrics,
+              ...(ctx.intentionalEarlyDeparture
+                ? {
+                    intentionalEarlyDeparture: true,
+                    earlyDepartureReason:
+                      ctx.earlyDepartureReason?.trim() ?? null,
+                  }
+                : {}),
               currentSchedule: shiftInstance,
               scannedAt: nowIso,
               branchTimezone: branchNow.timezone,
@@ -3289,10 +3390,17 @@ async function processAttendanceScan(
           metrics,
           shiftInstance,
           anomalyCodes,
+          clockOutDiscipline: discipline,
           activeCheckinMatchesSchedule,
           openShiftIsCurrentBusinessDay,
           scannedBranchId: point.branch_id,
           attendanceRecordBranchId: activeCheckin.branch_id,
+          ...(emergencyDeparture
+            ? {
+                emergencyDeparture: true,
+                expectedCheckinId: activeCheckin.id,
+              }
+            : {}),
           ...(ctx.intentionalEarlyDeparture
             ? {
                 intentionalEarlyDeparture: true,
@@ -3319,8 +3427,15 @@ async function processAttendanceScan(
       deviceScanType: "attendance",
     });
 
-    await resolveClosingInterventionSignals(admin, activeCheckin.id);
-    if (committed.result.ok) {
+    const clockOutCommitted =
+      committed.result.ok &&
+      committed.result.attendance?.action === "clock_out";
+
+    if (clockOutCommitted) {
+      await resolveClosingInterventionSignals(admin, activeCheckin.id);
+    }
+
+    if (clockOutCommitted && !emergencyDeparture) {
       await syncAssistanceAssignmentsOnScan({
         staffId: device.staff_id,
         scannedBranchId: point.branch_id,
