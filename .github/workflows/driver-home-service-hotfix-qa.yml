@@ -34,6 +34,9 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
       - uses: pnpm/action-setup@v4
         with:
           version: 10.33.2
@@ -80,32 +83,10 @@ jobs:
           src/lib/notifications/push/delivery.ts
           tests/lib/home-service/confirmed-driver-notification.test.ts
           tests/lib/notifications/cradlehub-push-service-worker.test.ts
-      - name: Next.js production build (requires isolated TEST Supabase environment)
-        env:
-          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.TEST_SUPABASE_URL }}
-          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.TEST_SUPABASE_ANON_KEY }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.TEST_SUPABASE_SERVICE_ROLE_KEY }}
-          TEST_SUPABASE_PROJECT_REF: ${{ vars.TEST_SUPABASE_PROJECT_REF }}
+      - name: Verify read-only LOCAL build fixture
         run: |
-          node --input-type=module <<'NODE'
-          const required = [
-            'NEXT_PUBLIC_SUPABASE_URL',
-            'NEXT_PUBLIC_SUPABASE_ANON_KEY',
-            'SUPABASE_SERVICE_ROLE_KEY',
-            'TEST_SUPABASE_PROJECT_REF',
-          ];
-          const missing = required.filter(name => !process.env[name]);
-          if (missing.length) {
-            console.error('Provision isolated TEST Supabase secrets and the TEST_SUPABASE_PROJECT_REF variable. Missing names:', missing.join(', '));
-            process.exit(1);
-          }
-          const url = new URL(process.env.NEXT_PUBLIC_SUPABASE_URL);
-          const ref = process.env.TEST_SUPABASE_PROJECT_REF;
-          if (!/^[a-z]{20}$/.test(ref) || ref === 'lsrbwqhvzjfpiabeolkv' ||
-              url.protocol !== 'https:' || url.hostname !== `${ref}.supabase.co` ||
-              url.username || url.password || url.port) {
-            console.error('Build requires the explicitly provisioned isolated TEST Supabase project.');
-            process.exit(1);
-          }
-          NODE
-          pnpm build
+          node --test scripts/ci/isolated-build-fixture.test.mjs
+          pnpm exec eslint scripts/ci/isolated-build-fixture.mjs scripts/ci/isolated-build-guard.mjs scripts/ci/isolated-build-fixture.test.mjs
+          pnpm exec prettier --check scripts/ci/isolated-build-fixture.mjs scripts/ci/isolated-build-guard.mjs scripts/ci/isolated-build-fixture.test.mjs .github/workflows/driver-home-service-hotfix-qa.yml
+      - name: Full Next.js production build (LOCAL fixture; not a deployment artifact)
+        run: node scripts/ci/isolated-build-fixture.mjs
