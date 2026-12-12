@@ -4,6 +4,8 @@ import { useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import useSWR from "swr";
 import { toast } from "sonner";
+import { BedSingle, CheckCircle2, Sparkles } from "lucide-react";
+import { pickInitialBed, bedStatusLabel } from "@/lib/bookings/bed-assignment-contract";
 import {
   AdminDialog,
   AdminOverlayBody,
@@ -53,13 +55,27 @@ function formatDate(date: string): string {
   });
 }
 
-export function RoomAssignmentModal({
+export function RoomAssignmentModal(props: RoomAssignmentModalProps) {
+  if (!props.open || !props.booking) return null;
+
+  const key = [
+    props.booking.id,
+    props.booking.booking_date,
+    props.booking.start_time,
+    props.booking.end_time,
+  ].join(":");
+
+  return <RoomAssignmentContent key={key} {...props} />;
+}
+
+function RoomAssignmentContent({
   open,
   booking,
   onOpenChange,
   onAssigned,
 }: RoomAssignmentModalProps) {
-  const [selectedResourceId, setSelectedResourceId] = useState("");
+  const [selectedBedId, setSelectedBedId] = useState("");
+  const [availableOnly, setAvailableOnly] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
   const submittingRef = useRef(false);
@@ -73,31 +89,62 @@ export function RoomAssignmentModal({
     booking?.start_time ?? "",
     booking?.end_time ?? "",
   ] as const);
-  const { data, isLoading, mutate } = useSWR(
+  const { data, isLoading, isValidating, error: loadError, mutate } = useSWR(
     open && bookingId && slotKey !== undefined ? roomOptionsKey : null,
     fetchOptions,
-    { revalidateOnFocus: false }
+    { revalidateOnFocus: true, revalidateOnMount: true }
   );
 
   if (!booking) return null;
   const currentBooking = booking;
 
   const isChanging = Boolean(currentBooking.resource_id);
-  const title = isChanging ? "Change Room" : "Assign Room";
+  const title = isChanging ? "Change Room & Bed" : "Assign Room & Bed";
   const options = data?.success && !data.notApplicable ? data : null;
   const notApplicable = data?.success && data.notApplicable ? data : null;
-  const errorMessage = data && !data.success ? data.error : null;
-  const effectiveResourceId =
-    selectedResourceId || options?.currentResourceId || options?.recommendedResourceId || "";
+  const errorMessage = loadError
+    ? "Room availability could not be refreshed."
+    : data && !data.success ? data.error : null;
+  const recommended =
+    options?.resources.find(resource => resource.isRecommended) ?? null;
+
+  const recommendedBed =
+    recommended?.beds?.find(bed => bed.isCurrent && bed.available) ??
+    recommended?.beds?.find(bed => bed.available) ??
+    null;
+
+  const allBeds =
+    options?.resources.flatMap(room => room.beds ?? []) ?? [];
+
+  const selectedBed = selectedBedId
+    ? allBeds.find(bed => bed.bedId === selectedBedId) ?? null
+    : pickInitialBed(
+        options?.resources ?? [],
+        options?.currentResourceId,
+        options?.recommendedResourceId
+      );
+
   const selectedOption =
-    options?.resources.find((resource) => resource.id === effectiveResourceId) ?? null;
-  const recommended = options?.resources.find((resource) => resource.isRecommended) ?? null;
-  const hasAvailableRoom = options?.resources.some((resource) => resource.isAvailable) ?? false;
+    options?.resources.find(
+      resource => resource.id === selectedBed?.resourceId
+    ) ?? null;
+
+  const hasAvailableRoom =
+    allBeds.some(bed => bed.available);
 
   function handleAssign() {
     if (submittingRef.current) return;
-    if (!effectiveResourceId) {
-      setFeedback("Choose a room before saving.");
+    const selection = selectedBed;
+    const version = options?.bookingVersion;
+
+    if (
+      isValidating ||
+      loadError ||
+      !selection?.available ||
+      !selectedOption?.isAvailable ||
+      !version
+    ) {
+      setFeedback("Choose a verified available bed before saving.");
       return;
     }
 
@@ -107,14 +154,16 @@ export function RoomAssignmentModal({
       try {
         const result = await assignBookingRoomAction({
           bookingId: currentBooking.id,
-          resourceId: effectiveResourceId,
+          resourceId: selection.resourceId,
+          resourceBedId: selection.bedId,
+          expectedUpdatedAt: version,
         });
         if (!result.success) {
           setFeedback(result.error ?? "Could not assign room.");
           void mutate();
           return;
         }
-        toast.success("Room assigned successfully.");
+        toast.success("Treatment bed assigned successfully.");
         onAssigned();
         onOpenChange(false);
       } catch (error) {
@@ -138,7 +187,7 @@ export function RoomAssignmentModal({
     >
       <AdminOverlayHeader
         title={title}
-        description="Choose the best available room for this customer."
+        description="Accept the recommended room or choose another available space."
       />
       <AdminOverlayBody className="bg-[var(--cs-surface-warm)]">
         <div className="space-y-4">
@@ -154,38 +203,56 @@ export function RoomAssignmentModal({
 
           {options ? (
             <>
-              <div className="rounded-lg border border-[var(--cs-border)] bg-[var(--cs-surface)] p-4 shadow-sm">
+              <div className="rounded-xl border border-[var(--cs-border)] bg-[var(--cs-surface)] p-3">
                 <div className="grid gap-3 sm:grid-cols-2">
                   <SummaryItem label="Customer" value={options.booking.customerName} />
                   <SummaryItem label="Service" value={options.booking.serviceName} />
                   <SummaryItem
                     label="Date / Time"
-                    value={`${formatDate(options.booking.bookingDate)} at ${formatTime(options.booking.startTime)}`}
+                    value={`${formatDate(options.booking.bookingDate)} at ${formatTime(options.booking.startTime)}${options.booking.endTime ? " – " + formatTime(options.booking.endTime) : ""}`}
                   />
                   <SummaryItem label="Branch" value={options.booking.branchName} />
                 </div>
               </div>
 
-              <div className="rounded-lg border border-[var(--cs-border)] bg-[var(--cs-surface)] p-4">
-                <div className="text-xs font-bold uppercase tracking-wide text-[var(--cs-text-muted)]">
-                  Recommended Room
+              <section className="rounded-xl border border-[#CADDCF] bg-[#EDF4ED] p-3">
+                <div className="flex items-center gap-2 text-xs font-semibold text-[#28563A]">
+                  <Sparkles className="size-4" aria-hidden="true" />
+                  SYSTEM RECOMMENDATION
                 </div>
+
                 {recommended ? (
-                  <div className="mt-2 flex flex-wrap items-center gap-2">
-                    <span className="text-sm font-semibold text-[var(--cs-text)]">
-                      {recommended.name}
-                    </span>
-                    <span className="rounded-full bg-[var(--cs-sand-mist)] px-2 py-0.5 text-[11px] font-semibold text-[var(--cs-sand)]">
-                      {recommended.reason}
-                    </span>
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-base font-bold text-[#214D36]">
+                        {recommended.name}{recommendedBed ? ` · Bed ${recommendedBed.bedNumber}` : ""}
+                      </p>
+                      <p className="text-xs text-[#47704E]">
+                        {recommended.remainingCapacity != null
+                          ? `${recommended.remainingCapacity} of ${recommended.capacity} spaces available`
+                          : recommended.reason}
+                      </p>
+                    </div>
+
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={isPending || isValidating || Boolean(loadError) || !recommendedBed}
+                      onClick={() => {
+                        if (recommendedBed) setSelectedBedId(recommendedBed.bedId);
+                        setFeedback(null);
+                      }}
+                    >
+                      Use recommended
+                    </Button>
                   </div>
                 ) : (
                   <p className="mt-2 text-sm text-[var(--cs-text-muted)]">
-                    No room is available right now. You can keep the customer waiting or adjust room
-                    setup.
+                    No verified available room. Keep waiting or review room readiness.
                   </p>
                 )}
-              </div>
+              </section>
 
               {options.setupWarning ? (
                 <WorkspaceNotice tone="warning">
@@ -197,21 +264,37 @@ export function RoomAssignmentModal({
               ) : null}
 
               <div className="space-y-2">
-                <div className="text-xs font-bold uppercase tracking-wide text-[var(--cs-text-muted)]">
-                  Room selector
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-semibold">Select a treatment bed</h3>
+
+                  <label className="flex cursor-pointer items-center gap-2 text-xs">
+                    <input
+                      type="checkbox"
+                      checked={availableOnly}
+                      onChange={event => setAvailableOnly(event.target.checked)}
+                      className="size-4 accent-[#28563A]"
+                    />
+                    Available only
+                  </label>
                 </div>
                 {options.resources.length === 0 ? (
                   <WorkspaceNotice tone="info">
                     No active rooms are available for this branch.
                   </WorkspaceNotice>
                 ) : (
-                  <div className="grid gap-2">
-                    {options.resources.map((resource) => (
+                  <div className="grid grid-cols-1 gap-2 min-[480px]:grid-cols-2">
+                    {options.resources
+                      .filter(resource => !availableOnly || resource.isAvailable)
+                      .map((resource) => (
                       <RoomOptionButton
                         key={resource.id}
                         resource={resource}
-                        selected={effectiveResourceId === resource.id}
-                        onSelect={() => setSelectedResourceId(resource.id)}
+                        selectedBedId={selectedBed?.bedId ?? null}
+                        disabled={isPending || isValidating || Boolean(loadError)}
+                        onSelect={bedId => {
+                          setSelectedBedId(bedId);
+                          setFeedback(null);
+                        }}
                       />
                     ))}
                   </div>
@@ -224,6 +307,29 @@ export function RoomAssignmentModal({
                   setup.
                 </WorkspaceNotice>
               ) : null}
+
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--cs-border)] bg-white p-3">
+                <div className="min-w-0">
+                  <p className="text-xs text-[var(--cs-text-muted)]">Selected treatment space</p>
+                  <p className="truncate text-sm font-bold">
+                    {selectedOption && selectedBed
+                      ? `${selectedOption.name} · Bed ${selectedBed.bedNumber}`
+                      : "No bed selected"}
+                  </p>
+                  <p className="text-xs text-[var(--cs-text-muted)]">
+                    {selectedBed?.isCurrent
+                      ? "Current assignment"
+                      : recommendedBed?.bedId === selectedBed?.bedId && selectedBed
+                        ? "System recommended"
+                        : selectedOption
+                          ? "Manually selected"
+                          : "Choose an available bed"}
+                  </p>
+                </div>
+                {selectedBed?.available ? (
+                  <CheckCircle2 className="size-5 text-[#28563A]" aria-hidden="true" />
+                ) : null}
+              </div>
 
               {feedback ? <WorkspaceNotice tone="error">{feedback}</WorkspaceNotice> : null}
             </>
@@ -250,10 +356,10 @@ export function RoomAssignmentModal({
           </Button>
           <Button
             type="button"
-            disabled={isPending || !options || !selectedOption?.isAvailable}
+            disabled={isPending || isValidating || Boolean(loadError) || !options?.bookingVersion || !selectedOption?.isAvailable || !selectedBed?.available}
             onClick={handleAssign}
           >
-            {isPending ? "Assigning…" : isChanging ? "Save Room Change" : "Assign Room"}
+            {isPending ? "Assigning…" : isChanging ? "Save Bed Change" : "Assign Bed"}
           </Button>
         </div>
       </AdminOverlayFooter>
@@ -263,42 +369,99 @@ export function RoomAssignmentModal({
 
 function RoomOptionButton({
   resource,
-  selected,
+  selectedBedId,
+  disabled,
   onSelect,
 }: {
   resource: RoomAssignmentResourceOption;
-  selected: boolean;
-  onSelect: () => void;
+  selectedBedId: string | null;
+  disabled: boolean;
+  onSelect: (bedId: string) => void;
 }) {
+  const beds = resource.beds ?? [];
+
+  const selected = beds.some(
+    bed => bed.bedId === selectedBedId
+  );
+
   return (
-    <button
-      type="button"
-      disabled={!resource.isAvailable}
-      onClick={onSelect}
-      aria-pressed={selected}
+    <section
+      aria-label={resource.name}
       className={[
-        "rounded-lg border p-3 text-left transition-colors",
+        "min-w-0 rounded-xl border p-3",
         selected
-          ? "border-[var(--cs-sand)] bg-[var(--cs-sand-mist)]"
-          : "border-[var(--cs-border)] bg-[var(--cs-surface)] hover:border-[var(--cs-border-strong)]",
-        !resource.isAvailable ? "cursor-not-allowed opacity-55" : "",
+          ? "border-[#286348] bg-[#F0F5EF]"
+          : "border-[var(--cs-border)] bg-white",
       ].join(" ")}
     >
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="text-sm font-semibold text-[var(--cs-text)]">{resource.name}</span>
-        {resource.isCurrent ? <Badge label="Current" /> : null}
+      <div className="flex items-start justify-between gap-2">
+        <span className="text-sm font-bold">
+          {resource.name}
+        </span>
+        {selected ? (
+          <CheckCircle2
+            className="size-4 shrink-0 text-[#286348]"
+            aria-hidden="true"
+          />
+        ) : null}
+      </div>
+
+      <div className="mt-2 flex flex-wrap gap-2">
+        {beds.map(bed => {
+          const active = selectedBedId === bed.bedId;
+          const status = bedStatusLabel(bed);
+
+          return (
+            <button
+              key={bed.bedId}
+              type="button"
+              disabled={disabled || !bed.available}
+              aria-label={resource.name + " Bed " + bed.bedNumber + " — " + status}
+              aria-pressed={active}
+              title={status}
+              onClick={() => onSelect(bed.bedId)}
+              className={[
+                "grid min-w-14 gap-1 place-items-center rounded-lg border px-2 py-2",
+                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#28563A]",
+                active && bed.available
+                  ? "border-[#286348] bg-[#286348] text-white"
+                  : bed.available
+                    ? "border-[#D4E4D7] bg-[#EAF2E9] text-[#286348] hover:border-[#286348]"
+                    : "cursor-not-allowed border-stone-200 bg-stone-100 text-stone-500",
+              ].join(" ")}
+            >
+              <BedSingle className="size-5" aria-hidden="true" />
+              <span className="text-[10px] font-semibold">
+                Bed {bed.bedNumber}
+              </span>
+              <span className="text-[9px]">
+                {active && bed.available
+                  ? "Selected"
+                  : bed.available
+                    ? "Free"
+                    : bed.reason === "reserved"
+                      ? "Reserved"
+                      : bed.reason === "cleaning"
+                        ? "Cleaning"
+                        : "Blocked"}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      <p className="mt-2 text-xs text-[var(--cs-text-muted)]">
+        {resource.isAvailable
+          ? beds.filter(bed => bed.available).length +
+            " of " + (resource.capacity ?? beds.length) + " available"
+          : resource.reason}
+      </p>
+
+      <div className="mt-1 flex flex-wrap gap-1">
+        {resource.isCurrent ? <Badge label="Current room" /> : null}
         {resource.isRecommended ? <Badge label="Recommended" /> : null}
       </div>
-      <div className="mt-1 text-xs leading-5 text-[var(--cs-text-muted)]">
-        {[
-          resource.type,
-          resource.capacity != null ? `Capacity ${resource.capacity}` : null,
-          resource.reason,
-        ]
-          .filter(Boolean)
-          .join(" / ")}
-      </div>
-    </button>
+    </section>
   );
 }
 

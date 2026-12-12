@@ -10,7 +10,7 @@ import {
   type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
-import Link from "next/link";
+import Link from "@/components/features/staff-pwa/camera-boundary-link";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft,

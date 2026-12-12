@@ -212,7 +212,7 @@ function deriveActionLabelForEvent(event: OperationalEvent): string {
   const combined = `${event.title} ${event.explanation} ${event.systemResponse}`.toLowerCase();
   const driverMatch = combined.match(/assign driver\s+([a-z0-9_-]{1,24})/i);
   if (combined.includes("needs a driver") || combined.includes("assign driver") || combined.includes("missing driver")) {
-    return driverMatch ? `Assign driver ${driverMatch[1].toUpperCase()}` : "Assign driver";
+    return driverMatch?.[1] ? `Assign driver ${driverMatch[1].toUpperCase()}` : "Assign driver";
   }
   if (combined.includes("pending payment") || combined.includes("payment overdue") || combined.includes("unpaid")) {
     return "Record payment";

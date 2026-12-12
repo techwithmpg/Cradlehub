@@ -89,7 +89,7 @@ afterEach(() => {
 });
 
 describe("Quick Booking customer name autocomplete", () => {
-  it("keeps two Walk-in guest cards expanded with independent service choices and a shared start", () => {
+  it("keeps independent Walk-in guest service choices with a shared start when switching guests", () => {
     render(
       <QuickBookingForm
         {...props}
@@ -110,11 +110,25 @@ describe("Quick Booking customer name autocomplete", () => {
       />
     );
     fireEvent.click(screen.getByRole("button", { name: "Add Guest" }));
-    const first = screen.getByRole("region", { name: "Guest 1 booking details" });
-    const second = screen.getByRole("region", { name: "Guest 2 booking details" });
+    const selectGuest = (index: number) =>
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: new RegExp(`^${index}\\. `),
+        })
+      );
+
+    selectGuest(1);
+    const first = screen.getByRole("region", {
+      name: "Guest 1 booking details",
+    });
     expect(within(first).getByRole("searchbox", { name: "Service" })).toBeTruthy();
-    expect(within(second).getByRole("searchbox", { name: "Service" })).toBeTruthy();
     expect(within(first).getByLabelText("Guest 1 shared start time")).toBeTruthy();
+
+    selectGuest(2);
+    const second = screen.getByRole("region", {
+      name: "Guest 2 booking details",
+    });
+    expect(within(second).getByRole("searchbox", { name: "Service" })).toBeTruthy();
     expect(within(second).getByLabelText("Guest 2 shared start time")).toBeTruthy();
     fireEvent.click(within(second).getByRole("button", { name: /Facial.*₱/ }));
     expect(
@@ -122,17 +136,29 @@ describe("Quick Booking customer name autocomplete", () => {
         .getByRole("button", { name: /Facial.*₱/ })
         .getAttribute("aria-pressed")
     ).toBe("true");
-    expect(
-      within(first)
-        .getByRole("button", { name: /Facial.*₱/ })
-        .getAttribute("aria-pressed")
-    ).toBe("false");
     fireEvent.change(within(second).getByLabelText("Guest 2 shared start time"), {
       target: { value: "15:00" },
     });
+
+    selectGuest(1);
+    const reopenedFirst = within(
+      screen.getByRole("region", { name: "Guest 1 booking details" })
+    );
     expect(
-      (within(first).getByLabelText("Guest 1 shared start time") as HTMLInputElement).value
+      reopenedFirst
+        .getByRole("button", { name: /Facial.*₱/ })
+        .getAttribute("aria-pressed")
+    ).toBe("false");
+    expect(
+      (reopenedFirst.getByLabelText("Guest 1 shared start time") as HTMLInputElement).value
     ).toBe("15:00");
+
+    selectGuest(2);
+    expect(
+      within(screen.getByRole("region", { name: "Guest 2 booking details" }))
+        .getByRole("button", { name: /Facial.*₱/ })
+        .getAttribute("aria-pressed")
+    ).toBe("true");
     expect(screen.queryByRole("tablist", { name: "Guest sessions" })).toBeNull();
     expect(screen.queryByRole("dialog", { name: /services/i })).toBeNull();
   });
@@ -157,6 +183,7 @@ describe("Quick Booking customer name autocomplete", () => {
     fireEvent.click(screen.getByRole("button", { name: "Proceed with non-guaranteed preference" }));
     expect(screen.queryByText(/Exact therapist allocation is unsupported for group bookings/i)).toBeNull();
 
+    fireEvent.click(screen.getByRole("button", { name: /^2\. / }));
     fireEvent.change(screen.getByRole("textbox", { name: "Guest 2 name" }), {
       target: { value: "Second Guest" },
     });
@@ -166,7 +193,7 @@ describe("Quick Booking customer name autocomplete", () => {
     expect(mocks.createBooking.mock.calls[0]?.[0].staffId).toBe("staff-1");
     expect(mocks.createBooking.mock.calls[0]?.[0].customerRequestedTherapist).toBe(false);
   });
-  it("keeps Phone/Future guests expanded and submits attendee service associations", async () => {
+  it("preserves Phone/Future guest drafts and submits attendee service associations", async () => {
     render(
       <QuickBookingForm
         {...props}
@@ -186,7 +213,12 @@ describe("Quick Booking customer name autocomplete", () => {
       />
     );
     fireEvent.click(screen.getByRole("button", { name: "Add Guest" }));
-    const first = within(screen.getByRole("region", { name: "Guest 1 booking details" }));
+    fireEvent.click(screen.getByRole("button", { name: /^1\. / }));
+    expect(
+      within(screen.getByRole("region", { name: "Guest 1 booking details" }))
+        .getByRole("searchbox", { name: "Service" })
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /^2\. / }));
     const second = within(screen.getByRole("region", { name: "Guest 2 booking details" }));
     fireEvent.change(second.getByRole("textbox", { name: "Guest 2 name" }), {
       target: { value: "Anna Guest" },
@@ -195,7 +227,9 @@ describe("Quick Booking customer name autocomplete", () => {
       target: { value: "Facial" },
     });
     fireEvent.click(second.getByRole("button", { name: /Facial.*₱/ }));
-    expect(first.getByRole("searchbox", { name: "Service" })).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: /^1\. .*1 services/ })
+    ).toBeTruthy();
     expect((second.getByRole("textbox", { name: "Guest 2 name" }) as HTMLInputElement).value).toBe(
       "Anna Guest"
     );
@@ -215,14 +249,29 @@ describe("Quick Booking customer name autocomplete", () => {
     });
   });
 
-  it("keeps four Phone/Future guest cards expanded with one vertical scroll area", () => {
+  it("supports more than four Phone/Future guests with one active guest editor", () => {
     render(<QuickBookingForm {...props} initialName="Malcolm Owner" initialPhone="09171234567" />);
     fireEvent.click(screen.getByRole("button", { name: "Add Guest" }));
     fireEvent.click(screen.getByRole("button", { name: "Add Guest" }));
     fireEvent.click(screen.getByRole("button", { name: "Add Guest" }));
 
-    expect(screen.getAllByRole("region", { name: /Guest [1-4] booking details/ })).toHaveLength(4);
-    expect(screen.getByRole("button", { name: "Add Guest" }).hasAttribute("disabled")).toBe(true);
+    expect(
+      screen.getAllByRole("button", { name: /^[1-4]\. .*services/ })
+    ).toHaveLength(4);
+    expect(
+      screen.getAllByRole("region", { name: /Guest [1-4] booking details/ })
+    ).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Add Guest" }).hasAttribute("disabled")).toBe(false);
+
+    fireEvent.click(screen.getByRole("button", { name: "Add Guest" }));
+    expect(screen.getByRole("region", { name: "Guest 5 booking details" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^5\. / })).toBeTruthy();
+
+    fireEvent.click(
+      within(screen.getByRole("region", { name: "Guest 5 booking details" }))
+        .getByRole("button", { name: "Remove" })
+    );
+    fireEvent.click(screen.getByRole("button", { name: /^4\. / }));
     expect(screen.queryByRole("tablist", { name: "Guest sessions" })).toBeNull();
 
     fireEvent.click(
@@ -230,7 +279,12 @@ describe("Quick Booking customer name autocomplete", () => {
         name: "Remove",
       })
     );
-    expect(screen.getAllByRole("region", { name: /Guest [1-4] booking details/ })).toHaveLength(3);
+    expect(
+      screen.getAllByRole("button", { name: /^[1-4]\. .*services/ })
+    ).toHaveLength(3);
+    expect(
+      screen.queryByRole("button", { name: /^4\. / })
+    ).toBeNull();
     expect(screen.getByRole("button", { name: "Add Guest" }).hasAttribute("disabled")).toBe(false);
 
     fireEvent.click(screen.getByRole("button", { name: "Add email" }));
@@ -305,9 +359,18 @@ describe("Quick Booking customer name autocomplete", () => {
     expect(await screen.findByText("No matching customer found.")).toBeTruthy();
     expect(screen.getByRole("option", { name: /Use new customer/ })).toBeTruthy();
     fireEvent.change(name, { target: { value: "Failure" } });
-    expect(await screen.findByRole("alert")).toBeTruthy();
+    const customerOptions = within(
+      screen.getByRole("listbox", { name: "Possible customers" })
+    );
+    expect(
+      await customerOptions.findByText(
+        "Customer search unavailable. Try again."
+      )
+    ).toBeTruthy();
     expect(name.value).toBe("Failure");
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    fireEvent.click(
+      customerOptions.getByRole("button", { name: "Retry" })
+    );
     expect(await screen.findByText("No matching customer found.")).toBeTruthy();
     expect(name.value).toBe("Failure");
     fireEvent.change(name, { target: { value: "Anna" } });

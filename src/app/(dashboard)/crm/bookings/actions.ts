@@ -32,6 +32,8 @@ import {
   type CrmBookingsOperationalData,
 } from "@/lib/queries/crm-bookings-operational";
 import { bookingBlocksAvailability } from "@/lib/bookings/hold-status";
+import { readBookingBeds, confirmBookingBed } from "@/lib/bookings/bed-assignment-server";
+import type { BookingBedOption } from "@/lib/bookings/bed-assignment-contract";
 import { recordBookingPaymentChange } from "@/lib/bookings/payment-transaction";
 import { revalidateOperationalBookingSurfaces } from "@/lib/bookings/revalidate-booking-surfaces";
 import { scheduleBranchOptimizationReevaluation } from "@/lib/optimization/auto-reevaluate";
@@ -41,7 +43,7 @@ import {
 } from "@/lib/bookings/staff-schedule-exception";
 import { resolveStaffScheduleExceptionSignals } from "@/lib/bookings/staff-schedule-exception-signals";
 import { getDevBypassLayoutStaff, isDevAuthBypassEnabled } from "@/lib/dev-bypass";
-import { autoAssignBookingResource, isResourceAvailable } from "@/lib/engine/resource-availability";
+import { autoAssignBookingResource, getResourceAvailabilityDetail, isResourceAvailable } from "@/lib/engine/resource-availability";
 import {
   getServiceResourceEligibility,
   isEligibleTreatmentResource,
@@ -106,6 +108,8 @@ const resolveStaffScheduleExceptionSchema = bookingIdSchema.extend({
 
 const assignBookingRoomSchema = bookingIdSchema.extend({
   resourceId: z.guid("Invalid room ID"),
+  resourceBedId: z.guid("Invalid bed ID").optional(),
+  expectedUpdatedAt: z.string().min(1).optional(),
 });
 
 export type RoomAssignmentResourceOption = {
@@ -113,6 +117,8 @@ export type RoomAssignmentResourceOption = {
   name: string;
   type: string | null;
   capacity: number | null;
+  remainingCapacity?: number | null;
+  beds?: BookingBedOption[];
   isAvailable: boolean;
   isCurrent: boolean;
   isRecommended: boolean;
@@ -133,6 +139,7 @@ export type RoomAssignmentOptionsResult =
         branchName: string;
       };
       resources: RoomAssignmentResourceOption[];
+      bookingVersion?: string;
       currentResourceId: string | null;
       recommendedResourceId: string | null;
       setupWarning?: string | null;
@@ -362,6 +369,12 @@ export async function getRoomAssignmentOptionsAction(
   }
 
   const admin = createAdminClient();
+
+  const bedState = await readBookingBeds(admin, booking);
+
+  if (!bedState.ok) {
+    return { success: false, error: bedState.error };
+  }
   const { data: resources, error: resourcesError } = await admin
     .from("branch_resources")
     .select("id, name, type, capacity, is_active")
@@ -392,12 +405,20 @@ export async function getRoomAssignmentOptionsAction(
   const isTodayBooking = booking.booking_date === getBranchBusinessDate();
   const resourceOptions: RoomAssignmentResourceOption[] = [];
   for (const resource of activeResources) {
+    const roomBeds = bedState.options.filter(
+      bed => bed.resourceId === resource.id
+    );
     if (!isEligibleTreatmentResource(resource, eligibility)) {
       resourceOptions.push({
         id: resource.id,
         name: resource.name,
         type: resource.type ?? null,
         capacity: resource.capacity ?? null,
+        beds: roomBeds.map(bed => ({
+          ...bed,
+          available: false,
+          reason: "not_compatible",
+        })),
         isAvailable: false,
         isCurrent: resource.id === booking.resource_id,
         isRecommended: false,
@@ -405,13 +426,24 @@ export async function getRoomAssignmentOptionsAction(
       });
       continue;
     }
-    const [available, turnoverState] = await Promise.all([
-      isResourceAvailable({
+    const [availability, turnoverState] = await Promise.all([
+      getResourceAvailabilityDetail({
         resourceId: resource.id,
         date: booking.booking_date,
         startTime: booking.start_time,
         endTime: booking.end_time ?? booking.start_time,
         excludeBookingId: booking.id,
+      }, { throwOnError: true }).catch(error => {
+        logError("crm.room_capacity_check_failed", {
+          bookingId: booking.id,
+          resourceId: resource.id,
+          error,
+        });
+
+        return {
+          available: false,
+          remainingCapacity: null,
+        };
       }),
       isTodayBooking
         ? isResourceInActiveTurnover(resource.id)
@@ -429,15 +461,36 @@ export async function getRoomAssignmentOptionsAction(
         : Promise.resolve<"clear" | "in_turnover" | "unavailable">("clear"),
     ]);
 
+    const available =
+      availability.available &&
+      availability.remainingCapacity !== null;
+
     const usable = available && turnoverState === "clear";
     const isCurrent = resource.id === booking.resource_id;
-    const isRecommended = resource.id === recommendedResourceId && usable;
+    const beds = roomBeds.map(bed => ({
+      ...bed,
+      available: usable && bed.available,
+      reason: turnoverState === "in_turnover"
+        ? "cleaning"
+        : turnoverState !== "clear"
+          ? "availability_unknown"
+          : bed.reason ?? (!usable ? "room_unavailable" : null),
+    }));
+
+    const selectable = beds.some(bed => bed.available);
+
+    const isRecommended =
+      resource.id === recommendedResourceId && selectable;
     resourceOptions.push({
       id: resource.id,
       name: resource.name,
       type: resource.type ?? null,
       capacity: resource.capacity ?? null,
-      isAvailable: usable || isCurrent,
+      beds,
+      remainingCapacity: usable
+        ? beds.filter(bed => bed.available).length
+        : null,
+      isAvailable: selectable,
       isCurrent,
       isRecommended,
       reason:
@@ -445,18 +498,31 @@ export async function getRoomAssignmentOptionsAction(
           ? "Undergoing cleaning turnover"
           : turnoverState === "unavailable"
             ? "Could not verify room cleaning status"
-            : available || isCurrent
-              ? "Available for this time"
-              : "Unavailable for this time",
+            : selectable
+              ? "Available treatment beds"
+              : beds.some(bed => bed.reason === "legacy_assignment_unknown")
+                ? "Existing reservation needs bed verification"
+                : availability.remainingCapacity === 0
+                  ? "Fully reserved or blocked for this time"
+                  : "No verified available bed",
     });
+  }
+
+  const recommendation =
+    resourceOptions.find(room => room.isRecommended && room.isAvailable) ??
+    resourceOptions.find(room => room.isAvailable);
+
+  for (const room of resourceOptions) {
+    room.isRecommended = room.id === recommendation?.id;
   }
 
   return {
     success: true,
     booking: summary,
     resources: resourceOptions,
+    bookingVersion: bedState.updatedAt,
     currentResourceId: booking.resource_id,
-    recommendedResourceId,
+    recommendedResourceId: recommendation?.id ?? null,
     setupWarning:
       activeResources.length === 0
         ? "No active rooms are set up for this branch."
@@ -521,6 +587,13 @@ export async function assignBookingRoomAction(
       startTime: booking.start_time,
       endTime: booking.end_time ?? booking.start_time,
       excludeBookingId: booking.id,
+    }, { throwOnError: true }).catch(error => {
+      logError("crm.assign_room_capacity_check_failed", {
+        bookingId: booking.id,
+        resourceId: resource.id,
+        error,
+      });
+      return false;
     }),
     booking.booking_date === getBranchBusinessDate()
       ? isResourceInActiveTurnover(resource.id)
@@ -555,25 +628,55 @@ export async function assignBookingRoomAction(
     return { success: false, error: "The selected room is no longer available for this time." };
   }
 
-  const { data: updatedRows, error } = await admin
-    .from("bookings")
-    .update({ resource_id: resource.id })
-    .eq("id", booking.id)
-    .eq("branch_id", booking.branch_id)
-    .select("id");
+  // Existing branch, service, room and cleaning checks have passed.
 
-  if (error) {
+  const bedState = await readBookingBeds(admin, booking);
+
+  if (!bedState.ok) {
+    return { success: false, error: bedState.error };
+  }
+
+  if (parsed.data.resourceBedId && !parsed.data.expectedUpdatedAt) {
     return {
       success: false,
-      error: error.code === "23P01" ? mapBookingConflictError(error) : error.message,
+      error: "Refresh the booking before choosing an individual bed.",
     };
   }
-  if (!updatedRows || updatedRows.length === 0) {
+
+  if (
+    parsed.data.expectedUpdatedAt &&
+    parsed.data.expectedUpdatedAt !== bedState.updatedAt
+  ) {
     return {
       success: false,
-      error: "Room could not be assigned. You may not have permission to update this booking.",
+      error: "Booking changed. Refresh the room selector.",
     };
   }
+
+  const candidates = bedState.options.filter(
+    bed => bed.resourceId === resource.id && bed.available
+  );
+
+  const selectedBed = parsed.data.resourceBedId
+    ? candidates.find(bed => bed.bedId === parsed.data.resourceBedId)
+    : candidates.find(bed => bed.isCurrent) ?? candidates[0];
+
+  if (!selectedBed) {
+    return {
+      success: false,
+      error: "The selected treatment bed is not available.",
+    };
+  }
+
+  const saved = await confirmBookingBed(admin, {
+    bookingId: booking.id,
+    branchId: booking.branch_id,
+    resourceId: resource.id,
+    bedId: selectedBed.bedId,
+    updatedAt: bedState.updatedAt,
+  });
+
+  if (!saved.success) return saved;
 
   revalidateOperationalBookingSurfaces(booking.branch_id);
   scheduleBranchOptimizationReevaluation({

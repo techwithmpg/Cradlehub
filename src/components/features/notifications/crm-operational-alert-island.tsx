@@ -19,11 +19,11 @@ import {
   Loader2,
   Minus,
   Truck,
-  Wallet,
   X,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { assignBookingDriverAction } from "@/lib/actions/driver-actions";
+import { CradleFlowFinancialEntry } from "@/components/features/crm/today/cradle-flow-financial-entry";
 
 type Presentation = {
   signature: string;
@@ -77,6 +77,52 @@ function extractEventMeta(event: unknown): {
   return { title, body, entityId, branchId };
 }
 
+function PaymentIslandAction({ action, onClose, onCompleted }: {
+  action: Extract<QuickActionState, { kind: "payment" }>;
+  onClose: () => void;
+  onCompleted: () => void;
+}) {
+  const router = useRouter();
+  const [target, setTarget] = useState<{ id: string; branchId: string } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let active = true;
+    const supabase = createClient();
+    void (async () => {
+      try {
+        const { data, error } = await supabase.from("bookings")
+          .select("id, order_id, branch_id").eq("id", action.bookingId).maybeSingle();
+        if (!active) return;
+        if (error || !data || (action.branchId && data.branch_id !== action.branchId)) {
+          setError("Booking unavailable. Open Cash Flow to review the payment.");
+          return;
+        }
+        setTarget({ id: data.order_id ?? data.id, branchId: data.branch_id });
+      } catch {
+        if (active) setError("Could not load the booking. Open Cash Flow to review the payment.");
+      }
+    })();
+    return () => { active = false; };
+  }, [action.bookingId, action.branchId]);
+  if (target) return (
+    <CradleFlowFinancialEntry
+      request={{ mode: "customer_payment", orderId: target.id, branchId: target.branchId, allowLegacyCheckout: true }}
+      onClose={onClose}
+      onSuccess={onCompleted}
+      onLegacyCheckout={() => { onClose(); router.push(`/crm/bookings?bookingId=${encodeURIComponent(action.bookingId)}`); }}
+    />
+  );
+  return (
+    <div role="dialog" aria-modal="true" aria-label="Payment review" style={{ position: "fixed", inset: 0, zIndex: 80, display: "grid", placeItems: "center", background: "rgba(15,28,22,.45)", pointerEvents: "auto" }}>
+      <div style={{ background: "white", padding: 20, borderRadius: 16, maxWidth: 360 }}>
+        <p>{error ?? "Loading authorized payment workflow..."}</p>
+        {error && <button type="button" onClick={() => { onClose(); router.push("/crm/cash-flow?entry=payment"); }}>Open Cash Flow</button>}
+        <button type="button" onClick={onClose}>Close</button>
+      </div>
+    </div>
+  );
+}
+
 function QuickIslandActionModal({
   action,
   onClose,
@@ -88,9 +134,6 @@ function QuickIslandActionModal({
 }) {
   const [drivers, setDrivers] = useState<BranchDriverOption[]>([]);
   const [selectedDriverId, setSelectedDriverId] = useState<string>("");
-  const [amount, setAmount] = useState<string>("");
-  const [method, setMethod] = useState<"cash" | "gcash" | "maya" | "bank_transfer">("cash");
-  const [reference, setReference] = useState<string>("");
   const [isPending, startTransition] = useTransition();
 
   useEffect(() => {
@@ -132,6 +175,7 @@ function QuickIslandActionModal({
   }, [action]);
 
   if (!action) return null;
+  if (action.kind === "payment") return <PaymentIslandAction key={`${action.bookingId}:${action.branchId ?? ""}`} action={action} onClose={onClose} onCompleted={onCompleted} />;
 
   function handleSaveDriver() {
     if (!action || action.kind !== "driver") return;
@@ -154,63 +198,12 @@ function QuickIslandActionModal({
     });
   }
 
-  function handleSavePayment() {
-    if (!action || action.kind !== "payment") return;
-    const numericAmount = Number(amount);
-    if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
-      toast.error("Enter a valid payment amount.");
-      return;
-    }
-    startTransition(async () => {
-      const supabase = createClient();
-      const { data: booking } = await supabase
-        .from("bookings")
-        .select("id, order_id, amount_paid, total_amount, metadata")
-        .eq("id", action.bookingId)
-        .maybeSingle();
-
-      if (!booking) {
-        toast.error("Booking not found.");
-        return;
-      }
-
-      const nextPaid = Number(booking.amount_paid ?? 0) + numericAmount;
-      const totalAmt = Number(booking.total_amount ?? nextPaid);
-      const nextStatus = nextPaid >= totalAmt ? "paid" : "partially_paid";
-
-      const { error: payErr } = await supabase
-        .from("bookings")
-        .update({
-          amount_paid: nextPaid,
-          payment_status: nextStatus,
-          metadata: {
-            ...((booking.metadata as Record<string, unknown> | null) ?? {}),
-            last_quick_payment: {
-              amount: numericAmount,
-              method,
-              reference: reference.trim() || null,
-              recorded_at: new Date().toISOString(),
-            },
-          },
-        })
-        .eq("id", action.bookingId);
-
-      if (payErr) {
-        toast.error(payErr.message || "Could not record payment.");
-        return;
-      }
-
-      toast.success(`Recorded ₱${numericAmount.toFixed(2)} (${method.toUpperCase()}).`);
-      onCompleted();
-      onClose();
-    });
-  }
 
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={action.kind === "driver" ? "Assign driver" : "Record payment"}
+      aria-label="Assign driver"
       style={{
         position: "fixed",
         inset: 0,
@@ -246,13 +239,9 @@ function QuickIslandActionModal({
           }}
         >
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            {action.kind === "driver" ? (
-              <Truck size={16} color="#155A33" />
-            ) : (
-              <Wallet size={16} color="#155A33" />
-            )}
+            <Truck size={16} color="#155A33" />
             <strong style={{ fontSize: 14, color: "#1A241E" }}>
-              {action.kind === "driver" ? "Assign Driver" : "Record Payment"}
+              Assign Driver
             </strong>
           </div>
           <button
@@ -278,7 +267,6 @@ function QuickIslandActionModal({
         <div style={{ padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
           <p style={{ fontSize: 12, color: "#4C5951", margin: 0 }}>{action.summary}</p>
 
-          {action.kind === "driver" ? (
             <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 12 }}>
               <span style={{ fontWeight: 600, color: "#1A241E" }}>Select Driver</span>
               <select
@@ -304,66 +292,6 @@ function QuickIslandActionModal({
                 )}
               </select>
             </label>
-          ) : (
-            <>
-              <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 12 }}>
-                <span style={{ fontWeight: 600, color: "#1A241E" }}>Amount (₱)</span>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="1"
-                  value={amount}
-                  onChange={(e) => setAmount(e.target.value)}
-                  placeholder="0.00"
-                  style={{
-                    height: 38,
-                    borderRadius: 10,
-                    border: "1px solid #CFD9D2",
-                    padding: "0 10px",
-                    fontSize: 13,
-                  }}
-                />
-              </label>
-              <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 12 }}>
-                <span style={{ fontWeight: 600, color: "#1A241E" }}>Payment Method</span>
-                <select
-                  value={method}
-                  onChange={(e) =>
-                    setMethod(e.target.value as "cash" | "gcash" | "maya" | "bank_transfer")
-                  }
-                  style={{
-                    height: 38,
-                    borderRadius: 10,
-                    border: "1px solid #CFD9D2",
-                    padding: "0 10px",
-                    fontSize: 13,
-                    background: "#fff",
-                  }}
-                >
-                  <option value="cash">Cash</option>
-                  <option value="gcash">GCash</option>
-                  <option value="maya">Maya</option>
-                  <option value="bank_transfer">Bank transfer</option>
-                </select>
-              </label>
-              <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 12 }}>
-                <span style={{ fontWeight: 600, color: "#1A241E" }}>Reference (optional)</span>
-                <input
-                  type="text"
-                  value={reference}
-                  onChange={(e) => setReference(e.target.value)}
-                  placeholder="Receipt or transfer ref #"
-                  style={{
-                    height: 38,
-                    borderRadius: 10,
-                    border: "1px solid #CFD9D2",
-                    padding: "0 10px",
-                    fontSize: 13,
-                  }}
-                />
-              </label>
-            </>
-          )}
 
           <div
             style={{
@@ -392,7 +320,7 @@ function QuickIslandActionModal({
             </button>
             <button
               type="button"
-              onClick={action.kind === "driver" ? handleSaveDriver : handleSavePayment}
+              onClick={handleSaveDriver}
               disabled={isPending}
               style={{
                 display: "inline-flex",
@@ -410,7 +338,7 @@ function QuickIslandActionModal({
               }}
             >
               {isPending ? <Loader2 size={14} className="animate-spin" /> : null}
-              <span>{action.kind === "driver" ? "Assign driver" : "Save payment"}</span>
+              <span>Assign driver</span>
             </button>
           </div>
         </div>

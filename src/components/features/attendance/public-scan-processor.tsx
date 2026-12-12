@@ -64,6 +64,8 @@ async function processPublicQrScan(input: {
   location?: AttendanceLocation;
   intentionalEarlyDeparture?: boolean;
   earlyDepartureReason?: string;
+  emergencyDeparture?: boolean;
+  expectedCheckinId?: string;
 }): Promise<PublicScanResult> {
   const response = await fetch("/api/attendance/public-scan", {
     method: "POST",
@@ -452,7 +454,11 @@ export function PublicScanProcessor(props: PublicScanProcessorProps) {
     setRetryCount((current) => current + 1);
   }
 
-  async function handleIntentionalEarlyDeparture(reason: string) {
+  async function handleIntentionalEarlyDeparture(
+    reason: string,
+    emergencyDeparture: boolean,
+    expectedCheckinId: string
+  ) {
     if (!scanPublicCode || earlyDeparturePending) return;
     setEarlyDeparturePending(true);
     try {
@@ -477,6 +483,8 @@ export function PublicScanProcessor(props: PublicScanProcessorProps) {
         location,
         intentionalEarlyDeparture: true,
         earlyDepartureReason: reason,
+        emergencyDeparture,
+        expectedCheckinId,
       });
       setResult(next);
     } catch {

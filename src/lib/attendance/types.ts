@@ -344,6 +344,7 @@ export type AttendanceCorrection = {
 
 export type AttendanceScanEvent = {
   id: string;
+  staffAvatarUrl?: string | null;
   staff_id?: string | null;
   scan_type: QrScanType;
   action: string;
@@ -505,6 +506,7 @@ export type PublicScanResult = {
     earliestNormalClockOutAt: string | null;
     branchTimezone: string;
     earlyDepartureAllowed: boolean;
+    emergencyDepartureAllowed?: boolean;
   };
   countdown?: {
     bookingId: string;

@@ -220,7 +220,9 @@ export function computeAttendanceMetrics(input: AttendanceMetricInput): Attendan
         ? Math.round((scheduledEnd - clockOut) / 60000)
         : 0;
 
-  const overtimeMinutes = !hasClockOut
+  // V2 authorized working time is calculated independently
+  // from departure punctuality.
+  const overtimeMinutes = input.credit || !hasClockOut
     ? 0
     : Number.isFinite(latestNormalClockOut)
       ? clockOut > latestNormalClockOut

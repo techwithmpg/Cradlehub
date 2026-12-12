@@ -68,6 +68,7 @@ export type AttendanceDayShiftWindow = {
 export type AttendanceDayStaffState = {
   staffId: string;
   staffName: string;
+  avatarUrl?: string | null;
   staffType: string | null;
   branchId: string;
   businessDate: string;
@@ -101,6 +102,7 @@ export type AttendanceDayStaffState = {
 export type AttendanceDayStaffMember = {
   id: string;
   fullName: string;
+  avatarUrl?: string | null;
   staffType: string | null;
 };
 
@@ -335,8 +337,18 @@ export function resolveAttendanceDayStaffStates(params: {
       ? new Date(startedShiftWindow.scheduledStartAt).getTime() + lateGraceMinutes * 60_000
       : null;
 
+    const completedWithTimeReview =
+      record?.status === "checked_out" &&
+      Boolean(record.checked_out_at) &&
+      scheduleState !== "schedule_conflict" &&
+      openExceptions.length > 0 &&
+      openExceptions.every(
+        (exception) => effectiveAttendanceExceptionType(exception) === "attendance_work_time_review" &&
+          !exception.safe_error_code && exception.severity !== "critical"
+      );
     let currentAttendanceState: AttendanceDayCurrentState;
     if (activeServiceSession) currentAttendanceState = "in_service";
+    else if (completedWithTimeReview) currentAttendanceState = "clocked_out";
     else if (openExceptions.length > 0) currentAttendanceState = "needs_review";
     else if (isOpen && currentShiftWindow) currentAttendanceState = "available";
     else if (isOpen) currentAttendanceState = "clocked_in";
@@ -359,6 +371,7 @@ export function resolveAttendanceDayStaffStates(params: {
     let operationalStatus: AttendanceOperationalStatus;
     if (activeServiceSession) operationalStatus = "on_service";
     else if (capturedWithoutAttendance) operationalStatus = "scan_captured";
+    else if (completedWithTimeReview) operationalStatus = "clocked_out";
     else if (openExceptions.length > 0 || scheduleState === "schedule_conflict")
       operationalStatus = "needs_review";
     else if (isOpen) operationalStatus = "clocked_in";
@@ -396,11 +409,12 @@ export function resolveAttendanceDayStaffStates(params: {
       : isOpen && currentShiftWindow !== null && openExceptions.length === 0
         ? "available"
         : "not_available";
-    const actionRequired = operationalStatus === "missing" || operationalStatus === "needs_review";
+    const actionRequired = operationalStatus === "missing" || operationalStatus === "needs_review" || completedWithTimeReview;
 
     return {
       staffId: staff.id,
       staffName: staff.fullName,
+      avatarUrl: staff.avatarUrl ?? null,
       staffType: staff.staffType,
       branchId: params.branchId,
       businessDate: params.businessDate,

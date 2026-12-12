@@ -44,7 +44,11 @@ type PublicScanResultViewProps = {
     message: string | null;
   };
   earlyDeparturePending?: boolean;
-  onIntentionalEarlyDeparture?: (reason: string) => void;
+  onIntentionalEarlyDeparture?: (
+    reason: string,
+    emergencyDeparture: boolean,
+    expectedCheckinId: string
+  ) => void;
   onRequestBranchCorrection?: (details: BranchCorrectionScanDetails) => void;
   onSwitchAccount?: () => void;
   onDisconnectPhone?: () => void;
@@ -184,6 +188,10 @@ export function PublicScanResultView({
 }: PublicScanResultViewProps) {
   const [earlyDepartureOpen, setEarlyDepartureOpen] = useState(false);
   const [earlyDepartureReason, setEarlyDepartureReason] = useState("");
+  const departureCheck = result.midShiftCheck;
+  const emergencyRequired =
+    departureCheck?.earlyDepartureAllowed === false &&
+    departureCheck?.emergencyDepartureAllowed === true;
   const attendance = result.attendance;
   const isClockIn = attendance?.action === "clock_in";
   const isEarlyArrival = Boolean(
@@ -200,7 +208,7 @@ export function PublicScanResultView({
     result.reasonCode === "already_checked_in" &&
     Boolean(result.midShiftCheck);
 
-  if (attendance && !isMidShiftNoop) {
+  if (result.ok && attendance && !isMidShiftNoop) {
     const startTarget = attendance.creditedStartAt ?? attendance.scheduledStartAt ?? null;
     const formattedStartTarget = startTarget
       ? formatAttendanceTime(startTarget, attendance.branchTimezone)
@@ -271,7 +279,7 @@ export function PublicScanResultView({
           <div className={styles.summaryCard}>
             <Clock3 size={20} aria-hidden="true" />
             <div>
-              <span>Worked today</span>
+              <span>Credited working time</span>
               <strong>{formatWorkedMinutes(attendance.workedMinutes)}</strong>
             </div>
           </div>
@@ -422,8 +430,9 @@ export function PublicScanResultView({
         {!result.ok ? <strong className="mt-3 block text-sm">Attendance changed: No</strong> : null}
       </div>
 
-      {isMidShiftNoop &&
-      result.midShiftCheck?.earlyDepartureAllowed &&
+      {departureCheck &&
+      (departureCheck.earlyDepartureAllowed ||
+        departureCheck.emergencyDepartureAllowed) &&
       onIntentionalEarlyDeparture ? (
         <div className="w-full rounded-xl border border-stone-200 bg-white p-3 text-left text-sm">
           {!earlyDepartureOpen ? (
@@ -432,7 +441,9 @@ export function PublicScanResultView({
               onClick={() => setEarlyDepartureOpen(true)}
               className="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 font-semibold text-stone-800 hover:bg-stone-50"
             >
-              Need to leave early?
+              {emergencyRequired
+                ? "Emergency departure"
+                : "Need to leave early?"}
             </button>
           ) : (
             <div className="grid gap-2">
@@ -440,24 +451,48 @@ export function PublicScanResultView({
                 className="text-xs font-semibold text-stone-700"
                 htmlFor="early-departure-reason"
               >
-                Reason for early departure
+                {emergencyRequired
+                  ? "Reason for emergency departure"
+                  : "Reason for early departure"}
               </label>
               <input
                 id="early-departure-reason"
                 type="text"
                 value={earlyDepartureReason}
+                maxLength={300}
                 onChange={(e) => setEarlyDepartureReason(e.target.value)}
-                placeholder="e.g., Approved early release by manager"
+                placeholder="e.g., Personal emergency, unwell, manager-authorized departure"
                 className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm text-stone-900"
               />
+              {emergencyRequired ? (
+                <div
+                  role="alert"
+                  className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950"
+                >
+                  Contact CRM immediately. Ensure that customers,
+                  equipment, cash and active assignments are safely
+                  handed over. This records your departure; it does
+                  not mark unfinished services as completed.
+                </div>
+              ) : null}
               <div className="flex gap-2">
                 <button
                   type="button"
                   disabled={earlyDeparturePending || !earlyDepartureReason.trim()}
-                  onClick={() => onIntentionalEarlyDeparture(earlyDepartureReason.trim())}
+                  onClick={() =>
+                    onIntentionalEarlyDeparture(
+                      earlyDepartureReason.trim(),
+                      emergencyRequired,
+                      departureCheck.checkinId
+                    )
+                  }
                   className="flex-1 rounded-lg bg-[#8c5a18] px-3 py-2 text-xs font-semibold text-white disabled:opacity-50"
                 >
-                  {earlyDeparturePending ? "Submitting…" : "Confirm early clock-out"}
+                  {earlyDeparturePending
+                    ? "Submitting..."
+                    : emergencyRequired
+                      ? "Confirm emergency departure"
+                      : "Confirm early clock-out"}
                 </button>
                 <button
                   type="button"

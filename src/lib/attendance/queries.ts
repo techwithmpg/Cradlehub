@@ -679,7 +679,7 @@ const ATTENDANCE_CHECKIN_SELECT =
   "id, branch_id, staff_id, shift_date, shift_type, scheduled_start_at, scheduled_end_at, checked_in_at, checked_out_at, status, attendance_status, exception_state, worked_minutes, late_minutes, early_leave_minutes, overtime_minutes, clock_in_method, clock_out_method, attendance_expected_end_at, earliest_normal_clock_out_at, latest_normal_clock_out_at, attendance_policy_source, attendance_policy_snapshot, provisional_auto_closed_at, clock_out_confirmation_required, actual_clock_out_reconciled_at, source_qr_point_id, clock_in_scan_event_id, clock_out_scan_event_id, staff:staff!staff_shift_checkins_staff_id_fkey(id, full_name, nickname, staff_type, system_role), qr_points:qr_points!staff_shift_checkins_source_qr_point_id_fkey(label)";
 
 const ATTENDANCE_SCAN_EVENT_SELECT =
-  "id, scan_type, action, outcome, reason_code, message, created_at, booking_id, staff_id, staff:staff!qr_scan_events_staff_id_fkey(id, full_name), qr_points:qr_points!qr_scan_events_qr_point_id_fkey(id, label)";
+  "id, scan_type, action, outcome, reason_code, message, created_at, booking_id, staff_id, staff:staff!qr_scan_events_staff_id_fkey(id, full_name, avatar_url), qr_points:qr_points!qr_scan_events_qr_point_id_fkey(id, label)";
 
 async function loadInChunks(
   ids: string[],
@@ -799,7 +799,7 @@ export async function getAttendanceWorkspaceData(params: {
     admin
       .from("qr_scan_events")
       .select(
-        "id, scan_type, action, outcome, reason_code, message, created_at, booking_id, staff_id, staff:staff!qr_scan_events_staff_id_fkey(id, full_name), qr_points:qr_points!qr_scan_events_qr_point_id_fkey(id, label)"
+        "id, scan_type, action, outcome, reason_code, message, created_at, booking_id, staff_id, staff:staff!qr_scan_events_staff_id_fkey(id, full_name, avatar_url), qr_points:qr_points!qr_scan_events_qr_point_id_fkey(id, label)"
       )
       .eq("branch_id", params.branchId)
       .eq("is_test", false)
@@ -834,7 +834,7 @@ export async function getAttendanceWorkspaceData(params: {
     admin
       .from("staff")
       .select(
-        "id, full_name, staff_type, system_role, is_active, archived_at, merged_into_staff_id, metadata"
+        "id, full_name, avatar_url, staff_type, system_role, is_active, archived_at, merged_into_staff_id, metadata"
       )
       .eq("branch_id", params.branchId)
       .eq("is_active", true)
@@ -881,6 +881,7 @@ export async function getAttendanceWorkspaceData(params: {
   const staffRows = (staffResult.data ?? []) as Array<{
     id: string;
     full_name: string;
+    avatar_url: string | null;
     staff_type: string | null;
     system_role: string | null;
     is_active: boolean;
@@ -979,6 +980,7 @@ export async function getAttendanceWorkspaceData(params: {
     staff: operationalStaffRows.map((staff) => ({
       id: staff.id,
       fullName: staff.full_name,
+      avatarUrl: staff.avatar_url,
       staffType: staff.staff_type,
     })),
     schedules,
@@ -1429,7 +1431,7 @@ function mapScanEvent(row: unknown): AttendanceScanEvent {
     created_at: string;
     booking_id: string | null;
     staff_id: string | null;
-    staff?: Relation<{ id: string; full_name: string | null }>;
+    staff?: Relation<{ id: string; full_name: string | null; avatar_url: string | null }>;
     qr_points?: Relation<{ id: string; label: string | null }>;
   };
 
@@ -1443,6 +1445,7 @@ function mapScanEvent(row: unknown): AttendanceScanEvent {
     message: event.message,
     created_at: event.created_at,
     staff_name: first(event.staff)?.full_name ?? null,
+    staffAvatarUrl: first(event.staff)?.avatar_url ?? null,
     point_label: first(event.qr_points)?.label ?? null,
     booking_id: event.booking_id,
   };

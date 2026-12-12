@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/features/staff-pwa/camera-boundary-link";
 import { DriverConnectivity } from "./driver-connectivity";
 import { DriverJourneyTasks } from "./driver-journey-tasks";
 import type { DriverJourney } from "@/lib/driver/journey";

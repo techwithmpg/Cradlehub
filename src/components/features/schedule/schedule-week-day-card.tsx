@@ -1,5 +1,8 @@
 "use client";
 
+import { formatTime12h } from "@/lib/utils/time-format";
+
+
 import { AlertTriangle } from "lucide-react";
 import { formatDayCard } from "./schedule-week-utils";
 import type { DailyScheduleBooking } from "@/lib/queries/schedule";

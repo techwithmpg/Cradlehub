@@ -91,8 +91,10 @@ describe("deferred Quick Booking options", () => {
     const view = render(
       <AdministrativeBookingModalProvider branchId="sm" branchName="SM Branch"><Entry /></AdministrativeBookingModalProvider>
     );
-    await waitFor(() => expect(mocks.loadOptions).toHaveBeenCalledTimes(1));
     fireEvent.click(screen.getByRole("button", { name: "New booking" }));
+    await waitFor(() =>
+      expect(mocks.loadOptions).toHaveBeenCalledTimes(1)
+    );
     expect(await screen.findByText("Booking form for sm")).toBeTruthy();
 
     view.rerender(

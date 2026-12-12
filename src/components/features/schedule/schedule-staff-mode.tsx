@@ -1,5 +1,8 @@
 "use client";
 
+import { formatTime12h } from "@/lib/utils/time-format";
+
+
 import { useState, useMemo } from "react";
 import { ChevronLeft, ChevronRight, Clock, Coffee, Car, Ban, CalendarDays } from "lucide-react";
 import { ScheduleStaffProfileCard } from "./schedule-staff-profile-card";

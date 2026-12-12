@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/features/staff-pwa/camera-boundary-link";
 import { AttendanceCreditDetails } from "@/components/features/attendance/shared/attendance-credit-details";
 import { staffPwaAttendanceHref } from "@/lib/staff-pwa/attendance-href";
 import { AlertCircle, CalendarDays, CheckCircle2, Clock3, ShieldCheck } from "lucide-react";

@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/features/staff-pwa/camera-boundary-link";
 import { ArrowLeft, Bell } from "lucide-react";
 import type { StaffTopBarProps } from "./types";
 

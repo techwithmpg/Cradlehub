@@ -252,7 +252,14 @@ function payrollExportReport(
         record.worked_minutes === Math.max(0, Math.round((Date.parse(credit.creditedEndAt) - Date.parse(credit.creditedStartAt)) / 60000));
       const preliminary =
         record.clock_out_confirmation_required ||
-        Boolean(record.provisional_auto_closed_at && !record.actual_clock_out_reconciled_at) ||
+        Boolean(
+          record.provisional_auto_closed_at &&
+          !record.actual_clock_out_reconciled_at &&
+          !(
+            credit?.state === "final" &&
+            credit.reason === "forgotten_clock_out_auto_closed"
+          )
+        ) ||
         Boolean(record.attendance_policy_snapshot && "v2" in record.attendance_policy_snapshot && !credit) ||
         (credit ? !validFinalCredit : false);
       return {
@@ -260,7 +267,11 @@ function payrollExportReport(
         staff: record.staff_name,
         staffType: record.staff_type ?? "Staff",
         clockIn: record.checked_in_at,
-        clockOut: record.checked_out_at ?? "",
+        clockOut: credit
+          ? credit.actualClockOutAt ?? ""
+          : record.clock_out_method === "system_auto_close"
+            ? ""
+            : record.checked_out_at ?? "",
         workedMinutes: record.worked_minutes,
         approvedPayableMinutes: unresolvedAmbiguity || preliminary ? 0 : record.worked_minutes,
         creditState: credit?.state ?? (preliminary ? "preliminary" : "legacy"),

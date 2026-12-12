@@ -197,11 +197,9 @@ export async function getCashFlowData(
     { data: categoriesData },
     { data: staffData },
     { data: txData, error: transactionsError },
-    movementsProbe,
-    payablesProbe,
-    summariesProbe,
+
     sessionQueryResult,
-    { data: bookingsData },
+    { data: bookingsData, error: dailyBookingsError },
     { data: reconciliationRows, error: reconciliationError },
   ] = await Promise.all([
     supabase
@@ -249,9 +247,7 @@ export async function getCashFlowData(
       )
       .eq("branch_id", branchId)
       .order("occurred_at", { ascending: false }),
-    Promise.resolve({ error: null }),
-    Promise.resolve({ error: null }),
-    Promise.resolve({ error: null }),
+
     Promise.resolve(sessionQueryPromise).catch((err) => ({ data: null, error: err })),
     supabase
       .from("bookings")
@@ -319,14 +315,10 @@ export async function getCashFlowData(
   if (transactionsError) {
     throw new CashFlowRequiredDataError("financial_transactions or financial_account_movements");
   }
-  if (movementsProbe.error) {
-    throw new CashFlowRequiredDataError("financial_account_movements");
-  }
-  if (payablesProbe.error) {
-    throw new CashFlowRequiredDataError("order_payable_items");
-  }
-  if (summariesProbe.error) {
-    throw new CashFlowRequiredDataError("v_booking_order_financial_summaries");
+  // A failed booking read is not an empty business day.
+  // Never calculate financial totals from missing booking data.
+  if (dailyBookingsError) {
+    throw new CashFlowRequiredDataError("bookings");
   }
 
   const allTransactions: RawTransaction[] = (txData as unknown as RawTransaction[]) || [];
@@ -462,8 +454,19 @@ export async function getCashFlowData(
         .order("sequence"),
       supabase.from("bookings").select("id, order_id, status, metadata").in("order_id", orderIds),
     ]);
-    if (summaryError || ordersError || itemsError || bookingsError) {
-      throw new Error("Could not load authoritative order payment summaries.");
+    if (summaryError) {
+      throw new CashFlowRequiredDataError(
+        "v_booking_order_financial_summaries"
+      );
+    }
+    if (ordersError) {
+      throw new CashFlowRequiredDataError("booking_orders");
+    }
+    if (itemsError) {
+      throw new CashFlowRequiredDataError("order_payable_items");
+    }
+    if (bookingsError) {
+      throw new CashFlowRequiredDataError("bookings");
     }
     for (const b of orderBookings ?? []) {
       if (!b.order_id) continue;

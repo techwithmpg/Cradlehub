@@ -99,3 +99,23 @@ describe("Attendance diagnostic catalogue", () => {
     expect(recurrenceLevel(4).requiresFollowUp).toBe(true);
   });
 });
+
+
+describe("Saved attendance credit review", () => {
+  it("does not require technical repair for a warning with no scan event", () => {
+    const diagnostic = resolveAttendanceDiagnostic({ exception: issue({
+      scan_event_id: null, checkin_id: "checkin-1", exception_type: "manual",
+      metadata: { internalExceptionType: "attendance_work_time_review" },
+    }) });
+    expect(diagnostic.code).toBe("attendance_work_time_review");
+    expect(diagnostic.severity).toBe("warning");
+    expect(diagnostic.resolutionOwner).toBe("crm");
+  });
+  it("preserves explicit technical errors", () => {
+    const diagnostic = resolveAttendanceDiagnostic({ exception: issue({
+      safe_error_code: "database_function_missing",
+      metadata: { internalExceptionType: "attendance_work_time_review" },
+    }) });
+    expect(diagnostic.code).toBe("database_function_missing");
+  });
+});

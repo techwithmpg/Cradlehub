@@ -68,6 +68,19 @@ const baseProps = {
   successBehavior: "stay" as const,
 };
 
+function selectGuest(index: number) {
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: new RegExp(`^${index}\\. `),
+    })
+  );
+
+  return within(
+    screen.getByRole("region", {
+      name: `Guest ${index} booking details`,
+    })
+  );
+}
 describe("QuickBookingForm Failure Diagnostics & Form State Retention", () => {
   beforeEach(() => {
     mocks.createBooking.mockReset();
@@ -133,7 +146,33 @@ describe("QuickBookingForm Failure Diagnostics & Form State Retention", () => {
     expect(screen.getByDisplayValue("Sarah Organizer")).toBeDefined();
     expect(screen.getByDisplayValue("09171234567")).toBeDefined();
     expect(screen.getByDisplayValue("Second Guest")).toBeDefined();
-    expect(screen.getAllByRole("region", { name: /Guest [1-2] booking details/ }).length).toBe(2);
+    expect(
+      screen.getAllByRole("button", { name: /^[1-2]\. .*services/ })
+    ).toHaveLength(2);
+
+    expect(
+      screen.getAllByRole("region", { name: /Guest [1-2] booking details/ })
+    ).toHaveLength(1);
+
+    const firstGuest = selectGuest(1);
+
+    expect(
+      firstGuest
+        .getByRole("button", { name: /^Swedish Massage,/ })
+        .getAttribute("aria-pressed")
+    ).toBe("true");
+
+    const reopenedSecondGuest = selectGuest(2);
+
+    expect(
+      reopenedSecondGuest
+        .getByRole("button", { name: /^Signature Facial,/ })
+        .getAttribute("aria-pressed")
+    ).toBe("true");
+
+    expect(
+      reopenedSecondGuest.getByDisplayValue("Second Guest")
+    ).toBeTruthy();
   });
 
   it("displays group capacity explanation without misattributing to a single guest and preserves group draft", async () => {
@@ -150,7 +189,13 @@ describe("QuickBookingForm Failure Diagnostics & Form State Retention", () => {
     render(<QuickBookingForm {...baseProps} />);
 
     fireEvent.click(screen.getByRole("button", { name: "Add Guest" }));
-    const secondGuestRegion = within(screen.getByRole("region", { name: "Guest 2 booking details" }));
+    const secondGuestRegion = selectGuest(2);
+
+    fireEvent.change(
+      secondGuestRegion.getByRole("textbox", { name: "Guest 2 name" }),
+      { target: { value: "Second Guest" } }
+    );
+
     fireEvent.click(secondGuestRegion.getByRole("button", { name: /^Signature Facial,/ }));
 
     const saveButton = screen.getByRole("button", { name: /Save Booking/i });
@@ -167,7 +212,33 @@ describe("QuickBookingForm Failure Diagnostics & Form State Retention", () => {
 
     // Retains form inputs
     expect(screen.getByDisplayValue("Sarah Organizer")).toBeDefined();
-    expect(screen.getAllByRole("region", { name: /Guest [1-2] booking details/ }).length).toBe(2);
+    expect(
+      screen.getAllByRole("button", { name: /^[1-2]\. .*services/ })
+    ).toHaveLength(2);
+
+    expect(
+      screen.getAllByRole("region", { name: /Guest [1-2] booking details/ })
+    ).toHaveLength(1);
+
+    const firstGuest = selectGuest(1);
+
+    expect(
+      firstGuest
+        .getByRole("button", { name: /^Swedish Massage,/ })
+        .getAttribute("aria-pressed")
+    ).toBe("true");
+
+    const reopenedSecondGuest = selectGuest(2);
+
+    expect(
+      reopenedSecondGuest
+        .getByRole("button", { name: /^Signature Facial,/ })
+        .getAttribute("aria-pressed")
+    ).toBe("true");
+
+    expect(
+      reopenedSecondGuest.getByDisplayValue("Second Guest")
+    ).toBeTruthy();
   });
 
   it("displays concurrency conflict alert with verify_first retry safety on BOOKING_STAFF_TIME_CONFLICT", async () => {
@@ -225,7 +296,7 @@ describe("QuickBookingForm Failure Diagnostics & Form State Retention", () => {
 
   it("displays persistent diagnostic card on client validation failure near Save button without clearing input", async () => {
     // Render with empty phone
-    render(<QuickBookingForm {...baseProps} initialPhone="" />);
+    render(<QuickBookingForm {...baseProps} initialMode="standard_future" initialPhone="" />);
 
     const saveButton = screen.getByRole("button", { name: /Save Booking/i });
     fireEvent.click(saveButton);

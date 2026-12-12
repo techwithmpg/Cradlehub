@@ -1,4 +1,4 @@
-import { isActionableAttendanceException } from "@/lib/attendance/attendance-exception-actionability";
+import { effectiveAttendanceExceptionType, isActionableAttendanceException } from "@/lib/attendance/attendance-exception-actionability";
 import type { AttendanceDayStaffState } from "@/lib/attendance/day-model";
 import { presentAttendanceIssue } from "@/lib/attendance/issue-presenter";
 import { attendanceV2Status } from "@/lib/attendance/v2-policy";
@@ -154,7 +154,7 @@ export function buildAttendanceStaffDiagnostics(
       );
 
       const technicalCodes = [
-        ...(openException ? [openException.exception_type] : []),
+        ...(openException ? [openException.safe_error_code, effectiveAttendanceExceptionType(openException)] : []),
         ...staff.issueCodes,
         ...(latestScan &&
         latestScan.outcome !== "success" &&
@@ -173,7 +173,9 @@ export function buildAttendanceStaffDiagnostics(
         phoneRelevant,
       });
       const fallbackStatus = baseStatus(staff);
-      const status = issue
+      const status = fallbackStatus === "checked_out" && issue?.category === "work_time_review"
+        ? "checked_out"
+        : issue
         ? (ISSUE_STATUS[issue.category] ??
           (latestScan?.outcome === "blocked" ? "scan_blocked" : "needs_review"))
         : fallbackStatus;

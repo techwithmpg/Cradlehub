@@ -60,3 +60,46 @@ describe("Attendance operational reports", () => {
   });
 });
 
+
+
+describe("Final automatic attendance closure", () => {
+  it("final automatic closure retains authorized payable minutes", () => {
+    const report = buildAttendanceReport({
+      name: "Payroll Export",
+      filters,
+      data: {
+        ...data,
+        exceptions: [],
+        records: [{
+          ...data.records[0],
+          exception_state: "none",
+          checked_out_at: "2026-07-14T10:00:00.000Z",
+          clock_out_method: "system_auto_close",
+          clock_out_confirmation_required: false,
+          provisional_auto_closed_at: "2026-07-14T16:00:00.000Z",
+          actual_clock_out_reconciled_at: null,
+          worked_minutes: 535,
+          attendance_policy_snapshot: {
+            v2: {
+              version: 2,
+              creditedStartAt: "2026-07-14T01:05:00.000Z",
+              authorizedEndAt: "2026-07-14T10:00:00.000Z",
+              creditedEndAt: "2026-07-14T10:00:00.000Z",
+              actualClockOutAt: null,
+              state: "final",
+              reason: "forgotten_clock_out_auto_closed",
+            },
+          },
+        }],
+      } as unknown as AttendanceWorkspaceData,
+    });
+
+    expect(report.rows[0]).toMatchObject({
+      workedMinutes: 535,
+      approvedPayableMinutes: 535,
+      creditState: "final",
+      actualClockOut: "",
+      clockOut: "",
+    });
+  });
+});

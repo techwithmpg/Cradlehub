@@ -78,7 +78,9 @@ function methodLabel(record: AttendanceRecord): string {
       : "the policy time";
     return `Auto-closed at ${clockTime} · Confirmation required`;
   }
-  if (record.clock_out_method === "staff_portal_home_service") return "Staff Portal · Home service";
+  if (record.clock_out_method === "system_auto_close")
+    return "System automatic closure - No QR scan";
+  if (record.clock_out_method === "staff_portal_home_service") return "Staff Portal - Home service";
   if (record.clock_out_method === "staff_portal_closing_shift")
     return "Staff Portal · Closing shift";
   if (record.clock_out_method === "driver_portal_final_trip") return "Driver Portal · Final trip";

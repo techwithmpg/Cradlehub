@@ -22,6 +22,7 @@ export type AttendanceScanIntentType =
   | "clock_out"
   | "early_clock_out"
   | "overtime_clock_out"
+  | "late_clock_out"
   | "already_checked_in"
   | "duplicate_scan"
   | "ambiguous_scan"
@@ -493,7 +494,11 @@ export function resolveAttendanceScanIntent(
     const latestNormalClockOut =
       toMillis(input.activeCheckin.latestNormalClockOutAt) ??
       (scheduledEnd !== null
-        ? scheduledEnd + input.settings.overtime_threshold_minutes * 60000
+        ? scheduledEnd + (
+            input.attendanceV2
+              ? (input.settings.clock_out_late_grace_minutes ?? 15)
+              : input.settings.overtime_threshold_minutes
+          ) * 60000
         : null);
     const scanAt = new Date(input.scanIso).getTime();
 
@@ -520,11 +525,17 @@ export function resolveAttendanceScanIntent(
 
     if (latestNormalClockOut !== null && scanAt > latestNormalClockOut) {
       return intent({
-        type: "overtime_clock_out",
+        type: input.attendanceV2
+          ? "late_clock_out"
+          : "overtime_clock_out",
         action: "clock_out",
         schedule,
-        title: "Overtime clock-out",
-        message: "Clock-out is after the scheduled end time.",
+        title: input.attendanceV2
+          ? "Late clock-out"
+          : "Overtime clock-out",
+        message: input.attendanceV2
+          ? "Clock-out can be recorded without granting extra working-time credit."
+          : "Clock-out is after the scheduled end time.",
       });
     }
 

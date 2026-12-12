@@ -41,7 +41,7 @@ async function getBranchRoomResetBuffer(
  * Checks if a physical resource (room/bed) has enough capacity for a new booking
  * during the requested time window.
  */
-export async function isResourceAvailable(
+export async function getResourceAvailabilityDetail(
   params: {
     resourceId: string;
     date: string;
@@ -50,7 +50,10 @@ export async function isResourceAvailable(
     excludeBookingId?: string;
   },
   options?: { throwOnError?: boolean }
-): Promise<boolean> {
+): Promise<{
+  available: boolean;
+  remainingCapacity: number | null;
+}> {
   const supabase = createAdminClient();
 
   // 1. Get resource capacity & branch
@@ -61,7 +64,7 @@ export async function isResourceAvailable(
     .single();
 
   if (resourceError && options?.throwOnError) throw resourceError;
-  if (!resource) return false;
+  if (!resource) return { available: false, remainingCapacity: null };
 
   const start = timeToMinutes(params.startTime);
   const end = timeToMinutes(params.endTime);
@@ -79,7 +82,7 @@ export async function isResourceAvailable(
 
   const turnUntil = turnovers.get(params.resourceId);
   if (turnUntil !== undefined && start < turnUntil) {
-    return false;
+    return { available: false, remainingCapacity: null };
   }
 
   // 2. Get overlapping bookings using this resource
@@ -90,7 +93,12 @@ export async function isResourceAvailable(
     .eq("booking_date", params.date);
 
   if (overlapsError && options?.throwOnError) throw overlapsError;
-  if (!overlaps) return true;
+  if (!overlaps) {
+    return {
+      available: !options?.throwOnError,
+      remainingCapacity: null,
+    };
+  }
 
   const now = new Date();
   const conflictingBookings = ((overlaps ?? []) as BookingResourceRow[]).filter((b) => {
@@ -105,7 +113,25 @@ export async function isResourceAvailable(
   });
 
   // Resource is available if current conflicts are less than capacity
-  return conflictingBookings.length < resource.capacity;
+  const remainingCapacity = Math.max(
+    0,
+    resource.capacity - conflictingBookings.length
+  );
+
+  return {
+    available: remainingCapacity > 0,
+    remainingCapacity,
+  };
+}
+
+
+// Preserve the established boolean contract for existing consumers.
+export async function isResourceAvailable(
+  params: Parameters<typeof getResourceAvailabilityDetail>[0],
+  options?: { throwOnError?: boolean }
+): Promise<boolean> {
+  const result = await getResourceAvailabilityDetail(params, options);
+  return result.available;
 }
 
 /**

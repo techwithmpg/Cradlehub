@@ -97,7 +97,7 @@ export function RecentScansTable({
                     </td>
                     <td className="px-3 py-3">
                       <div className="flex min-w-0 items-center gap-2.5">
-                        <StaffAvatar name={displayName} avatarUrl={scan.staffAvatarUrl} />
+                        <StaffAvatar name={displayName} avatarUrl={event.staffAvatarUrl} />
                         <span className="truncate font-semibold text-[var(--cs-text)]">
                           {displayName}
                         </span>

@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/features/staff-pwa/camera-boundary-link";
 import { Activity, ArrowUpRight, Check, ChevronRight, Clock3, Home, MapPin, QrCode, Stethoscope } from "lucide-react";
 import { formatTime } from "@/lib/utils";
 import { getStaffDisplayName } from "@/lib/staff/display-name";

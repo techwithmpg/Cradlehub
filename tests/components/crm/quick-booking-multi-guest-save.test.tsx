@@ -86,6 +86,19 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+function selectGuest(index: number) {
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: new RegExp(`^${index}\\. `),
+    })
+  );
+
+  return within(
+    screen.getByRole("region", {
+      name: `Guest ${index} booking details`,
+    })
+  );
+}
 describe("CRM Multi-Guest Booking Save Component Lifecycle", () => {
   it("shows inline explanation, blocks save, and offers deliberate preference/return choices when adding guest after customer requested therapist", async () => {
     render(
@@ -105,7 +118,11 @@ describe("CRM Multi-Guest Booking Save Component Lifecycle", () => {
     expect(screen.getByText(/Exact therapist allocation is unsupported for group bookings/i)).toBeTruthy();
 
     // Select service for Guest 2
-    const guest2Region = within(screen.getByRole("region", { name: "Guest 2 booking details" }));
+    const guest2Region = selectGuest(2);
+    fireEvent.change(
+      guest2Region.getByRole("textbox", { name: "Guest 2 name" }),
+      { target: { value: "Second Guest" } }
+    );
     fireEvent.click(guest2Region.getByRole("button", { name: /^Signature Facial,/ }));
 
     // Attempting Save is blocked
@@ -123,8 +140,13 @@ describe("CRM Multi-Guest Booking Save Component Lifecycle", () => {
 
     // Click Add Guest again
     fireEvent.click(screen.getByRole("button", { name: "Add Guest" }));
-    const guest2RegionAgain = within(screen.getByRole("region", { name: "Guest 2 booking details" }));
+    const guest2RegionAgain = selectGuest(2);
+    fireEvent.change(
+      guest2RegionAgain.getByRole("textbox", { name: "Guest 2 name" }),
+      { target: { value: "Second Guest" } }
+    );
     fireEvent.click(guest2RegionAgain.getByRole("button", { name: /^Signature Facial,/ }));
+    selectGuest(1);
 
     // Now click "Proceed with non-guaranteed preference"
     fireEvent.click(screen.getByRole("button", { name: "Proceed with non-guaranteed preference" }));
@@ -143,7 +165,7 @@ describe("CRM Multi-Guest Booking Save Component Lifecycle", () => {
     });
   });
 
-  it("submits 2 guests with blank guest name safely defaulted to Guest 2", async () => {
+  it("blocks an unnamed guest and submits after a valid guest name is entered", async () => {
     render(<QuickBookingForm {...baseProps} initialMode="walkin" />);
     fireEvent.click(screen.getByRole("button", { name: "Add Guest" }));
 
@@ -152,10 +174,19 @@ describe("CRM Multi-Guest Booking Save Component Lifecycle", () => {
     expect(nameInput.placeholder).toBe("Guest name (e.g. Guest 2)");
     expect(nameInput.value).toBe("");
 
-    // Select service for Guest 2 without entering a custom name
     fireEvent.click(secondGuestRegion.getByRole("button", { name: /^Signature Facial,/ }));
 
-    // Click Save Booking
+    // An unnamed guest must not reach the booking writer.
+    fireEvent.click(screen.getByRole("button", { name: "Save Booking" }));
+
+    expect(screen.getByText("Enter each guest's name (at least 2 characters).")).toBeTruthy();
+    expect(mocks.createBooking).not.toHaveBeenCalled();
+
+    // Correct the invalid field and submit the retained draft.
+    fireEvent.change(nameInput, {
+      target: { value: "Second Guest" },
+    });
+
     fireEvent.click(screen.getByRole("button", { name: "Save Booking" }));
 
     await waitFor(() => expect(mocks.createBooking).toHaveBeenCalledOnce());
@@ -167,7 +198,7 @@ describe("CRM Multi-Guest Booking Save Component Lifecycle", () => {
       resourceId: undefined,
       attendees: [
         { name: "Sarah Organizer", isOrganizer: true, serviceIds: [massageService.id] },
-        { name: "Guest 2", isOrganizer: false, serviceIds: [facialService.id] },
+        { name: "Second Guest", isOrganizer: false, serviceIds: [facialService.id] },
       ],
     });
   });
@@ -177,17 +208,17 @@ describe("CRM Multi-Guest Booking Save Component Lifecycle", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add Guest" }));
     fireEvent.click(screen.getByRole("button", { name: "Add Guest" }));
 
-    const g1 = within(screen.getByRole("region", { name: "Guest 1 booking details" }));
-    const g2 = within(screen.getByRole("region", { name: "Guest 2 booking details" }));
-    const g3 = within(screen.getByRole("region", { name: "Guest 3 booking details" }));
+    const g1 = selectGuest(1);
 
     // Guest 1 selects a second service (Massage + Facial)
     fireEvent.click(g1.getByRole("button", { name: /^Signature Facial,/ }));
 
+    const g2 = selectGuest(2);
     // Guest 2 custom name + Facial
     fireEvent.change(g2.getByRole("textbox", { name: "Guest 2 name" }), { target: { value: "Bob Smith" } });
     fireEvent.click(g2.getByRole("button", { name: /^Signature Facial,/ }));
 
+    const g3 = selectGuest(3);
     // Guest 3 custom name + Massage
     fireEvent.change(g3.getByRole("textbox", { name: "Guest 3 name" }), { target: { value: "Charlie Brown" } });
     fireEvent.click(g3.getByRole("button", { name: /^Swedish Massage,/ }));
@@ -220,12 +251,25 @@ describe("CRM Multi-Guest Booking Save Component Lifecycle", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add Guest" }));
     fireEvent.click(screen.getByRole("button", { name: "Add Guest" }));
 
-    expect(screen.getAllByRole("region", { name: /Guest [1-4] booking details/ })).toHaveLength(4);
+    expect(
+      screen.getAllByRole("button", { name: /^[1-4]\. .*services/ })
+    ).toHaveLength(4);
 
-    // Provide services for Guests 2, 3, 4
+    expect(
+      screen.getAllByRole("region", { name: /Guest [1-4] booking details/ })
+    ).toHaveLength(1);
+
     for (let i = 2; i <= 4; i++) {
-      const region = within(screen.getByRole("region", { name: `Guest ${i} booking details` }));
-      fireEvent.click(region.getByRole("button", { name: /^Swedish Massage,/ }));
+      const region = selectGuest(i);
+
+      fireEvent.change(
+        region.getByRole("textbox", { name: `Guest ${i} name` }),
+        { target: { value: `Customer ${i}` } }
+      );
+
+      fireEvent.click(
+        region.getByRole("button", { name: /^Swedish Massage,/ })
+      );
     }
 
     fireEvent.click(screen.getByRole("button", { name: "Save Booking" }));
@@ -235,9 +279,9 @@ describe("CRM Multi-Guest Booking Save Component Lifecycle", () => {
     expect(payload.attendees).toHaveLength(4);
     expect(payload.attendees.map((a: { name: string }) => a.name)).toEqual([
       "Sarah Organizer",
-      "Guest 2",
-      "Guest 3",
-      "Guest 4",
+      "Customer 2",
+      "Customer 3",
+      "Customer 4",
     ]);
   });
 
@@ -264,7 +308,7 @@ describe("CRM Multi-Guest Booking Save Component Lifecycle", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Save Booking" }));
 
-    expect(screen.getByText("Guest names must be at least 2 characters.")).toBeTruthy();
+    expect(screen.getByText("Enter each guest's name (at least 2 characters).")).toBeTruthy();
     expect(mocks.createBooking).not.toHaveBeenCalled();
   });
 
@@ -316,8 +360,13 @@ describe("CRM Multi-Guest Booking Save Component Lifecycle", () => {
     const secondGuestRegion = within(screen.getByRole("region", { name: "Guest 2 booking details" }));
     fireEvent.click(secondGuestRegion.getByRole("button", { name: /^Signature Facial,/ }));
 
-    // Verify Guest 1 has label "Coordinating provider"
-    const guest1Region = within(screen.getByRole("region", { name: "Guest 1 booking details" }));
+    fireEvent.change(
+      secondGuestRegion.getByRole("textbox", { name: "Guest 2 name" }),
+      { target: { value: "Second Guest" } }
+    );
+
+    // Verify the organizer's coordinating provider requirement.
+    const guest1Region = selectGuest(1);
     expect(guest1Region.getByText("Coordinating provider")).toBeTruthy();
 
     // Click Save without choosing coordinating provider -> validation error

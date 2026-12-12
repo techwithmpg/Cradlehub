@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { computeAttendanceMetrics } from "@/lib/attendance/time";
 import {
   attendanceV2Status,
+  clockOutDiscipline,
   dueClockOutReminder,
   readAttendanceCredit,
 } from "@/lib/attendance/v2-policy";
@@ -190,27 +191,76 @@ describe("V2 due intervals and states", () => {
       })
     ).toBe("Authorized extension");
   });
-  it("first standard reminder is 20 minutes after deadline; final home-service is 10 minutes", () => {
-    expect(dueClockOutReminder(end, "2026-11-16T12:19:59Z")).toBeNull();
-    expect(dueClockOutReminder(end, "2026-11-16T12:20Z")).toMatchObject({
-      interval: 1,
-      delayMinutes: 20,
-      reminderKind: "shift_end",
-      nextDueAt: "2026-11-16T12:35:00.000Z",
-    });
-    expect(dueClockOutReminder(end, "2026-11-16T12:35Z")?.interval).toBe(2);
+  it("sends only the current reminder stage at 0, 10 and 15 minutes", () => {
+    expect(dueClockOutReminder(end, "2026-11-16T11:59:59Z")).toBeNull();
 
+    expect(dueClockOutReminder(end, "2026-11-16T12:00Z")).toMatchObject({
+      interval: 1,
+      delayMinutes: 0,
+      nextDueAt: "2026-11-16T12:10:00.000Z",
+    });
+
+    expect(dueClockOutReminder(end, "2026-11-16T12:10Z")).toMatchObject({
+      interval: 2,
+      nextDueAt: "2026-11-16T12:15:00.000Z",
+    });
+
+    expect(dueClockOutReminder(end, "2026-11-16T12:15Z")).toMatchObject({
+      interval: 3,
+      nextDueAt: null,
+    });
+
+    expect(dueClockOutReminder(end, "2026-11-16T18:00Z")).toMatchObject({
+      interval: 3,
+      nextDueAt: null,
+    });
+  });
+
+  it("notifies immediately after eligible final home-service completion", () => {
     expect(
-      dueClockOutReminder(end, "2026-11-16T12:09:59Z", { reminderKind: "final_home_service" })
-    ).toBeNull();
-    expect(
-      dueClockOutReminder(end, "2026-11-16T12:10Z", { reminderKind: "final_home_service" })
+      dueClockOutReminder(end, end, {
+        reminderKind: "final_home_service",
+      })
     ).toMatchObject({
       interval: 1,
-      delayMinutes: 10,
+      delayMinutes: 0,
       reminderKind: "final_home_service",
-      nextDueAt: "2026-11-16T12:25:00.000Z",
     });
+  });
+
+  it("distinguishes final automatic closure from provisional review", () => {
+    const input = {
+      checkedInAt: start,
+      scheduledStartAt: start,
+      scheduledEndAt: end,
+      checkedOutAt: end,
+      provisionalAutoClosedAt: "2026-11-16T16:00Z",
+      snapshot: {
+        v2: {
+          ...credit,
+          actualClockOutAt: null,
+          creditedEndAt: end,
+          state: "final",
+          reason: "forgotten_clock_out_auto_closed",
+        },
+      },
+      now: "2026-11-16T16:01Z",
+    };
+
+    expect(attendanceV2Status(input)).toBe("Automatically closed");
+
+    expect(
+      attendanceV2Status({
+        ...input,
+        snapshot: {
+          v2: {
+            ...input.snapshot.v2,
+            state: "preliminary",
+            reason: "system_provisional_closure",
+          },
+        },
+      })
+    ).toBe("Provisionally closed");
   });
   it("invalid timestamps fail closed", () => {
     expect(dueClockOutReminder("bad", end)).toBeNull();
@@ -220,7 +270,9 @@ describe("V2 due intervals and states", () => {
   it.each([
     ["2026-11-16T04:00Z", "Early arrival"],
     [start, "Working"],
-    ["2026-11-16T12:01Z", "Clock-out overdue"],
+    ["2026-11-16T12:01Z", "Awaiting clock-out"],
+    ["2026-11-16T12:15Z", "Awaiting clock-out"],
+    ["2026-11-16T12:15:01Z", "Clock-out overdue"],
   ])("presents %s", (now, label) => {
     expect(
       attendanceV2Status({
@@ -323,5 +375,73 @@ describe("V2 payroll protection and retained schedule labels", () => {
     expect(scanShiftLabel("opening", { schedule: { shiftType: "closing" } })).toBe("opening");
     expect(scanShiftLabel(null, { shiftInstance: { shiftType: { secret: "bad" } } })).toBeNull();
     expect(scanShiftLabel(null, { schedule: { shiftType: " " + "x".repeat(81) } })).toBeNull();
+  });
+});
+
+
+describe("Successful checkout with credit review", () => {
+  it("labels the saved checkout separately from pending credit", () => {
+    const actualClockOutAt = "2026-11-16T13:00:00.000Z";
+    expect(attendanceV2Status({ checkedInAt: start, scheduledStartAt: start, scheduledEndAt: end,
+      checkedOutAt: actualClockOutAt, snapshot: { v2: { ...credit, state: "review", actualClockOutAt, creditedEndAt: end } }, now: actualClockOutAt })).toBe("Checked out - time review");
+  });
+});
+
+
+describe("Clock-out discipline and authorized working credit", () => {
+  const earliestAt = "2026-11-16T11:55:00Z";
+  const latestAt = "2026-11-16T12:15:00Z";
+
+  it.each([
+    ["2026-11-16T11:54:59Z", "early"],
+    [earliestAt, "normal"],
+    [latestAt, "normal"],
+    ["2026-11-16T12:15:01Z", "late"],
+  ])("classifies %s as %s", (actualAt, expected) => {
+    expect(
+      clockOutDiscipline({
+        actualAt,
+        earliestAt,
+        latestAt,
+      })?.kind
+    ).toBe(expected);
+  });
+
+  it("does not convert a delayed scan into overtime", () => {
+    const result = metrics(
+      "2026-11-16T13:30Z",
+      "2026-11-16T13:30Z"
+    );
+
+    expect(result.workedMinutes).toBe(420);
+    expect(result.overtimeMinutes).toBe(0);
+  });
+
+  it("credits authorized service extensions but not idle delay", () => {
+    const result = computeAttendanceMetrics({
+      checkedInAt: start,
+      checkedOutAt: "2026-11-16T14:00Z",
+      scheduledStartAt: start,
+      scheduledEndAt: end,
+      credit: {
+        ...credit,
+        authorizedEndAt: "2026-11-16T13:00Z",
+      },
+      lateGraceMinutes: 10,
+      earlyLeaveGraceMinutes: 5,
+    });
+
+    expect(result.workedMinutes).toBe(480);
+    expect(result.overtimeMinutes).toBe(0);
+  });
+
+  it("does not guess missing departure boundaries", () => {
+    expect(
+      clockOutDiscipline({
+        actualAt: end,
+        earliestAt: null,
+        latestAt,
+      })
+    ).toBeNull();
   });
 });

@@ -1,5 +1,5 @@
 "use client";
-import Link from "next/link";
+import Link from "@/components/features/staff-pwa/camera-boundary-link";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { markStaffNoticeRead, respondToStaffAttendanceNotice } from "@/lib/staff-pwa/notice-actions";

@@ -31,9 +31,12 @@ const CODE_CATEGORY: Record<string, AttendanceIssueCategory> = {
   duplicate_scan_debounced: "duplicate_scan",
   likely_closing_scan_without_clock_in: "clock_out_review",
   early_clock_out: "clock_out_review",
+  emergency_departure: "clock_out_review",
   overtime_clock_out: "clock_out_review",
   active_service_blocks_clock_out: "clock_out_review",
   clock_out_review: "clock_out_review",
+  attendance_work_time_review: "work_time_review",
+  unverified_overtime: "work_time_review",
   device_limit_reached: "device_limit_reached",
   inactive_staff: "inactive_staff",
 };

@@ -95,10 +95,25 @@ function mergeStaffState(
   if (state.staffId !== row.staff_id) return state;
   const isOpen = row.status === "checked_in" && !row.checked_out_at;
   const needsReview = row.exception_state === "open";
+  const credit = readAttendanceCredit(row.attendance_policy_snapshot);
+
+  const onlyKnownTimeReview =
+    !isOpen &&
+    row.status === "checked_out" &&
+    Boolean(credit?.actualClockOutAt) &&
+    credit?.state === "review" &&
+    (state.issueCodes?.length ?? 0) > 0 &&
+    state.issueCodes.every(
+      (code) => code === "attendance_work_time_review"
+    );
+
+  const reviewBlocksAttendanceState =
+    needsReview && !onlyKnownTimeReview;
+
   const isInService = isOpen && Boolean(state.activeServiceSession);
   const currentAttendanceState = isInService
     ? "in_service"
-    : needsReview
+    : reviewBlocksAttendanceState
       ? "needs_review"
       : isOpen && state.currentShiftWindow
         ? "available"
@@ -107,12 +122,11 @@ function mergeStaffState(
           : "clocked_out";
   const operationalStatus = isInService
     ? "on_service"
-    : needsReview
+    : reviewBlocksAttendanceState
       ? "needs_review"
       : isOpen
         ? "clocked_in"
         : "clocked_out";
-  const credit = readAttendanceCredit(row.attendance_policy_snapshot);
   const workedMinutes = credit
     ? computeAttendanceMetrics({
         checkedInAt: row.checked_in_at,

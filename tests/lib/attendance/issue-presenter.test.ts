@@ -47,3 +47,12 @@ describe("Attendance issue presenter", () => {
     ).toBeNull();
   });
 });
+
+
+describe("Working time review", () => {
+  it("classifies saved time reviews as warnings", () => {
+    const issue = presentAttendanceIssue({ technicalCodes: ["attendance_work_time_review"], operationalStatus: "clocked_out" });
+    expect(issue?.category).toBe("work_time_review");
+    expect(issue?.severity).toBe("warning");
+  });
+});

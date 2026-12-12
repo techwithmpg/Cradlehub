@@ -68,6 +68,8 @@ export function AttendanceIssueSummary({
   onSaved?: () => void;
 }) {
   const diagnostic = item.diagnostic;
+  const departureReason =
+    item.exception.metadata?.earlyDepartureReason;
   return (
     <div className="grid gap-4">
       <div className="rounded-xl border border-amber-200 bg-amber-50 p-4">
@@ -90,6 +92,14 @@ export function AttendanceIssueSummary({
           )}
         />
         <EvidenceRow icon={MapPin} label="Branch" value={data.branchName} />
+        {typeof departureReason === "string" &&
+        departureReason.trim() ? (
+          <EvidenceRow
+            icon={UserRoundCog}
+            label="Staff departure reason"
+            value={departureReason}
+          />
+        ) : null}
         <EvidenceRow
           icon={Smartphone}
           label="Saved scan"

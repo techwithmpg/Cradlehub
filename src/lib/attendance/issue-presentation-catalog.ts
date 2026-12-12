@@ -169,6 +169,15 @@ export const ATTENDANCE_ISSUE_CATALOG: Record<AttendanceIssueCategory, Attendanc
     ],
     severity: "warning",
   },
+  work_time_review: {
+    title: "Working time needs review",
+    summary: "Attendance evidence is saved. Credited working hours require verification.",
+    explanation: "A working-time review is not a failed attendance scan.",
+    steps: ["Check the saved scan and schedule.", "Verify service history and reported work.", "Use an authorized correction if necessary."],
+    recommendedAction: action("correct_today_attendance", "Review Working Time"),
+    secondaryActions: [action("view_latest_record", "View Latest Record")],
+    severity: "warning",
+  },
   branch_assignment_review: {
     title: "Branch assignment needs review",
     summary: "The staff assignment and Attendance branch need confirmation.",

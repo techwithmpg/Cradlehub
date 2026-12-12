@@ -475,3 +475,17 @@ describe("authoritative attendance day model", () => {
     });
   });
 });
+
+
+describe("Closed attendance with working time review", () => {
+  it("preserves checkout independently of a pending credit review", () => {
+    const state = resolve({
+      now: "2026-07-14T10:30:00Z",
+      records: [record({ status: "checked_out", checked_out_at: "2026-07-14T10:20:00Z" })],
+      exceptions: [{ id: "review-1", branch_id: "branch-1", staff_id: "staff-1", checkin_id: "record-1", scan_event_id: null,
+        staff_name: "Maria Santos", exception_type: "manual", severity: "warning", status: "open", message: "Time review",
+        metadata: { internalExceptionType: "attendance_work_time_review" }, detected_at: "2026-07-14T10:20:00Z", resolved_at: null }],
+    });
+    expect(state).toMatchObject({ operationalStatus: "clocked_out", currentAttendanceState: "clocked_out", actionRequired: true, availabilityState: "not_available" });
+  });
+});
