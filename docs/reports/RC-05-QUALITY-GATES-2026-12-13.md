@@ -1,10 +1,12 @@
 # RC-05 quality gates — 2026-12-13
 
-**Verdict: CORRECTION REQUIRED — safe review checkpoint; isolated TEST CI provisioning remains blocked.**
+**Verdict: PASS FOR INDEPENDENT REVIEW — RC-05-C01 closes the isolated build gate using a verified LOCAL read-only fixture.**
 
 ## Candidate and authority
 
-Owner-authorized RC-05 Web remediation in the existing checkout and branch `fix/attendance-schedule-auto-recovery`. Starting candidate: `73ae9b13af7bc5f08d35b46aef63bd97fe1b5a6e`. Accepted main: `1037909c15b1e0bc802982cb4163c67a2a007157`, unchanged at publication. Final implementation candidate: `204eb16c37f72946bc84c2fe0af92832aed68468`. A following documentation-only commit publishes this report; the exact publication head is verified against [draft PR #119](https://github.com/techwithmpg/Cradlehub/pull/119) and recorded in the owner response. Main remains an ancestor. PR targets main, stays open/draft, and has no auto-merge.
+Owner-authorized RC-05 Web remediation in the existing checkout and branch `fix/attendance-schedule-auto-recovery`. Starting RC-05 candidate: `73ae9b13af7bc5f08d35b46aef63bd97fe1b5a6e`; accepted application implementation: `204eb16c37f72946bc84c2fe0af92832aed68468`; published RC-05 checkpoint / RC-05-C01 starting candidate: `7dfbab8ce7cdb3c31512d3a5fd003f3c8af690aa`.
+
+RC-05-C01 CI implementation and exact tested candidate: `31531306e5bcfe85ce263b721cf82aafaca79933`. A following documentation-only commit publishes this evidence; the final publication head is verified in [draft PR #119](https://github.com/techwithmpg/Cradlehub/pull/119) and the owner response. Accepted main remains `1037909c15b1e0bc802982cb4163c67a2a007157`, an ancestor of the candidate. PR remains open/draft with auto-merge disabled.
 
 No dispatcher setup was continued. No later stage is authorized by this checkpoint.
 
@@ -51,13 +53,26 @@ Commands: `pnpm exec tsc --noEmit --incremental false`; `pnpm run lint --format 
 
 Safety target: **LOCAL synthetic fixtures/mocks**, no live backend. Environment values are scrubbed, private env files hidden/denied, synthetic loopback Supabase values supplied, network/fetch blocked, and child processes denied except trusted esbuild service and constrained Node realpath helpers. Vite's Windows `net use` lookup is stubbed. External-service suites and notification paths were inspected before execution. This combines environment, transport, child-process and fixture controls; it does not claim an OS-wide network sandbox. No database operation or real notification delivery was authorized or performed.
 
-## Isolated TEST CI blocker
+## RC-05-C01 — isolated build gate closed
 
-[Driver Home Service Hotfix QA](../../.github/workflows/driver-home-service-hotfix-qa.yml) previously failed prerender with missing Supabase URL/key; the [recorded failed run](https://github.com/techwithmpg/Cradlehub/actions/runs/48968892016) is carried from RC-04 evidence. The workflow lacked mappings for an isolated backend.
+The original repository, nested recovery checkout, archive directory and all 57 registered worktrees were accessible after the reported E: drive failure. Local/remote main, candidate and PR references matched the authorized baseline. No drive/repository initialization, recreation, reset or cleanup occurred.
 
-Mapped build-only server/public variables from GitHub secrets `TEST_SUPABASE_URL`, `TEST_SUPABASE_ANON_KEY`, `TEST_SUPABASE_SERVICE_ROLE_KEY`, plus variable `TEST_SUPABASE_PROJECT_REF`. A fail-closed preflight requires an exact HTTPS TEST host/ref and rejects the known production project. Synthetic tests: missing settings exit 1; production project exit 1; host/ref mismatch exit 1; matching synthetic TEST exit 0. No network call or actual build used these synthetic values.
+[The exact original failed run](https://github.com/techwithmpg/Cradlehub/actions/runs/48998160826) checked `7dfbab8c`: TypeScript, 97 Driver/push tests and targeted lint passed; the build preflight failed because all four TEST settings were absent. Connected Supabase project/branch metadata identified only the existing production CradleHub project/default branch; the preserved LOCAL configuration's API was not running. No existing authorized hosted TEST backend was established. No database was queried and no account setting, project or secret was created/changed.
 
-Read-only repository-level GitHub setting-name queries contain none of these secrets/variable; inherited organization settings were not established. **Owner must provision or confirm an isolated TEST Supabase backend, matching keys and project ref, then obtain a successful workflow build.** No secret values were requested, printed or changed. No meaningful gate was disabled. CI success and production-compatible build certification remain unverified; RC-06 owns the latter.
+Inspection and an audited probe identified build-time reads of six public-content tables: `branches`, `services`, `branch_services`, `public_site_sections`, `public_site_assets`, and `boutique_products`. The first probe's denied reads were **not** counted as a passing gate. A connected database is unnecessary for compilation/prerender when these requests receive a valid empty-catalog fixture response.
+
+Four CI-only files changed:
+
+- `.github/workflows/driver-home-service-hotfix-qa.yml`: checks out the exact PR head without persisted Git credentials, retains all existing checks, verifies the fixture and executes the full normal `next build` through the guarded runner. Replaces the unnecessary hosted-TEST preflight with an explicitly labeled LOCAL fixture gate.
+- `scripts/ci/isolated-build-fixture.mjs`: ephemeral loopback HTTP fixture, matching per-run signed anon/service-role fixture keys and fixture reference, six allowlisted read-only catalog endpoints, clean build-child environment and aggregate request accounting. Any rejected request or audited egress fails the gate even if application code catches the error.
+- `scripts/ci/isolated-build-guard.mjs`: inherited Node preload hides private env files and restricts application fetches to fixture catalog GET/HEAD requests and HTTPS Google font reads. Raw sockets permit compiler loopback IPC/font transport; other egress and UDP are rejected/audited. No operational credentials, database URLs, external proxy settings or bypass flags enter the build child. This is layered CI isolation, not an OS-wide network-sandbox claim.
+- `scripts/ci/isolated-build-fixture.test.mjs`: five Node infrastructure checks verify credential/ref matching and valid reads, denial of writes/RPCs/unknown tables/bad credentials, environment isolation, fetch policy and actual child-preload behavior. These are additional CI checks outside the unchanged 597-file application Vitest inventory.
+
+Application source, application tests, runtime validation, framework/dependency versions, SQL and generated database types are unchanged from `7dfbab8c`. The owner-accepted TypeScript, full ESLint and 4,542-pass regression evidence above is reused; the full remediation pass was not repeated. Local fixture tests (5/5), scoped ESLint (0 findings), changed-file Prettier and whitespace checks passed. The full local build exited 0 in 105.84s, generated 169/169 static pages and served 25 public fixture reads, with zero rejected requests or network-policy violations.
+
+**Exact-candidate GitHub evidence:** [Driver Home Service Hotfix QA run 49000073200](https://github.com/techwithmpg/Cradlehub/actions/runs/49000073200), job `150714418026`, checks out `31531306e5bcfe85ce263b721cf82aafaca79933` and completed successfully. TypeScript, 97/97 Driver/push tests, targeted ESLint, all five fixture checks and formatting passed. The full Next.js production build compiled, ran TypeScript and generated **169/169** static pages. Its fixture summary records `buildExit: 0`, 14 catalog reads across all six tables, `rejectedRequests: []`, `networkViolations: 0`, and 65.662s build duration. [Web SMS Consent QA run 49000073195](https://github.com/techwithmpg/Cradlehub/actions/runs/49000073195) also succeeded on that exact candidate.
+
+This is a **deterministic LOCAL HTTP build fixture, not a verified Supabase backend**. No production credentials are used. During the full build, no write/RPC/notification request was permitted or observed. The fixture build is labeled **NOT FOR DEPLOYMENT** and is not uploaded or deployed by this workflow; its public configuration is synthetic. Runtime Auth/RLS, SQL/RPC/schema compatibility, real operational data and production-compatible deployment certification remain separate RC-06 gates. Real TEST credentials are therefore not required for this isolated compilation/prerender gate; they remain necessary for any separately authorized live TEST integration work. No meaningful compiler, lint, prerender or runtime validation was disabled.
 
 ## Preservation, production impact and remaining gates
 
@@ -65,6 +80,6 @@ The only publication is the existing consolidation branch. No main merge/push, p
 
 **REPOSITORY-RECORDED PRODUCTION EVIDENCE:** RC-04 records production deployment metadata for main `1037909c`; it does not establish current runtime/database compatibility. The [RC-04 dependency register](RC-04-DATABASE-DEPENDENCIES-2026-12-12.md) remains open for attendance recovery, persistent-bed RPCs, cash handover, service-start attendance, clock-out, driver assignment and resource mappings. No SQL definitions were invented. Netlify remains retired; no repair/deploy action was taken.
 
-No unresolved P0/P1 was demonstrated by the safely executable final suite. This is bounded fixture evidence: isolated CI build, external Sheets integration, production compatibility and independent review remain open. Keep PR #119 draft. For rollback, independently review a revert of the RC-05 implementation commit on the consolidation branch; no schema/data rollback is involved or authorized.
+No unresolved P0/P1 was demonstrated by the safely executable final suite. The isolated CI build gate is now closed. External Sheets integration, production compatibility and independent acceptance remain open within their separately authorized scopes. Keep PR #119 draft. For rollback, independently review a revert of the RC-05 implementation commit on the consolidation branch; no schema/data rollback is involved or authorized.
 
 Next: **RC-06 — production compatibility, production-compatible build and independent review**, only after owner authorization. RC-05 publication does not accept main or authorize RC-06/RC-07.
