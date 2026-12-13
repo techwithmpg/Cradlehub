@@ -1,6 +1,6 @@
 "use client";
 
-import { OpenAdministrativeBookingButton } from "@/components/features/bookings/administrative-booking-modal-provider";
+import { OpenAdministrativeBookingButton } from "@/components/features/bookings/booking-modal/booking-modal-provider";
 
 export function CrmTodayHeader({
   branchName,

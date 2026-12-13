@@ -2,10 +2,10 @@
 import React, { useState } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { QuickBookingServiceSelector } from "@/components/features/bookings/quick-booking-service-selector";
-import type { QuickBookingServiceOption } from "@/components/features/bookings/quick-booking-form";
+import { BookingServicePicker } from "@/components/features/bookings/booking-modal/booking-service-picker";
+import type { BookingServiceOption } from "@/components/features/bookings/booking-modal/booking-modal-types";
 
-const services: QuickBookingServiceOption[] = Array.from({ length: 10 }, (_, index) => ({
+const services: BookingServiceOption[] = Array.from({ length: 10 }, (_, index) => ({
   id: `service-${index + 1}`,
   name: `Service ${String(index + 1).padStart(2, "0")}`,
   price: 500 + index,
@@ -19,11 +19,10 @@ const services: QuickBookingServiceOption[] = Array.from({ length: 10 }, (_, ind
 function SelectorFixture() {
   const [selectedServiceIds, setSelectedServiceIds] = useState<string[]>([]);
   return (
-    <QuickBookingServiceSelector
+    <BookingServicePicker
       services={services}
       selectedServiceIds={selectedServiceIds}
       onChange={setSelectedServiceIds}
-      isHomeService={false}
     />
   );
 }

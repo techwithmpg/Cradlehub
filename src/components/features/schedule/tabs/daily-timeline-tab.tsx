@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import type { DailyScheduleStaffRow } from "@/lib/queries/schedule";
 import type { StaffScheduleItem } from "@/components/features/staff-schedule/staff-schedule-types";
 import { AdminDialog, AdminOverlayBody, AdminOverlayHeader } from "@/components/shared/overlays";
-import { useAdministrativeBookingModal } from "@/components/features/bookings/administrative-booking-modal-provider";
+import { useAdministrativeBookingModal } from "@/components/features/bookings/booking-modal/booking-modal-provider";
 import { CrmEditStaffProfileModal } from "@/components/features/crm/staff/crm-edit-staff-profile-modal";
 import { StaffServiceEditorSheet } from "@/components/features/staff/staff-service-editor-sheet";
 import { CheckAvailabilityModal } from "@/components/features/crm/schedule/check-availability-modal";

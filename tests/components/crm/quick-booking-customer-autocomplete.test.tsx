@@ -22,7 +22,7 @@ vi.mock("@/lib/actions/attendance-queue", () => ({
   getAttendanceQueueSuggestionAction: async () => ({ success: true, suggestion: null }),
 }));
 
-import { QuickBookingForm } from "@/components/features/bookings/quick-booking-form";
+import { CrmBookingWorkspace as QuickBookingForm } from "@/components/features/bookings/booking-modal/crm-booking-workspace";
 
 const props = {
   branchId: "sm",

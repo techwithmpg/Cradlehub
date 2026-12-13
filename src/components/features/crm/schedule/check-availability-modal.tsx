@@ -9,7 +9,7 @@ import {
   AdminOverlayHeader,
 } from "@/components/shared/overlays";
 import { Button } from "@/components/ui/button";
-import { useAdministrativeBookingModal } from "@/components/features/bookings/administrative-booking-modal-provider";
+import { useAdministrativeBookingModal } from "@/components/features/bookings/booking-modal/booking-modal-provider";
 import { cn } from "@/lib/utils";
 
 type AvailabilityVisitType = "in_spa" | "home_service";

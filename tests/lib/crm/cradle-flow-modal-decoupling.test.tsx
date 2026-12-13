@@ -10,7 +10,7 @@ const { openBookingModal, loadContext, modalProps, quickProps } = vi.hoisted(() 
   quickProps: vi.fn(),
 }));
 
-vi.mock("@/components/features/bookings/administrative-booking-modal-provider", () => ({
+vi.mock("@/components/features/bookings/booking-modal/booking-modal-provider", () => ({
   useAdministrativeBookingModal: () => ({ openBookingModal }),
 }));
 vi.mock("@/lib/cash-flow/financial-entry-context", () => ({

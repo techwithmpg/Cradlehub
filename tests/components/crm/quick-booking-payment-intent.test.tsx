@@ -21,9 +21,9 @@ vi.mock("@/lib/actions/attendance-queue", () => ({
 }));
 
 import {
-  QuickBookingForm,
-  type QuickBookingMode,
-} from "@/components/features/bookings/quick-booking-form";
+  CrmBookingWorkspace as QuickBookingForm,
+  type CrmBookingMode as QuickBookingMode,
+} from "@/components/features/bookings/booking-modal/crm-booking-workspace";
 import { BOOKINGS_CHANGED_EVENT } from "@/lib/bookings/bookings-client-events";
 
 const props = {

@@ -18,7 +18,7 @@ vi.mock("sonner", () => ({
   },
 }));
 
-vi.mock("@/components/features/bookings/administrative-booking-modal-provider", () => ({
+vi.mock("@/components/features/bookings/booking-modal/booking-modal-provider", () => ({
   OpenAdministrativeBookingButton: ({ children }: { children: React.ReactNode }) => (
     <button>{children}</button>
   ),

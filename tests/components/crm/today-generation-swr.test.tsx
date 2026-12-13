@@ -32,7 +32,7 @@ vi.mock("@/components/features/attendance/use-attendance-scan-feed", () => ({
   }),
 }));
 
-vi.mock("@/components/features/bookings/administrative-booking-modal-provider", () => ({
+vi.mock("@/components/features/bookings/booking-modal/booking-modal-provider", () => ({
   useAdministrativeBookingModal: () => ({ openBookingModal: vi.fn() }),
 }));
 

@@ -17,7 +17,7 @@ import { CRM_PREFETCH } from "@/components/features/workspace/workspace-prefetch
 import { AgentCoachProvider } from "@/components/agent/agent-context-provider";
 import { CoachBubble } from "@/components/agent/coach-bubble";
 import { InlineTip } from "@/components/agent/inline-tip";
-import { AdministrativeBookingModalProvider } from "@/components/features/bookings/administrative-booking-modal-provider";
+import { AdministrativeBookingModalProvider } from "@/components/features/bookings/booking-modal/booking-modal-provider";
 import { CrmBookingsRealtimeBridge } from "@/components/features/bookings/crm-bookings-realtime-bridge";
 import { CrmPendingBookingAlert } from "@/components/features/notifications/crm-pending-booking-alert";
 import { CrmOperationalAlertBar } from "@/components/features/notifications/crm-operational-alert-bar";

@@ -86,7 +86,7 @@ vi.mock("@/components/public/places-autocomplete", () => ({
   ),
 }));
 
-import { QuickBookingForm } from "@/components/features/bookings/quick-booking-form";
+import { CrmBookingWorkspace as QuickBookingForm } from "@/components/features/bookings/booking-modal/crm-booking-workspace";
 import { CradleFlowTicket } from "@/components/features/crm/today/cradle-flow-ticket";
 import { CradleFlowBookingDialog } from "@/components/features/crm/today/cradle-flow-booking-dialog";
 import { patchCrmTodayDataFromDelta } from "@/components/features/crm/today/crm-today-shell";

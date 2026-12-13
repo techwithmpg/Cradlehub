@@ -166,8 +166,8 @@ import { GlobalServiceStartProvider } from "@/components/features/bookings/globa
 import {
   AdministrativeBookingModalProvider,
   useAdministrativeBookingModal,
-} from "@/components/features/bookings/administrative-booking-modal-provider";
-import { QuickBookingForm } from "@/components/features/bookings/quick-booking-form";
+} from "@/components/features/bookings/booking-modal/booking-modal-provider";
+import { CrmBookingWorkspace as QuickBookingForm } from "@/components/features/bookings/booking-modal/crm-booking-workspace";
 import { RoomAssignmentModal } from "@/components/features/bookings/room-assignment-modal";
 import { patchCrmBookingsDataFromDelta } from "@/components/features/bookings/crm-bookings-view";
 import { BookingsTable } from "@/components/features/bookings/bookings-table";

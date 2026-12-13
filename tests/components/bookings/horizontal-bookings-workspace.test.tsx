@@ -40,7 +40,7 @@ vi.mock("sonner", () => ({
   },
 }));
 
-vi.mock("@/components/features/bookings/administrative-booking-modal-provider", () => ({
+vi.mock("@/components/features/bookings/booking-modal/booking-modal-provider", () => ({
   useAdministrativeBookingModal: () => ({
     openBookingModal: mocks.openBookingModal,
     closeBookingModal: vi.fn(),
@@ -108,7 +108,7 @@ vi.mock("@/lib/actions/attendance-queue", () => ({
 }));
 
 import { BookingsDesktopWorkspace } from "@/components/features/bookings/bookings-desktop-workspace";
-import { QuickBookingForm } from "@/components/features/bookings/quick-booking-form";
+import { CrmBookingWorkspace as QuickBookingForm } from "@/components/features/bookings/booking-modal/crm-booking-workspace";
 import type { WorkspaceBookingRow } from "@/components/features/bookings/booking-workspace-types";
 
 function makeBooking(overrides: Partial<WorkspaceBookingRow> = {}): WorkspaceBookingRow {

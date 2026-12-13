@@ -9,7 +9,7 @@ import { CrmDrawer, useCrmDrawer } from "./crm-drawer";
 import { CrmReadinessDetail } from "./crm-readiness-detail";
 import { WorkQueuePanel, type WorkQueueBooking } from "./work-queue-panel";
 import { AttendanceScanFeedCard } from "@/components/features/attendance/attendance-scan-feed-card";
-import { useAdministrativeBookingModal } from "@/components/features/bookings/administrative-booking-modal-provider";
+import { useAdministrativeBookingModal } from "@/components/features/bookings/booking-modal/booking-modal-provider";
 import type { AvailableDriver } from "@/components/features/control-console/driver-assign-menu";
 import { getWorkQueueNextAction } from "@/lib/crm/work-queue-next-actions";
 import { MVP_CHECKIN_PAUSED } from "@/lib/config/mvp-flags";

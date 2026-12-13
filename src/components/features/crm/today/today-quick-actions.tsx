@@ -4,7 +4,7 @@ import Link from "next/link";
 import {
   type AdministrativeBookingMode,
   useAdministrativeBookingModal,
-} from "@/components/features/bookings/administrative-booking-modal-provider";
+} from "@/components/features/bookings/booking-modal/booking-modal-provider";
 
 type Action = {
   label: string;
