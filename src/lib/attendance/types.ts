@@ -344,6 +344,9 @@ export type AttendanceCorrection = {
 
 export type AttendanceScanEvent = {
   id: string;
+  branch_id?: string | null;
+  checkin_id?: string | null;
+  scanned_at?: string | null;
   staffAvatarUrl?: string | null;
   staff_id?: string | null;
   scan_type: QrScanType;
@@ -425,6 +428,18 @@ export type AttendanceSession = {
   duration_minutes: number | null;
 };
 
+export type AttendanceExceptionScheduleEvidence = {
+  exceptionId: string;
+  branchId: string;
+  staffId: string;
+  businessDate: string;
+  source: string;
+  state: string;
+  weeklyConfigured: boolean;
+  weeklyDateConfigured: boolean;
+  windows: Array<{ startTime: string; endTime: string; shiftType: string; endsNextDay?: boolean }>;
+};
+
 export type AttendanceWorkspaceData = {
   branchId: string;
   branchName: string;
@@ -449,6 +464,7 @@ export type AttendanceWorkspaceData = {
   exceptions: AttendanceException[];
   exceptionRecords?: AttendanceRecord[];
   exceptionScanEvents?: AttendanceScanEvent[];
+  exceptionScheduleEvidence?: AttendanceExceptionScheduleEvidence[];
   corrections: AttendanceCorrection[];
   scanEvents: AttendanceScanEvent[];
   sessions: AttendanceSession[];
@@ -489,6 +505,7 @@ export type PublicScanResult = {
     shiftLabel: string;
     occurredAt: string;
     sessionStartedAt: string;
+    lateMinutes?: number;
     workedMinutes?: number;
     creditedStartAt?: string;
     scheduledStartAt?: string | null;

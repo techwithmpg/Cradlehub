@@ -30,9 +30,7 @@ export function formatAttendanceRole(role: string | null | undefined): string {
   if (!role) return "Staff Member";
   const normalized = role.trim().toLowerCase();
   if (ROLE_LABELS[normalized]) return ROLE_LABELS[normalized];
-  return normalized
-    .replaceAll("_", " ")
-    .replace(/\b\w/g, (ch) => ch.toUpperCase());
+  return normalized.replaceAll("_", " ").replace(/\b\w/g, (ch) => ch.toUpperCase());
 }
 
 /**
@@ -75,7 +73,8 @@ export function formatWorkedDuration(minutes: number | null | undefined, fallbac
  * while preserving exact underlying diagnostic context.
  */
 export function classifyReviewIssueBucket(item: AttendanceReviewItem): ReviewIssueBucket {
-  const code = `${item.diagnostic.code} ${item.exception.exception_type} ${item.exception.safe_error_code ?? ""}`.toLowerCase();
+  const code =
+    `${item.diagnostic.code} ${item.exception.exception_type} ${item.exception.safe_error_code ?? ""}`.toLowerCase();
   if (
     code.includes("stale") ||
     code.includes("open") ||
@@ -117,7 +116,8 @@ export function resolveReviewSeverity(item: AttendanceReviewItem): ReviewSeverit
   if (sev === "critical" || item.priority === "critical") return "critical";
   if (sev === "high" || item.priority === "high") return "high";
   if (sev === "low" || sev === "info") return "low";
-  if (sev === "medium" || sev === "warning" || item.diagnostic.severity === "warning") return "medium";
+  if (sev === "medium" || sev === "warning" || item.diagnostic.severity === "warning")
+    return "medium";
   return "medium";
 }
 
@@ -190,9 +190,10 @@ export function getReviewIssueHeadline(
   }
   if (bucket === "unclosed") {
     return {
-      title: code.includes("stale") || code.includes("previous")
-        ? "Previous shift checkout review"
-        : "Checkout review",
+      title:
+        code.includes("stale") || code.includes("previous")
+          ? "Previous shift checkout review"
+          : "Checkout review",
       description: cleanSummary || "Checkout time or confirmation needs review.",
       shortTag: "Checkout Review",
     };
@@ -255,7 +256,11 @@ export function computeShiftProgressDetail(params: {
   nowMs: number;
 }): ShiftProgressDetail | null {
   const { clockInAt, scheduledStartAt, scheduledEndAt, nowMs } = params;
-  const startMs = scheduledStartAt ? new Date(scheduledStartAt).getTime() : clockInAt ? new Date(clockInAt).getTime() : NaN;
+  const startMs = scheduledStartAt
+    ? new Date(scheduledStartAt).getTime()
+    : clockInAt
+      ? new Date(clockInAt).getTime()
+      : NaN;
   const endMs = scheduledEndAt ? new Date(scheduledEndAt).getTime() : NaN;
   if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) {
     return null;
@@ -285,7 +290,10 @@ export function computeShiftProgressPercent(params: {
 /**
  * Computes compact page buttons with ellipsis (e.g. [1, 2, 3, '...', 13]).
  */
-export function buildPaginationRange(currentPage: number, totalPages: number): Array<number | "ellipsis"> {
+export function buildPaginationRange(
+  currentPage: number,
+  totalPages: number
+): Array<number | "ellipsis"> {
   if (totalPages <= 5) {
     return Array.from({ length: totalPages }, (_, i) => i + 1);
   }
@@ -315,7 +323,9 @@ export function resolveExceptionTargetCheckinId(exception: AttendanceException):
     exception.exception_type
   ).toLowerCase();
   if (internalType === "stale_open_checkin" || exception.exception_type === "missed_checkout") {
-    return exceptionMetadataString(exception.metadata, "staleCheckinId") ?? exception.checkin_id ?? null;
+    return (
+      exceptionMetadataString(exception.metadata, "staleCheckinId") ?? exception.checkin_id ?? null
+    );
   }
   return exception.checkin_id ?? null;
 }
@@ -323,20 +333,9 @@ export function resolveExceptionTargetCheckinId(exception: AttendanceException):
 export function resolveExceptionBusinessDate(
   exception: AttendanceException,
   record: AttendanceRecord | null,
-  timezone = "Asia/Manila"
+  _timezone = "Asia/Manila"
 ): string {
-  const staleDate =
-    exceptionMetadataString(exception.metadata, "staleBusinessDate") ??
-    exceptionMetadataString(exception.metadata, "staleShiftDate");
-  if (staleDate) return staleDate;
-  if (record?.shift_date) return record.shift_date;
-  const iso = exception.last_detected_at ?? exception.detected_at;
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: timezone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date(iso));
+  return attendanceExceptionBusinessDate(exception) ?? record?.shift_date ?? "";
 }
 
 /**
@@ -352,14 +351,47 @@ export function findExceptionRecord(
   const pool = fallbackRecords.length > 0 ? [...records, ...fallbackRecords] : records;
   const targetCheckinId = resolveExceptionTargetCheckinId(exception);
   if (targetCheckinId) {
-    return pool.find((r) => r.id === targetCheckinId) ?? null;
+    const record = pool.find((r) => r.id === targetCheckinId);
+    if (
+      !record ||
+      record.branch_id !== exception.branch_id ||
+      record.staff_id !== exception.staff_id
+    )
+      return null;
+    const date = attendanceExceptionBusinessDate(exception);
+    const shift = exceptionMetadataString(exception.metadata, "shiftType");
+    return (!date || record.shift_date === date) && (!shift || record.shift_type === shift)
+      ? record
+      : null;
   }
-  if (exception.staff_id) {
-    return (
-      pool.find((r) => r.staff_id === exception.staff_id && !r.checked_out_at) ??
-      pool.find((r) => r.staff_id === exception.staff_id) ??
-      null
-    );
+  // Staff identity alone cannot establish which historical shift needs correction.
+  const linked = pool.filter(
+    (r) =>
+      r.branch_id === exception.branch_id &&
+      r.staff_id === exception.staff_id &&
+      exception.scan_event_id &&
+      r.clock_in_scan_event_id === exception.scan_event_id
+  );
+  const date = attendanceExceptionBusinessDate(exception);
+  if (linked.length === 1 && (!date || linked[0]!.shift_date === date)) return linked[0]!;
+  return null;
+}
+
+export function attendanceExceptionBusinessDate(exception: AttendanceException): string | null {
+  for (const key of [
+    "staleBusinessDate",
+    "staleShiftDate",
+    "attendanceBusinessDate",
+    "shiftDate",
+    "attendanceDate",
+  ]) {
+    const value = exceptionMetadataString(exception.metadata, key);
+    if (
+      value &&
+      /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+      Number.isFinite(Date.parse(`${value}T00:00:00Z`))
+    )
+      return value;
   }
   return null;
 }
@@ -381,8 +413,7 @@ export function matchTodayReviewItemForStaffRow(params: {
   if (openExceptionId) {
     const exact = reviewItems.find(
       (item) =>
-        item.exception.id === openExceptionId ||
-        item.relatedExceptionIds.includes(openExceptionId)
+        item.exception.id === openExceptionId || item.relatedExceptionIds.includes(openExceptionId)
     );
     if (exact) return exact;
   }
@@ -412,9 +443,7 @@ export function matchTodayReviewItemForStaffRow(params: {
           : false;
       }
       const matchedRecord = findExceptionRecord(item.exception, records, exceptionRecords);
-      return (
-        resolveExceptionBusinessDate(item.exception, matchedRecord, timezone) === businessDate
-      );
+      return resolveExceptionBusinessDate(item.exception, matchedRecord, timezone) === businessDate;
     }) ?? null
   );
 }

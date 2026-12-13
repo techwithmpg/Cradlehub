@@ -306,8 +306,8 @@ function isExtremelyLateScan(params: {
   const current = absoluteScanMinutesForWindow(params.scanTime, win);
   const start = timeToMinutes(win.startTime);
   if (current === null || start === null) return false;
-  const extremeThreshold = Math.max(params.settings.late_grace_minutes * 2, 30);
-  return current > start + extremeThreshold;
+  const extremeThreshold = 40;
+  return current >= start + extremeThreshold;
 }
 
 function clockInIntentForWindow(params: {
@@ -677,15 +677,14 @@ export function resolveAttendanceScanIntent(
     });
   }
 
-  // A V2 first scan during an authorized shift can be late
+  // A first scan during an authorized shift can be late
   // without representing a conflicting schedule.
-  // Earlier clock-out-window checks remain authoritative.
+  // Ambiguous closing scans retain their recovery safeguards.
   const arrival = Date.parse(input.scanIso);
   const scheduledStart = Date.parse(schedule.scheduledStartAt ?? "");
   const scheduledEnd = Date.parse(schedule.scheduledEndAt ?? "");
 
   if (
-    input.attendanceV2 &&
     input.schedule.status === "resolved" &&
     input.schedule.isWorking &&
     !input.schedule.isDayOff &&
@@ -699,7 +698,7 @@ export function resolveAttendanceScanIntent(
       schedule,
       severity: "warning",
       title: "Late arrival recorded",
-      message: "Attendance recorded. Late arrival remains available for timing review.",
+      message: "Late arrival recorded. No attendance approval is required.",
     });
   }
 

@@ -245,21 +245,21 @@ describe("CRM Multi-Guest Booking Save Component Lifecycle", () => {
     });
   });
 
-  it("submits 4 guests in a single modal interaction", async () => {
+  it.each([4, 8, 12])("submits %i guests together in a single modal interaction", async (guestCount) => {
     render(<QuickBookingForm {...baseProps} initialMode="walkin" />);
-    fireEvent.click(screen.getByRole("button", { name: "Add Guest" }));
-    fireEvent.click(screen.getByRole("button", { name: "Add Guest" }));
-    fireEvent.click(screen.getByRole("button", { name: "Add Guest" }));
+    for (let i = 1; i < guestCount; i++) {
+      fireEvent.click(screen.getByRole("button", { name: "Add Guest" }));
+    }
 
     expect(
-      screen.getAllByRole("button", { name: /^[1-4]\. .*services/ })
-    ).toHaveLength(4);
+      screen.getAllByRole("button", { name: /^\d+\. .*services/ })
+    ).toHaveLength(guestCount);
 
     expect(
-      screen.getAllByRole("region", { name: /Guest [1-4] booking details/ })
+      screen.getAllByRole("region", { name: /Guest \d+ booking details/ })
     ).toHaveLength(1);
 
-    for (let i = 2; i <= 4; i++) {
+    for (let i = 2; i <= guestCount; i++) {
       const region = selectGuest(i);
 
       fireEvent.change(
@@ -276,13 +276,14 @@ describe("CRM Multi-Guest Booking Save Component Lifecycle", () => {
 
     await waitFor(() => expect(mocks.createBooking).toHaveBeenCalledOnce());
     const payload = mocks.createBooking.mock.calls[0]?.[0];
-    expect(payload.attendees).toHaveLength(4);
-    expect(payload.attendees.map((a: { name: string }) => a.name)).toEqual([
-      "Sarah Organizer",
-      "Customer 2",
-      "Customer 3",
-      "Customer 4",
-    ]);
+    expect(payload).toMatchObject({ bookingFor: "me_and_others", startTime: "14:00:00" });
+    expect(payload.attendees).toHaveLength(guestCount);
+    expect(new Set(payload.attendees.map((a: { id: string }) => a.id)).size).toBe(guestCount);
+    expect(payload.attendees.map((a: { name: string }) => a.name)).toEqual(
+      Array.from({ length: guestCount }, (_, index) =>
+        index === 0 ? "Sarah Organizer" : `Customer ${index + 1}`
+      )
+    );
   });
 
   it("validates missing service with targeted error for the specific guest", () => {

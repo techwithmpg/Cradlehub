@@ -1,5 +1,7 @@
 "use client";
 
+import { isCradleLivePath } from "@/lib/cradle-live/presentation-scope";
+
 import { useEffect, useRef } from "react";
 
 import { createClient } from "@/lib/supabase/client";
@@ -100,12 +102,14 @@ export function useWorkspaceNotificationRealtime({
     };
 
     const claimVisiblePresentation = async (notification: WorkspaceNotification) => {
+      if (isCradleLivePath(window.location.pathname)) return;
       if (document.visibilityState !== "visible") {
         rememberInTab(notification.id);
         return;
       }
 
       const claim = () => {
+        if (disposed || isCradleLivePath(window.location.pathname)) return;
         if (handledInTab.has(notification.id)) return;
 
         const browserHandled = readIds(localStorage, browserKey);

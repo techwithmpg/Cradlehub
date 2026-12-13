@@ -277,6 +277,8 @@ describe("O2 CRM Routes, ETA Caching, Arrival Notification Security & Deduplicat
       expect.objectContaining({
         targetWorkspace: "crm",
         title: "Driver arrived at customer location",
+        priority: "normal",
+        requiresAction: false,
         type: "booking_status_changed",
         actionHref: `/crm/dispatch?bookingId=${BOOKING_ID}&view=map`,
       })

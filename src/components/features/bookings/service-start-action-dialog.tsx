@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 
-import { CalendarDays, Clock3, DoorOpen, Play, UserRound, UsersRound, UserX } from "lucide-react";
+import { CalendarDays, Clock3, DoorOpen, Play, UserRound } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -20,16 +20,12 @@ export function ServiceStartActionDialog({
   busy,
   onClose,
   onStart,
-  onArrived,
-  onNotArrived,
 }: {
   action: ServiceStartActionDetails | null;
   dueLabel: string;
   busy: boolean;
   onClose: () => void;
   onStart: () => void;
-  onArrived: () => void;
-  onNotArrived: () => void;
 }) {
   return (
     <Dialog
@@ -52,7 +48,7 @@ export function ServiceStartActionDialog({
             </span>
             <div className="min-w-0 flex-1">
               <DialogTitle className="text-base font-bold text-neutral-950">
-                Action Required
+                Start service
               </DialogTitle>
               <DialogDescription className="mt-1 text-sm text-neutral-700">
                 {dueLabel}
@@ -112,7 +108,7 @@ export function ServiceStartActionDialog({
               </div>
             </div>
 
-            <div className="grid gap-2 px-4 py-3 sm:grid-cols-[1.2fr_1.2fr_1fr]">
+            <div className="grid gap-2 px-4 py-3 sm:grid-cols-1">
               <button
                 type="button"
                 disabled={busy}
@@ -121,24 +117,6 @@ export function ServiceStartActionDialog({
               >
                 <Play className="size-4 shrink-0 fill-current" aria-hidden="true" />
                 Start Service Now
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={onArrived}
-                className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-emerald-600 bg-white px-3 py-2 text-xs font-bold text-emerald-900 transition-colors hover:bg-emerald-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:opacity-50"
-              >
-                <UsersRound className="size-5 shrink-0" aria-hidden="true" />
-                <span className="text-center">Customer Arrived — Waiting</span>
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={onNotArrived}
-                className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 transition-colors hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-700 disabled:opacity-50"
-              >
-                <UserX className="size-5 shrink-0 text-slate-600" aria-hidden="true" />
-                <span className="text-center">Customer Not Arrived</span>
               </button>
             </div>
             {action.groupReference && (

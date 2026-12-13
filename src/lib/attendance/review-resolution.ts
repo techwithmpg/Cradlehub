@@ -25,7 +25,7 @@ export function attendanceReviewResolutionKind(params: {
 export function attendanceReviewPrimaryAction(kind: AttendanceReviewResolutionKind): string {
   if (kind === "correct_record") return "Correct attendance";
   if (kind === "resolve_scan") return "Decide saved scan";
-  if (kind === "schedule") return "Add today’s schedule";
+  if (kind === "schedule") return "Correct affected schedule";
   if (kind === "branch") return "Correct branch";
   if (kind === "phone") return "Connect phone";
   if (kind === "service") return "Complete active work";
@@ -44,7 +44,7 @@ export function attendanceReviewInstruction(
     return "Compare the saved scan, schedule, prior scans, and current Attendance state before deciding what the scan means.";
   }
   if (kind === "schedule") {
-    return "Create or correct today’s verified shift, then process the preserved scan safely.";
+    return "Create or correct the verified shift on the affected business date, then reconcile the preserved scan safely.";
   }
   if (kind === "branch") {
     return "Confirm the correct branch authority, then resume or request one new scan.";

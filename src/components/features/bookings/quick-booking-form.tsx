@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import {
@@ -1181,7 +1181,9 @@ export function QuickBookingForm({
           if (controller.signal.aborted) return;
           setAttendanceHint(result.success ? result.suggestion : null);
         })
-        .catch(() => setAttendanceHint(null))
+        .catch(() => {
+          if (!controller.signal.aborted) setAttendanceHint(null);
+        })
         .finally(() => {
           if (!controller.signal.aborted) setLoadingAttendanceHint(false);
         });
@@ -1739,6 +1741,24 @@ export function QuickBookingForm({
   }
 
   const currentDraftFingerprint = JSON.stringify(buildBookingInputDraft());
+
+  const availabilityDraftFingerprint = JSON.stringify([
+    currentDraftFingerprint,
+    guestSelectedStaffIds,
+    rescheduleBookingId,
+    rescheduleOrderId,
+    loadingCustomerIdentity,
+  ]);
+
+  const committedAvailabilityDraft = useRef<string | null>(null);
+
+  useLayoutEffect(() => {
+    committedAvailabilityDraft.current = availabilityDraftFingerprint;
+
+    return () => {
+      committedAvailabilityDraft.current = null;
+    };
+  }, [availabilityDraftFingerprint]);
   const isDraftModifiedSinceSubmission = Boolean(
     unresolvedSubmission && unresolvedSubmission.fingerprint !== currentDraftFingerprint
   );
@@ -1935,6 +1955,28 @@ export function QuickBookingForm({
         return;
       }
       setSlotChecking(false);
+    }
+
+    // The availability result belongs to the draft captured when Save
+    // was pressed, not to edits made while the request was pending.
+    if (committedAvailabilityDraft.current === null) return;
+
+    if (
+      committedAvailabilityDraft.current !== availabilityDraftFingerprint
+    ) {
+      const message =
+        "Booking details changed while checking availability. Review your changes and press Save again.";
+
+      setFormError(message);
+      setFormDiagnostic({
+        title: "Booking details changed",
+        message,
+        field: "general",
+        correctiveAction:
+          "Review the updated booking details and press Save to check availability again.",
+        retrySafety: "safe",
+      });
+      return;
     }
 
     setIsSaving(true);
@@ -2964,11 +3006,15 @@ export function QuickBookingForm({
                         ) {
                           event.preventDefault();
                           const count = customerResults.length + 1;
-                          setActiveCustomerIndex((current) =>
-                            event.key === "ArrowDown"
+                          setActiveCustomerIndex((current) => {
+                            if (current < 0 || current >= count) {
+                              return event.key === "ArrowDown" ? 0 : count - 1;
+                            }
+
+                            return event.key === "ArrowDown"
                               ? (current + 1) % count
-                              : (current - 1 + count) % count
-                          );
+                              : (current - 1 + count) % count;
+                          });
                         } else if (
                           customerSearchOpen &&
                           event.key === "Enter" &&

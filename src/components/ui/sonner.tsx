@@ -1,6 +1,7 @@
 "use client"
 
 import { usePathname } from "next/navigation"
+import { isCradleLivePath } from "@/lib/cradle-live/presentation-scope"
 import { useTheme } from "next-themes"
 import { Toaster as Sonner, type ToasterProps } from "sonner"
 import { CircleCheckIcon, InfoIcon, TriangleAlertIcon, OctagonXIcon, Loader2Icon } from "lucide-react"
@@ -16,13 +17,15 @@ const Toaster = ({ ...props }: ToasterProps) => {
   const pathname = usePathname()
   const isStaffPwa = pathname === "/staff" || (pathname?.startsWith("/staff/") ?? false)
 
+  if (isCradleLivePath(pathname)) return null
+
   if (isStaffPwa) {
     return (
       <Sonner
         {...props}
         theme="light"
         position="top-center"
-        richColors={false}
+        richColors={true}
         visibleToasts={2}
         gap={8}
         expand={false}
@@ -32,7 +35,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
         className="toaster group staff-pwa-toaster pointer-events-none"
         icons={{
           success: <CircleCheckIcon className="size-4 text-[#163A2B]" />,
-          info: <InfoIcon className="size-4 text-[#163A2B]" />,
+          info: <InfoIcon className="size-4 text-[#2563EB]" />,
           warning: <TriangleAlertIcon className="size-4 text-[#8F733D]" />,
           error: <OctagonXIcon className="size-4 text-[#A44B3F]" />,
           loading: <Loader2Icon className="size-4 animate-spin text-[#C8A96B]" />,
@@ -48,12 +51,12 @@ const Toaster = ({ ...props }: ToasterProps) => {
             "--error-bg": "#FAF0EE",
             "--error-text": "#A44B3F",
             "--error-border": "#DFC2BD",
-            "--warning-bg": "#FFFDF8",
+            "--warning-bg": "#FFF7E6",
             "--warning-text": "#785925",
             "--warning-border": "#DFC99B",
-            "--info-bg": "#FFFDF8",
-            "--info-text": "#163A2B",
-            "--info-border": "#C8A96B",
+            "--info-bg": "#EFF6FF",
+            "--info-text": "#1E40AF",
+            "--info-border": "#BFDBFE",
             "--border-radius": "18px",
             zIndex: 60,
           } as React.CSSProperties

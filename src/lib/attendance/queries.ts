@@ -6,6 +6,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { logError } from "@/lib/logger";
 import { drainServiceTransitionPushOutbox } from "@/lib/notifications/push/service-transition-outbox";
 import { resolveClosedAttendanceExceptionAlerts } from "@/lib/notifications/shared-resolution";
+import { runAttendanceCorrectionRpc } from "@/lib/attendance/correction-outcome";
 import { createClient } from "@/lib/supabase/server";
 import { isDevAuthBypassEnabled } from "@/lib/dev-bypass";
 import { getDevBypassBranchContext } from "@/lib/dev-bypass-server";
@@ -42,6 +43,10 @@ import { getResolvedStaffSchedulesForDate } from "@/lib/queries/resolved-staff-s
 import { isOperationalStaff } from "@/lib/staff/operational-staff";
 import { resolveOwnerFrontDeskBranch } from "@/lib/queries/front-desk-branch";
 import { syncStaffReadinessNotificationsForStaff } from "@/lib/staff/profile-readiness-notifications";
+import {
+  attendanceExceptionBusinessDate,
+  findExceptionRecord,
+} from "@/lib/attendance/crm-attendance-presenter";
 
 export type AttendanceActionContext = {
   branchId: string;
@@ -329,7 +334,7 @@ export async function getAttendanceSettings(branchId: string): Promise<Attendanc
  * Performs ZERO inserts, updates, deletes, upserts, or RPC mutations.
  */
 const getAttendanceSettingsReadOnlyCached = cache(
-  async (branchId: string): Promise<AttendanceSettings> => {
+  async (branchId: string, effectiveAt?: string): Promise<AttendanceSettings> => {
     const admin = asAttendanceDb(createAdminClient());
     const { data, error } = await admin
       .from("attendance_settings")
@@ -350,7 +355,7 @@ const getAttendanceSettingsReadOnlyCached = cache(
       .from("attendance_rule_versions")
       .select("rule_values")
       .eq("branch_id", branchId)
-      .lte("effective_from", new Date().toISOString())
+      .lte("effective_from", effectiveAt ?? new Date().toISOString())
       .order("effective_from", { ascending: false })
       .limit(1)
       .maybeSingle();
@@ -376,8 +381,13 @@ const getAttendanceSettingsReadOnlyCached = cache(
   }
 );
 
-export async function getAttendanceSettingsReadOnly(branchId: string): Promise<AttendanceSettings> {
-  return getAttendanceSettingsReadOnlyCached(branchId);
+export async function getAttendanceSettingsReadOnly(
+  branchId: string,
+  effectiveAt?: string
+): Promise<AttendanceSettings> {
+  if (effectiveAt && !Number.isFinite(Date.parse(effectiveAt)))
+    throw new Error("Invalid Attendance policy evidence timestamp.");
+  return getAttendanceSettingsReadOnlyCached(branchId, effectiveAt);
 }
 
 export const getAttendanceSettingsSnapshot = getAttendanceSettingsReadOnly;
@@ -612,35 +622,77 @@ export async function resolveAttendanceException(params: {
   ctx: AttendanceActionContext;
   exceptionId: string;
   resolutionNote?: string | null;
-}): Promise<void> {
+}): Promise<{ message: string; resolved: boolean }> {
   const admin = asAttendanceDb(createAdminClient());
-  // A nonexistent, out-of-branch, or already-closed exception is not a
-  // successful new resolution. Do not clear alerts unless the write committed.
-  const { data: resolvedRows, error } = await admin
+  const settings = await getAttendanceSettingsReadOnly(params.ctx.branchId);
+  const issue = await admin
     .from("attendance_exceptions")
-    .update({
-      status: "resolved",
-      resolved_at: new Date().toISOString(),
-      resolved_by: params.ctx.actorStaffId,
-      resolution_note: params.resolutionNote?.trim() || null,
-    })
+    .select("id, staff_id, checkin_id, metadata")
     .eq("id", params.exceptionId)
     .eq("branch_id", params.ctx.branchId)
     .eq("status", "open")
-    .select("id");
-
-  if (error) throw new Error(error.message);
-  if (!resolvedRows?.length) {
-    throw new Error("This Attendance exception is no longer open.");
-  }
+    .eq("is_test", settings.test_mode_enabled)
+    .maybeSingle();
+  if (issue.error || !issue.data?.staff_id || !params.ctx.actorStaffId)
+    throw new Error("This scoped Attendance issue is unavailable or no longer open.");
+  const sourceIssue = issue.data;
+  const meta = safeJsonRecord(issue.data.metadata);
+  const checkinId =
+    typeof meta.staleCheckinId === "string" ? meta.staleCheckinId : issue.data.checkin_id;
+  if (!checkinId)
+    throw new Error(
+      "Correct the underlying schedule or preserved scan first. Acknowledgement alone cannot resolve this issue."
+    );
+  const outcome = await runAttendanceCorrectionRpc<{
+    success: boolean;
+    resolvedExceptionIds?: string[];
+  }>(() =>
+    admin.rpc(
+      "apply_attendance_evidence_correction" as never,
+      {
+        p_branch_id: params.ctx.branchId,
+        p_actor_staff_id: params.ctx.actorStaffId,
+        p_exception_id: sourceIssue.id,
+        p_staff_id: sourceIssue.staff_id,
+        p_checkin_id: checkinId,
+        p_scan_at: null,
+        p_action: "sync_and_close",
+        p_is_test: settings.test_mode_enabled,
+        p_reason:
+          params.resolutionNote?.trim() ||
+          "Reevaluated the persisted Attendance cause after correction",
+      } as never
+    )
+  );
+  if (!outcome.resolvedExceptionIds?.includes(params.exceptionId))
+    return {
+      resolved: false,
+      message:
+        "Correction commit confirmed, but the resolution receipt is incomplete. Inspect the saved issue before retrying.",
+    };
 
   // The source exception has committed as resolved. Clear only dependent
   // prompts/review tasks; leave independent prevention follow-ups untouched.
-  await resolveClosedAttendanceExceptionAlerts({
-    branchId: params.ctx.branchId,
-    exceptionId: params.exceptionId,
-    actorStaffId: params.ctx.actorStaffId,
-  });
+  try {
+    const followup = await resolveClosedAttendanceExceptionAlerts({
+      branchId: params.ctx.branchId,
+      exceptionId: params.exceptionId,
+      actorStaffId: params.ctx.actorStaffId,
+      isTest: settings.test_mode_enabled,
+    });
+    if (!followup.complete)
+      return {
+        resolved: true,
+        message:
+          "Exception resolution committed. Follow-up alerts could not be refreshed; reload before retrying.",
+      };
+  } catch {
+    return {
+      resolved: true,
+      message: "Exception resolution committed. Follow-up alerts failed; reload before retrying.",
+    };
+  }
+  return { resolved: true, message: "Exception resolution committed." };
 }
 
 export async function reviewAttendanceException(params: {
@@ -679,7 +731,7 @@ const ATTENDANCE_CHECKIN_SELECT =
   "id, branch_id, staff_id, shift_date, shift_type, scheduled_start_at, scheduled_end_at, checked_in_at, checked_out_at, status, attendance_status, exception_state, worked_minutes, late_minutes, early_leave_minutes, overtime_minutes, clock_in_method, clock_out_method, attendance_expected_end_at, earliest_normal_clock_out_at, latest_normal_clock_out_at, attendance_policy_source, attendance_policy_snapshot, provisional_auto_closed_at, clock_out_confirmation_required, actual_clock_out_reconciled_at, source_qr_point_id, clock_in_scan_event_id, clock_out_scan_event_id, staff:staff!staff_shift_checkins_staff_id_fkey(id, full_name, nickname, staff_type, system_role), qr_points:qr_points!staff_shift_checkins_source_qr_point_id_fkey(label)";
 
 const ATTENDANCE_SCAN_EVENT_SELECT =
-  "id, scan_type, action, outcome, reason_code, message, created_at, booking_id, staff_id, staff:staff!qr_scan_events_staff_id_fkey(id, full_name, avatar_url), qr_points:qr_points!qr_scan_events_qr_point_id_fkey(id, label)";
+  "id, branch_id, checkin_id, metadata, scan_type, action, outcome, reason_code, message, created_at, booking_id, staff_id, staff:staff!qr_scan_events_staff_id_fkey(id, full_name, avatar_url), qr_points:qr_points!qr_scan_events_qr_point_id_fkey(id, label)";
 
 async function loadInChunks(
   ids: string[],
@@ -798,9 +850,7 @@ export async function getAttendanceWorkspaceData(params: {
     }),
     admin
       .from("qr_scan_events")
-      .select(
-        "id, scan_type, action, outcome, reason_code, message, created_at, booking_id, staff_id, staff:staff!qr_scan_events_staff_id_fkey(id, full_name, avatar_url), qr_points:qr_points!qr_scan_events_qr_point_id_fkey(id, label)"
-      )
+      .select(ATTENDANCE_SCAN_EVENT_SELECT)
       .eq("branch_id", params.branchId)
       .eq("is_test", false)
       .gte("created_at", historyBusinessDayStart)
@@ -992,6 +1042,60 @@ export async function getAttendanceWorkspaceData(params: {
     (state) => state.activeServiceSession !== null
   ).length;
 
+  const exceptionScheduleEvidence: NonNullable<
+    AttendanceWorkspaceData["exceptionScheduleEvidence"]
+  > = [];
+  const scopedIssues = exceptions.filter(
+    (e) => e.status === "open" && e.staff_id && e.branch_id === params.branchId
+  );
+  const datedIssues = scopedIssues.map((e) => ({
+    exception: e,
+    date:
+      attendanceExceptionBusinessDate(e) ??
+      findExceptionRecord(e, records, exceptionRecords)?.shift_date ??
+      null,
+  }));
+  const scheduleStaffIds = [...new Set(scopedIssues.map((e) => e.staff_id!))];
+  if (scheduleStaffIds.length) {
+    const weekly = await admin
+      .from("staff_schedules")
+      .select("staff_id, day_of_week")
+      .in("staff_id", scheduleStaffIds);
+    if (weekly.error)
+      throw new Error("Attendance diagnostic schedule evidence could not be loaded.");
+    for (const date of new Set(
+      datedIssues.map((e) => e.date).filter((d): d is string => Boolean(d))
+    )) {
+      const members = operationalStaffRows.filter((s) =>
+        datedIssues.some((e) => e.date === date && e.exception.staff_id === s.id)
+      );
+      const resolved = await getResolvedStaffSchedulesForDate({
+        supabase: admin as never,
+        branchId: params.branchId,
+        date,
+        staff: members,
+      });
+      const day = new Date(`${date}T00:00:00Z`).getUTCDay();
+      for (const { exception: e } of datedIssues.filter((e) => e.date === date)) {
+        const schedule = resolved.get(e.staff_id!);
+        if (!schedule) continue;
+        exceptionScheduleEvidence.push({
+          exceptionId: e.id,
+          branchId: params.branchId,
+          staffId: e.staff_id!,
+          businessDate: date,
+          source: schedule.source,
+          state: schedule.state,
+          windows: schedule.windows,
+          weeklyConfigured: (weekly.data ?? []).some((w) => w.staff_id === e.staff_id),
+          weeklyDateConfigured: (weekly.data ?? []).some(
+            (w) => w.staff_id === e.staff_id && w.day_of_week === day
+          ),
+        });
+      }
+    }
+  }
+
   return {
     branchId: params.branchId,
     branchName: params.branchName,
@@ -1016,6 +1120,7 @@ export async function getAttendanceWorkspaceData(params: {
     exceptions,
     exceptionRecords,
     exceptionScanEvents,
+    exceptionScheduleEvidence,
     corrections,
     scanEvents,
     sessions,
@@ -1100,6 +1205,13 @@ export function revalidateAttendanceSurfaces(options?: {
   revalidatePath("/crm/schedule");
   revalidatePath("/staff-portal");
   revalidatePath("/staff-portal/attendance");
+  revalidatePath("/staff-portal/schedule");
+  revalidatePath("/staff/attendance");
+  revalidatePath("/staff/work");
+  revalidatePath("/staff/schedule");
+  revalidatePath("/manager/schedule");
+  revalidatePath("/owner/schedule");
+  revalidatePath("/manager/staff-availability");
 }
 
 function createUnavailableQrPoint(row: unknown): AttendanceQrPoint {
@@ -1423,6 +1535,9 @@ function mapCorrection(row: unknown): AttendanceCorrection {
 function mapScanEvent(row: unknown): AttendanceScanEvent {
   const event = row as {
     id: string;
+    branch_id: string | null;
+    checkin_id: string | null;
+    metadata?: Record<string, unknown> | null;
     scan_type: AttendanceScanEvent["scan_type"];
     action: string;
     outcome: AttendanceScanEvent["outcome"];
@@ -1435,8 +1550,15 @@ function mapScanEvent(row: unknown): AttendanceScanEvent {
     qr_points?: Relation<{ id: string; label: string | null }>;
   };
 
+  const original = event.metadata?.scannedAt;
+  const delay =
+    typeof original === "string" ? Date.parse(event.created_at) - Date.parse(original) : NaN;
   return {
     id: event.id,
+    branch_id: event.branch_id,
+    checkin_id: event.checkin_id,
+    scanned_at:
+      Number.isFinite(delay) && delay >= 0 && delay <= 60_000 ? (original as string) : null,
     staff_id: event.staff_id,
     scan_type: event.scan_type,
     action: event.action,

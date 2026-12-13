@@ -107,8 +107,6 @@ const serviceC = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
 const serviceConsultation = "55555555-5555-4555-8555-555555555555";
 const att1 = "11111111-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const att2 = "22222222-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
-const att3 = "33333333-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
-const att4 = "44444444-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 
 const operator = {
   authUserId: "user-123",
@@ -328,13 +326,16 @@ describe("CRM Multi-Guest Booking Save Lifecycle", () => {
     });
   });
 
-  it("successfully creates a 4-guest booking (maximum contract capacity)", async () => {
+  it.each([4, 8, 12])("creates %i simultaneous guests through one atomic group writer", async (guestCount) => {
+    const attendeeIds = Array.from({ length: guestCount }, (_, index) =>
+      `00000000-aaaa-4aaa-8aaa-${String(index + 1).padStart(12, "0")}`
+    );
     rpc.mockResolvedValueOnce({
       data: {
         order_id: "order-uuid-4",
         order_number: "CRD-202611-004",
-        service_line_ids: ["line-1", "line-2", "line-3", "line-4"],
-        attendee_ids: [att1, att2, att3, att4],
+        service_line_ids: attendeeIds.map((_, index) => `line-${index + 1}`),
+        attendee_ids: attendeeIds,
         idempotency_status: "created",
       },
       error: null,
@@ -351,20 +352,32 @@ describe("CRM Multi-Guest Booking Save Lifecycle", () => {
       type: "walkin" as const,
       fullName: "Organizer Name",
       phone: "09171234567",
-      attendees: [
-        { id: att1, name: "Organizer Name", isOrganizer: true, serviceIds: [serviceA] },
-        { id: att2, name: "Guest 2", isOrganizer: false, serviceIds: [serviceA] },
-        { id: att3, name: "Guest 3", isOrganizer: false, serviceIds: [serviceA] },
-        { id: att4, name: "Guest 4", isOrganizer: false, serviceIds: [serviceA] },
-      ],
+      attendees: attendeeIds.map((id, index) => ({
+        id,
+        name: index === 0 ? "Organizer Name" : `Guest ${index + 1}`,
+        isOrganizer: index === 0,
+        serviceIds: [serviceA],
+      })),
     };
 
     const result = await executeInhouseBookingCreation(input, operator);
     expect(result.ok).toBe(true);
     expect(result).toMatchObject({
-      attendeeCount: 4,
-      serviceCount: 4,
+      attendeeCount: guestCount,
+      serviceCount: guestCount,
     });
+    expect(rpc).toHaveBeenCalledOnce();
+    expect(rpc.mock.calls[0]?.[0]).toBe("create_inhouse_order_with_payment_atomic");
+    const lines = rpc.mock.calls[0]?.[1].p_service_lines as Array<{
+      start_time: string;
+      end_time: string;
+      staff_id: string;
+      resource_id: string;
+    }>;
+    expect(lines).toHaveLength(guestCount);
+    expect(lines.every((line) => line.start_time === "14:00:00" && line.end_time === "15:00:00")).toBe(true);
+    expect(new Set(lines.map((line) => line.staff_id)).size).toBe(guestCount);
+    expect(new Set(lines.map((line) => line.resource_id)).size).toBe(guestCount);
   });
 
   it("fails with SLOT_UNAVAILABLE when distinct qualified therapists cannot cover all guests", async () => {

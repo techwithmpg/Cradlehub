@@ -19,10 +19,8 @@ const action = {
 };
 
 describe("compact CRM service-start popup", () => {
-  it("matches the three-action reference layout and preserves the selected service", () => {
+  it("starts the selected service without requiring customer arrival", () => {
     const start = vi.fn();
-    const arrived = vi.fn();
-    const notArrived = vi.fn();
     render(
       <ServiceStartActionDialog
         action={action}
@@ -30,11 +28,9 @@ describe("compact CRM service-start popup", () => {
         busy={false}
         onClose={vi.fn()}
         onStart={start}
-        onArrived={arrived}
-        onNotArrived={notArrived}
       />
     );
-    expect(screen.getByRole("heading", { name: "Action Required" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Start service" })).toBeTruthy();
     expect(screen.getByText("Service due to start in 2 minutes.")).toBeTruthy();
     expect(screen.getByText("Mark Plaza")).toBeTruthy();
     expect(screen.getByText("Head & Foot Massage (60m)")).toBeTruthy();
@@ -42,11 +38,9 @@ describe("compact CRM service-start popup", () => {
     expect(screen.getByText("Room 2")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Start Service Now" }));
-    fireEvent.click(screen.getByRole("button", { name: /Customer Arrived/ }));
-    fireEvent.click(screen.getByRole("button", { name: /Customer Not Arrived/ }));
+    expect(screen.queryByRole("button", { name: /Customer Arrived/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Customer Not Arrived/ })).toBeNull();
     expect(start).toHaveBeenCalledOnce();
-    expect(arrived).toHaveBeenCalledOnce();
-    expect(notArrived).toHaveBeenCalledOnce();
   });
 
   it("disables all state-changing actions while a service update is running", () => {
@@ -57,11 +51,9 @@ describe("compact CRM service-start popup", () => {
         busy
         onClose={vi.fn()}
         onStart={vi.fn()}
-        onArrived={vi.fn()}
-        onNotArrived={vi.fn()}
       />
     );
-    for (const name of ["Start Service Now", /Customer Arrived/, /Customer Not Arrived/]) {
+    for (const name of ["Start Service Now"]) {
       expect((screen.getByRole("button", { name }) as HTMLButtonElement).disabled).toBe(true);
     }
   });

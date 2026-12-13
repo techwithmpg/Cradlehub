@@ -3,10 +3,12 @@ import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { asAttendanceDb, type AttendanceDb } from "@/lib/attendance/db";
 import { computeAttendanceMetrics } from "@/lib/attendance/time";
-import { getAttendanceSettings } from "@/lib/attendance/queries";
+import { getAttendanceSettings, getAttendanceSettingsReadOnly } from "@/lib/attendance/queries";
 import type { AttendanceActionContext } from "@/lib/attendance/queries";
 import type { AttendanceSettings } from "@/lib/attendance/types";
 import type { Json } from "@/types/supabase";
+import { applyVerifiedQuickAttendanceFix } from "@/lib/attendance/quick-fix-service";
+import { runAttendanceCorrectionRpc } from "@/lib/attendance/correction-outcome";
 
 export type AttendanceCorrectionActionType =
   | "reclassify_scan"
@@ -69,6 +71,7 @@ type CheckinRow = {
   scheduled_end_at: string | null;
   status: string;
   is_test?: boolean;
+  clock_in_scan_event_id?: string | null;
 };
 
 type ResetAttendanceStateTransactionRow = {
@@ -103,23 +106,54 @@ async function applyReviewCorrectionTransaction(params: {
 }): Promise<string> {
   if (!params.ctx.actorStaffId)
     throw new Error("A staff actor is required before correcting attendance.");
+  const actorStaffId = params.ctx.actorStaffId;
+  if (params.action === "accept_recorded_attendance" || params.action === "ignore_scan") {
+    if (!params.exceptionId) throw new Error("Choose the original issue before reviewing it.");
+    const result = await applyVerifiedQuickAttendanceFix(params.ctx, {
+      exceptionId: params.exceptionId,
+      checkinId: params.checkinId,
+      mode: params.action === "ignore_scan" ? "dismiss_invalid" : "sync_and_close",
+      reason: requiredReason(params.reason, "reviewing the saved evidence"),
+    });
+    return result.message;
+  }
   const settings = await getAttendanceSettings(params.ctx.branchId);
-  const { data, error } = await params.admin
-    .rpc("apply_attendance_review_correction", {
-      p_branch_id: params.ctx.branchId,
-      p_actor_staff_id: params.ctx.actorStaffId,
-      p_action: params.action,
-      p_reason: requiredReason(params.reason, "applying this review action"),
-      p_exception_id: params.exceptionId ?? undefined,
-      p_checkin_id: params.checkinId ?? undefined,
-      p_values: toJson(params.values ?? {}),
-      p_is_test: settings.test_mode_enabled,
-    })
-    .maybeSingle();
-  if (error) throw new Error(error.message);
-  const row = data as ReviewCorrectionTransactionRow | null;
-  if (!row?.success)
-    throw new Error(row?.message ?? "Attendance review correction could not be applied.");
+  if (params.exceptionId) {
+    const issue = await params.admin
+      .from("attendance_exceptions")
+      .select("id, staff_id, checkin_id, metadata")
+      .eq("id", params.exceptionId)
+      .eq("branch_id", params.ctx.branchId)
+      .eq("is_test", settings.test_mode_enabled)
+      .eq("status", "open")
+      .maybeSingle();
+    if (issue.error || !issue.data?.staff_id)
+      throw new Error("The scoped Attendance issue could not be verified.");
+    const meta = safeRecord(issue.data.metadata);
+    const target = stringFromRecord(meta, "staleCheckinId") ?? issue.data.checkin_id;
+    if (params.checkinId && params.checkinId !== target)
+      throw new Error("The attendance record does not match the saved issue.");
+    if (target) {
+      const record = await loadCheckin(params.admin, params.ctx, target);
+      if (record.staff_id !== issue.data.staff_id)
+        throw new Error("The saved issue and attendance record belong to different staff.");
+    }
+    params.checkinId = target;
+  }
+  const row = await runAttendanceCorrectionRpc<ReviewCorrectionTransactionRow>(() =>
+    params.admin
+      .rpc("apply_attendance_review_correction", {
+        p_branch_id: params.ctx.branchId,
+        p_actor_staff_id: actorStaffId,
+        p_action: params.action,
+        p_reason: requiredReason(params.reason, "applying this review action"),
+        p_exception_id: params.exceptionId ?? undefined,
+        p_checkin_id: params.checkinId ?? undefined,
+        p_values: toJson(params.values ?? {}),
+        p_is_test: settings.test_mode_enabled,
+      })
+      .maybeSingle()
+  );
   return row.message ?? "Attendance review correction applied.";
 }
 
@@ -155,13 +189,15 @@ async function loadCheckin(
   ctx: AttendanceActionContext,
   checkinId: string
 ): Promise<CheckinRow> {
+  const settings = await getAttendanceSettingsReadOnly(ctx.branchId);
   const { data, error } = await admin
     .from("staff_shift_checkins")
     .select(
-      "id, branch_id, staff_id, shift_date, shift_type, checked_in_at, checked_out_at, scheduled_start_at, scheduled_end_at, status, is_test"
+      "id, branch_id, staff_id, shift_date, shift_type, checked_in_at, checked_out_at, scheduled_start_at, scheduled_end_at, status, is_test, clock_in_scan_event_id"
     )
     .eq("id", checkinId)
     .eq("branch_id", ctx.branchId)
+    .eq("is_test", settings.test_mode_enabled)
     .maybeSingle();
 
   if (error) throw new Error(error.message);
@@ -217,8 +253,45 @@ async function correctAttendanceTimes(params: {
   if (!params.ctx.actorStaffId)
     throw new Error("A staff actor is required before correcting attendance.");
   const checkin = await loadCheckin(params.admin, params.ctx, checkinId);
+  if (params.input.exceptionId) {
+    const issue = await params.admin
+      .from("attendance_exceptions")
+      .select("id, staff_id, checkin_id, scan_event_id, metadata")
+      .eq("id", params.input.exceptionId)
+      .eq("branch_id", params.ctx.branchId)
+      .eq("is_test", Boolean(checkin.is_test))
+      .maybeSingle();
+    const metadata = safeRecord(issue.data?.metadata);
+    const target =
+      typeof metadata.staleCheckinId === "string"
+        ? metadata.staleCheckinId
+        : issue.data?.checkin_id;
+    if (
+      issue.error ||
+      issue.data?.staff_id !== checkin.staff_id ||
+      (target
+        ? target !== checkin.id
+        : !issue.data?.scan_event_id || issue.data.scan_event_id !== checkin.clock_in_scan_event_id)
+    )
+      throw new Error(
+        "The issue is not authoritatively linked to this staff member and Attendance record."
+      );
+  }
+  if (
+    (params.input.staffId && params.input.staffId !== checkin.staff_id) ||
+    (params.input.attendanceDate && params.input.attendanceDate !== checkin.shift_date)
+  ) {
+    throw new Error("Staff or affected date does not match the Attendance record.");
+  }
   const checkedInAt = params.input.manualClockInAt?.trim() || checkin.checked_in_at;
-  const checkedOutAt = params.input.manualClockOutAt?.trim() || null;
+  const checkedOutAt =
+    params.input.manualClockOutAt?.trim() ||
+    (params.input.actionType === "set_manual_clock_in" ? checkin.checked_out_at : null);
+  if (
+    !Number.isFinite(Date.parse(checkedInAt)) ||
+    (checkedOutAt && !Number.isFinite(Date.parse(checkedOutAt)))
+  )
+    throw new Error("Verified valid attendance times are required.");
   if (checkedOutAt && new Date(checkedOutAt).getTime() <= new Date(checkedInAt).getTime()) {
     throw new Error("Clock-out must be after clock-in.");
   }
@@ -239,26 +312,25 @@ async function correctAttendanceTimes(params: {
         overtimeMinutes: 0,
         attendanceStatus: "present",
       };
-  const { data, error } = await params.admin
-    .rpc(
-      "correct_attendance_times_transaction" as never,
-      {
-        p_branch_id: params.ctx.branchId,
-        p_actor_staff_id: params.ctx.actorStaffId,
-        p_action: params.input.actionType,
-        p_reason: requiredReason(params.reason, "correcting attendance times"),
-        p_exception_id: params.input.exceptionId ?? undefined,
-        p_checkin_id: checkinId,
-        p_checked_in_at: checkedInAt,
-        p_checked_out_at: checkedOutAt ?? undefined,
-        p_metrics: toJson(metrics),
-        p_is_test: settings.test_mode_enabled,
-      } as never
-    )
-    .maybeSingle();
-  if (error) throw new Error(error.message);
-  const row = data as CorrectAttendanceTimesTransactionRow | null;
-  if (!row?.success) throw new Error(row?.message ?? "Attendance times could not be corrected.");
+  const row = await runAttendanceCorrectionRpc<CorrectAttendanceTimesTransactionRow>(() =>
+    params.admin
+      .rpc(
+        "correct_attendance_times_transaction" as never,
+        {
+          p_branch_id: params.ctx.branchId,
+          p_actor_staff_id: params.ctx.actorStaffId,
+          p_action: params.input.actionType,
+          p_reason: requiredReason(params.reason, "correcting attendance times"),
+          p_exception_id: params.input.exceptionId ?? undefined,
+          p_checkin_id: checkinId,
+          p_checked_in_at: checkedInAt,
+          p_checked_out_at: checkedOutAt ?? undefined,
+          p_metrics: toJson(metrics),
+          p_is_test: settings.test_mode_enabled,
+        } as never
+      )
+      .maybeSingle()
+  );
   return row.message ?? "Attendance times corrected.";
 }
 
@@ -284,24 +356,21 @@ async function resetAttendanceState(params: {
   if (!params.ctx.actorStaffId) {
     throw new Error("A staff actor is required before resetting attendance state.");
   }
+  const actorStaffId = params.ctx.actorStaffId;
 
   const settings = await getAttendanceSettings(params.ctx.branchId);
-  const { data, error } = await params.admin
-    .rpc("reset_attendance_state_transaction", {
-      p_branch_id: params.ctx.branchId,
-      p_checkin_id: checkinId,
-      p_actor_staff_id: params.ctx.actorStaffId,
-      p_reason: reason,
-      p_reset_mode: resetMode,
-      p_is_test: settings.test_mode_enabled,
-    })
-    .maybeSingle();
-
-  if (error) throw new Error(error.message);
-  const row = data as ResetAttendanceStateTransactionRow | null;
-  if (!row?.success) {
-    throw new Error(row?.message ?? "Attendance record was already reset or could not be updated.");
-  }
+  const row = await runAttendanceCorrectionRpc<ResetAttendanceStateTransactionRow>(() =>
+    params.admin
+      .rpc("reset_attendance_state_transaction", {
+        p_branch_id: params.ctx.branchId,
+        p_checkin_id: checkinId,
+        p_actor_staff_id: actorStaffId,
+        p_reason: reason,
+        p_reset_mode: resetMode,
+        p_is_test: settings.test_mode_enabled,
+      })
+      .maybeSingle()
+  );
 
   const nextAction =
     row.next_expected_action === "clock_out"

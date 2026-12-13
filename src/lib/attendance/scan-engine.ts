@@ -2953,9 +2953,7 @@ async function processAttendanceScan(
       });
       const needsCurrentClockInReview =
         scanIntent.requiresRecovery ||
-        (scanIntent.type !== "clock_in" &&
-          !(attendanceV2 && scanIntent.type === "early_clock_in")) ||
-        currentMetrics.lateMinutes > 0;
+        !["clock_in", "early_clock_in", "late_clock_in"].includes(scanIntent.type);
       const earlyArrival = attendanceV2 && scanIntent.type === "early_clock_in";
       const greeting = buildAttendanceGreeting({
         staffId: device.staff_id,
@@ -2981,6 +2979,7 @@ async function processAttendanceScan(
             shiftLabel: attendanceSchedule.shiftType,
             occurredAt: nowIso,
             sessionStartedAt: nowIso,
+            lateMinutes: currentMetrics.lateMinutes,
             scheduledStartAt: attendanceSchedule.scheduledStartAt,
             scheduledEndAt: attendanceSchedule.scheduledEndAt,
             earlyArrival,
@@ -3251,12 +3250,11 @@ async function processAttendanceScan(
       ...(clockOutMatchesCurrentAttendanceDay ? [] : ["stale_open_checkin"]),
       ...(timingReasonCode === "clock_out" ? [] : [timingReasonCode]),
     ];
-    const needsClockOutReview = anomalyCodes.length > 0;
-    const clockOutReviewReason = emergencyDeparture
-      ? "emergency_departure"
-      : timingReasonCode !== "clock_out"
-        ? timingReasonCode
-        : clockOutReasonCode;
+    // Departure punctuality is recorded independently of
+    // genuine unresolved attendance or handover problems.
+    const needsClockOutReview =
+      emergencyDeparture || !clockOutMatchesCurrentAttendanceDay;
+    const clockOutReviewReason = clockOutReasonCode;
     const greeting = buildAttendanceGreeting({
       staffId: device.staff_id,
       nickname: staffNickname,
@@ -3295,7 +3293,7 @@ async function processAttendanceScan(
     );
 
     const exception =
-      anomalyCodes.length > 0
+      needsClockOutReview
         ? {
             exceptionType: emergencyDeparture
               ? "emergency_departure"
@@ -3397,7 +3395,7 @@ async function processAttendanceScan(
         early_leave_minutes: metrics.earlyLeaveMinutes,
         overtime_minutes: metrics.overtimeMinutes,
         attendance_status: metrics.attendanceStatus,
-        exception_state: exception ? "open" : metrics.exceptionState,
+        ...(exception ? { exception_state: "open" as const } : {}),
       },
       exception,
       deviceScanType: "attendance",
@@ -3701,8 +3699,7 @@ async function processAttendanceScan(
 
   const needsClockInRecovery =
     scanIntent.requiresRecovery ||
-    (scanIntent.type !== "clock_in" && !(attendanceV2 && scanIntent.type === "early_clock_in")) ||
-    metrics.lateMinutes > 0;
+    !["clock_in", "early_clock_in", "late_clock_in"].includes(scanIntent.type);
   const greeting = buildAttendanceGreeting({
     staffId: device.staff_id,
     nickname: staffNickname,
@@ -3739,6 +3736,7 @@ async function processAttendanceScan(
         shiftLabel: attendanceSchedule.shiftType,
         occurredAt: nowIso,
         sessionStartedAt: nowIso,
+        lateMinutes: metrics.lateMinutes,
         scheduledStartAt: attendanceSchedule.scheduledStartAt,
         scheduledEndAt: attendanceSchedule.scheduledEndAt,
         earlyArrival,

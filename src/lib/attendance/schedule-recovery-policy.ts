@@ -1,17 +1,11 @@
-import {
-  resolveAttendanceScanIntent,
-} from "@/lib/attendance/attendance-intent-engine";
-import {
-  mayOpenScheduledAttendance,
-} from "@/lib/attendance/clock-in-authority";
+import { resolveAttendanceScanIntent } from "@/lib/attendance/attendance-intent-engine";
+import { mayOpenScheduledAttendance } from "@/lib/attendance/clock-in-authority";
 import {
   getAttendanceBranchNow,
   buildAttendanceShiftInstance,
 } from "@/lib/attendance/shift-instance";
 import type { AttendanceSettings } from "@/lib/attendance/types";
-import type {
-  ResolvedStaffSchedule,
-} from "@/lib/schedule/resolve-staff-schedule";
+import type { ResolvedStaffSchedule } from "@/lib/schedule/resolve-staff-schedule";
 
 export function planScheduleScanRecovery(input: {
   branchId: string;
@@ -23,30 +17,23 @@ export function planScheduleScanRecovery(input: {
   attendanceV2: boolean;
   savedScheduleId: string;
   existingSession?: boolean;
+  reconciliation?: { businessDate: string; allowHistorical: boolean; existingClosed: boolean };
 }) {
   const scanAt = new Date(input.scanAt);
 
-  if (
-    !Number.isFinite(scanAt.getTime()) ||
-    scanAt.getTime() > input.now.getTime()
-  ) {
+  if (!Number.isFinite(scanAt.getTime()) || scanAt.getTime() > input.now.getTime()) {
     return null;
   }
 
-  const today = getAttendanceBranchNow(
-    input.settings,
-    input.now
-  );
+  const today = getAttendanceBranchNow(input.settings, input.now);
 
-  const original = getAttendanceBranchNow(
-    input.settings,
-    scanAt
-  );
+  const original = getAttendanceBranchNow(input.settings, scanAt);
 
   if (
-    today.businessDate !== original.businessDate ||
-    today.localDate !== original.localDate ||
-    today.localDate !== today.businessDate
+    !input.reconciliation &&
+    (today.businessDate !== original.businessDate ||
+      today.localDate !== original.localDate ||
+      today.localDate !== today.businessDate)
   ) {
     return null;
   }
@@ -54,20 +41,31 @@ export function planScheduleScanRecovery(input: {
   // First recovery scope: one ordinary weekly shift.
   // Overrides and complex split/overnight shifts stay in review.
   if (
-    input.schedule.source !== "individual" ||
-    input.schedule.windows.length !== 1
+    !input.reconciliation &&
+    (input.schedule.source !== "individual" || input.schedule.windows.length !== 1)
   ) {
     return null;
   }
 
-  const window = input.schedule.windows[0];
+  const window = input.reconciliation
+    ? input.schedule.windows.find((candidate) => candidate.id === input.savedScheduleId)
+    : input.schedule.windows[0];
+  if (
+    input.reconciliation &&
+    (input.schedule.status !== "resolved" ||
+      !input.schedule.isWorking ||
+      input.schedule.isDayOff ||
+      input.schedule.source === "none" ||
+      (input.reconciliation.businessDate !== today.businessDate &&
+        !input.reconciliation.allowHistorical))
+  )
+    return null;
 
   if (
     !window ||
     window.id !== input.savedScheduleId ||
-    window.shiftType !== "single" ||
-    window.endsNextDay ||
-    window.endTime <= window.startTime
+    (!input.reconciliation &&
+      (window.shiftType !== "single" || window.endsNextDay || window.endTime <= window.startTime))
   ) {
     return null;
   }
@@ -84,13 +82,8 @@ export function planScheduleScanRecovery(input: {
 
   const normalArrival =
     !intent.requiresRecovery &&
-    (
-      intent.type === "clock_in" ||
-      (
-        input.attendanceV2 &&
-        ["early_clock_in", "late_clock_in"].includes(intent.type)
-      )
-    );
+    (intent.type === "clock_in" ||
+      (input.attendanceV2 && ["early_clock_in", "late_clock_in"].includes(intent.type)));
 
   const linkedLateArrival =
     input.attendanceV2 &&
@@ -98,8 +91,7 @@ export function planScheduleScanRecovery(input: {
     intent.type === "ambiguous_scan" &&
     Boolean(intent.schedule.scheduledStartAt) &&
     scanAt.getTime() >
-      Date.parse(intent.schedule.scheduledStartAt!) +
-      input.settings.late_grace_minutes * 60_000;
+      Date.parse(intent.schedule.scheduledStartAt!) + input.settings.late_grace_minutes * 60_000;
 
   if (
     intent.action !== "clock_in" ||
@@ -109,12 +101,14 @@ export function planScheduleScanRecovery(input: {
     return null;
   }
 
-  if (!mayOpenScheduledAttendance({
-    attendanceV2: input.attendanceV2,
-    scanIso: input.scanAt,
-    schedule: intent.schedule,
-    resolvedSchedule: input.schedule,
-  })) {
+  if (
+    !mayOpenScheduledAttendance({
+      attendanceV2: input.attendanceV2,
+      scanIso: input.scanAt,
+      schedule: intent.schedule,
+      resolvedSchedule: input.schedule,
+    })
+  ) {
     return null;
   }
 
@@ -124,8 +118,9 @@ export function planScheduleScanRecovery(input: {
   if (
     !start ||
     !end ||
-    intent.schedule.shiftDate !== today.businessDate ||
-    input.now.getTime() >= Date.parse(end)
+    intent.schedule.shiftDate !== (input.reconciliation?.businessDate ?? today.businessDate) ||
+    intent.schedule.selectedWindow?.id !== input.savedScheduleId ||
+    (input.now.getTime() >= Date.parse(end) && !input.reconciliation?.existingClosed)
   ) {
     return null;
   }
@@ -134,16 +129,22 @@ export function planScheduleScanRecovery(input: {
     staffId: input.staffId,
     branchId: input.branchId,
     schedule: intent.schedule,
-    businessDate: today.businessDate,
+    businessDate: input.reconciliation?.businessDate ?? today.businessDate,
     branchTimezone: today.timezone,
   });
 
   return {
-    businessDate: today.businessDate,
+    businessDate: input.reconciliation?.businessDate ?? today.businessDate,
     timezone: today.timezone,
     dayBoundary: today.dayBoundary,
     scheduledStartAt: start,
     scheduledEndAt: end,
     shiftKey: shift.key,
+    source: input.schedule.source,
+    scheduleId: window.id,
+    shiftType: window.shiftType,
+    startTime: window.startTime,
+    endTime: window.endTime,
+    endsNextDay: Boolean(window.endsNextDay || window.endTime <= window.startTime),
   };
 }

@@ -397,6 +397,8 @@ function ScopedRetainedWorkspace({
       if (!(eventTarget instanceof Element)) return;
       const anchor = eventTarget.closest<HTMLAnchorElement>("a[href]");
       if (!anchor) return;
+      if (anchor.target && anchor.target.toLowerCase() !== "_self") return;
+      if (anchor.hasAttribute("download")) return;
       const retainedHref = restoreRetainedSearch(anchor.href);
       if (retainedHref !== anchor.href) {
         event.preventDefault();
@@ -406,32 +408,12 @@ function ScopedRetainedWorkspace({
       }
       activateRetainedUrl(anchor.href);
     };
-    const onDocumentPointerDown = (event: PointerEvent) => {
-      if (
-        event.defaultPrevented ||
-        event.button !== 0 ||
-        event.metaKey ||
-        event.ctrlKey ||
-        event.shiftKey ||
-        event.altKey
-      ) {
-        return;
-      }
-      const eventTarget = event.target;
-      if (!(eventTarget instanceof Element)) return;
-      const anchor = eventTarget.closest<HTMLAnchorElement>("a[href]");
-      if (!anchor) return;
-      const retainedHref = restoreRetainedSearch(anchor.href);
-      activateRetainedUrl(retainedHref);
-    };
     window.addEventListener(WORKSPACE_NAVIGATION_EVENT, onNavigation);
     window.addEventListener("popstate", onPopState);
-    document.addEventListener("pointerdown", onDocumentPointerDown, true);
     document.addEventListener("click", onDocumentClick, true);
     return () => {
       window.removeEventListener(WORKSPACE_NAVIGATION_EVENT, onNavigation);
       window.removeEventListener("popstate", onPopState);
-      document.removeEventListener("pointerdown", onDocumentPointerDown, true);
       document.removeEventListener("click", onDocumentClick, true);
     };
   }, [activateRetainedUrl, restoreRetainedSearch, router]);

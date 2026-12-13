@@ -102,7 +102,7 @@ describe("global CRM service start queue", () => {
     );
     expect(screen.getByText("Cash Flow")).toBeTruthy();
     const dialog = await screen.findByRole("dialog");
-    expect(screen.getByRole("heading", { name: "Action Required" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Start service" })).toBeTruthy();
     expect(dialog.textContent).toContain("Guest A");
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());

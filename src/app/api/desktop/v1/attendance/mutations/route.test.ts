@@ -311,7 +311,7 @@ describe("POST /api/desktop/v1/attendance/mutations", () => {
   it("resolves an exception with authoritative context", async () => {
     mockedAuth.mockResolvedValue(authenticatedResult() as never);
 
-    mockedResolve.mockResolvedValue(undefined);
+    mockedResolve.mockResolvedValue({ resolved: true, message: "Exception resolution committed." });
 
     const response = await POST(
       request({

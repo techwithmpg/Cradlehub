@@ -120,7 +120,9 @@ export function AttendanceReviewView({
       const role = item.exception.staff_id ? staffTypeById.get(item.exception.staff_id) : null;
       if (role) set.add(role);
     }
-    return Array.from(set).sort((a, b) => formatAttendanceRole(a).localeCompare(formatAttendanceRole(b)));
+    return Array.from(set).sort((a, b) =>
+      formatAttendanceRole(a).localeCompare(formatAttendanceRole(b))
+    );
   }, [items, staffTypeById]);
 
   const bucketCounts = useMemo(() => {
@@ -155,7 +157,9 @@ export function AttendanceReviewView({
       if (bucketFilter !== "all" && bucket !== bucketFilter) return false;
       if (issueCategoryFilter !== "all" && item.category !== issueCategoryFilter) return false;
 
-      const role = item.exception.staff_id ? (staffTypeById.get(item.exception.staff_id) ?? "") : "";
+      const role = item.exception.staff_id
+        ? (staffTypeById.get(item.exception.staff_id) ?? "")
+        : "";
       if (roleFilter !== "all" && role !== roleFilter) return false;
 
       const sev = resolveReviewSeverity(item);
@@ -171,7 +175,8 @@ export function AttendanceReviewView({
 
       if (query) {
         const headline = getReviewIssueHeadline(item, data.timezone);
-        const hay = `${item.exception.staff_name ?? ""} ${item.title} ${headline.title} ${headline.description} ${item.exception.message} ${item.exception.staff_id ?? ""}`.toLowerCase();
+        const hay =
+          `${item.exception.staff_name ?? ""} ${item.title} ${headline.title} ${headline.description} ${item.exception.message} ${item.exception.staff_id ?? ""}`.toLowerCase();
         if (!hay.includes(query)) return false;
       }
       return true;
@@ -264,7 +269,6 @@ export function AttendanceReviewView({
         exceptionId: item.exception.id,
         staffId: item.exception.staff_id,
         checkinId: resolveExceptionTargetCheckinId(item.exception),
-        scanTimeIso: item.exception.last_detected_at ?? item.exception.detected_at,
         mode: "sync_and_close",
       });
       if (!result.ok) {
@@ -346,7 +350,12 @@ export function AttendanceReviewView({
       count: bucketCounts.duplicate_conflict,
       icon: CopyCheck,
     },
-    { key: "missing_scan", label: "Scan / Schedule Review", count: bucketCounts.missing_scan, icon: ScanLine },
+    {
+      key: "missing_scan",
+      label: "Scan / Schedule Review",
+      count: bucketCounts.missing_scan,
+      icon: ScanLine,
+    },
     { key: "other", label: "Other", count: bucketCounts.other, icon: MoreHorizontal },
   ];
 
@@ -376,7 +385,9 @@ export function AttendanceReviewView({
                     className={cn(
                       "flex min-w-0 items-center gap-2 rounded-xl border px-2.5 py-2 text-left transition @[1000px]:min-w-fit",
                       card.tone,
-                      card.onClick ? "hover:shadow-xs focus-visible:ring-2 focus-visible:ring-[#1F4E33]" : ""
+                      card.onClick
+                        ? "hover:shadow-xs focus-visible:ring-2 focus-visible:ring-[#1F4E33]"
+                        : ""
                     )}
                   >
                     <span className="flex size-7.5 shrink-0 items-center justify-center rounded-lg bg-white/85 shadow-2xs">
@@ -484,7 +495,11 @@ export function AttendanceReviewView({
 
           {/* Category Pill Bar & Bulk Acknowledge Action */}
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5">
-            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Issue type filters">
+            <div
+              className="flex flex-wrap items-center gap-1.5"
+              role="group"
+              aria-label="Issue type filters"
+            >
               {categoryTabs.map((tab) => {
                 const active = bucketFilter === tab.key;
                 const TabIcon = tab.icon;
@@ -519,7 +534,9 @@ export function AttendanceReviewView({
                       style={active ? { color: "#FFFFFF" } : undefined}
                       className={cn(
                         "rounded px-1 text-[0.68rem] tabular-nums",
-                        active ? "bg-white/20 text-white" : "bg-stone-100 text-[var(--cs-text-muted)]"
+                        active
+                          ? "bg-white/20 text-white"
+                          : "bg-stone-100 text-[var(--cs-text-muted)]"
                       )}
                     >
                       ({tab.count})
@@ -702,7 +719,7 @@ export function AttendanceReviewView({
                                 </div>
                                 <div
                                   title={headline.description}
-                                  className="mt-0.5 line-clamp-1 text-[11px] text-[var(--cs-text-muted)]"
+                                  className="mt-0.5 whitespace-normal break-words text-[11px] leading-5 text-[var(--cs-text-muted)]"
                                 >
                                   {headline.description}
                                 </div>
@@ -721,11 +738,14 @@ export function AttendanceReviewView({
                           </td>
                           <td className="whitespace-nowrap px-3 py-2.5 align-middle text-xs">
                             <div className="font-semibold text-[var(--cs-text)]">
-                              {formatShortShiftDate(originalYmd)}
+                              {originalYmd
+                                ? formatShortShiftDate(originalYmd)
+                                : "Business date requires verification"}
                             </div>
                             {detectedYmd !== originalYmd ? (
                               <div className="text-[0.68rem] text-[var(--cs-text-muted)]">
-                                (detected {formatShortShiftDate(detectedYmd).replace(/, \d{4}$/, "")})
+                                (detected{" "}
+                                {formatShortShiftDate(detectedYmd).replace(/, \d{4}$/, "")})
                               </div>
                             ) : null}
                           </td>
@@ -789,7 +809,7 @@ export function AttendanceReviewView({
                                   style={{ backgroundColor: "#1F4E33", color: "#FFFFFF" }}
                                 >
                                   <Wrench className="mr-1.5 size-3" />
-                                  Review &amp; Fix
+                                  {item.recommendedAction}
                                 </Button>
                               ) : (
                                 <Button
@@ -892,7 +912,9 @@ export function AttendanceReviewView({
                             className="size-9 bg-[#2D6A45] text-xs font-bold text-white"
                           />
                           <div>
-                            <div className="text-sm font-bold text-[var(--cs-text)]">{staffName}</div>
+                            <div className="text-sm font-bold text-[var(--cs-text)]">
+                              {staffName}
+                            </div>
                             <div className="text-xs text-[var(--cs-text-muted)]">
                               {formatShortShiftDate(originalYmd)}
                               {detectedYmd !== originalYmd
@@ -927,7 +949,7 @@ export function AttendanceReviewView({
                             className="h-9 flex-1 rounded-lg !bg-[#1F4E33] text-xs font-semibold !text-white"
                             style={{ backgroundColor: "#1F4E33", color: "#FFFFFF" }}
                           >
-                            Review &amp; Fix
+                            {item.recommendedAction}
                           </Button>
                         ) : (
                           <Button
@@ -991,5 +1013,3 @@ export function AttendanceReviewView({
     </>
   );
 }
-
-

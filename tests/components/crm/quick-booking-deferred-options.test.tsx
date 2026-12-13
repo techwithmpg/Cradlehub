@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 const mocks = vi.hoisted(() => ({
   loadOptions: vi.fn(),
@@ -44,6 +44,127 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("deferred Quick Booking options", () => {
+  it("reuses an in-flight preload when the modal opens or reopens", async () => {
+    vi.useFakeTimers();
+
+    try {
+      let resolveOptions!: (value: unknown) => void;
+
+      mocks.loadOptions.mockReturnValue(
+        new Promise((resolve) => {
+          resolveOptions = resolve;
+        })
+      );
+
+      render(
+        <AdministrativeBookingModalProvider branchId="sm" branchName="SM Branch">
+          <Entry />
+        </AdministrativeBookingModalProvider>
+      );
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1200);
+      });
+
+      expect(mocks.loadOptions).toHaveBeenCalledTimes(1);
+
+      fireEvent.click(screen.getByRole("button", { name: "New booking" }));
+      expect(mocks.loadOptions).toHaveBeenCalledTimes(1);
+
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      fireEvent.click(screen.getByRole("button", { name: "New booking" }));
+
+      expect(mocks.loadOptions).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        resolveOptions({
+          branchId: "sm",
+          options: { bookingRules: {}, services: [], staff: [], resources: [] },
+        });
+      });
+
+      expect(screen.getByText("Booking form for sm")).toBeTruthy();
+      expect(mocks.loadOptions).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("retries a failed request once without repeatedly loading successful options", async () => {
+    mocks.loadOptions
+      .mockRejectedValueOnce(new Error("Unavailable"))
+      .mockResolvedValue({
+        branchId: "sm",
+        options: { bookingRules: {}, services: [], staff: [], resources: [] },
+      });
+
+    render(
+      <AdministrativeBookingModalProvider branchId="sm" branchName="SM Branch">
+        <Entry />
+      </AdministrativeBookingModalProvider>
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "New booking" }));
+
+    await screen.findByRole("alert");
+
+    expect(mocks.loadOptions).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+
+    expect(await screen.findByText("Booking form for sm")).toBeTruthy();
+    expect(mocks.loadOptions).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not share pending requests across branch changes", async () => {
+    let resolveSM!: (value: unknown) => void;
+    let resolveMain!: (value: unknown) => void;
+
+    mocks.loadOptions
+      .mockReturnValueOnce(
+        new Promise((resolve) => { resolveSM = resolve; })
+      )
+      .mockReturnValueOnce(
+        new Promise((resolve) => { resolveMain = resolve; })
+      );
+
+    const view = render(
+      <AdministrativeBookingModalProvider branchId="sm" branchName="SM Branch">
+        <Entry />
+      </AdministrativeBookingModalProvider>
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "New booking" }));
+
+    view.rerender(
+      <AdministrativeBookingModalProvider branchId="main" branchName="Main Spa">
+        <Entry />
+      </AdministrativeBookingModalProvider>
+    );
+
+    expect(mocks.loadOptions).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      resolveSM({
+        branchId: "sm",
+        options: { bookingRules: {}, services: [], staff: [], resources: [] },
+      });
+    });
+
+    expect(screen.queryByText("Booking form for sm")).toBeNull();
+    expect(screen.getByText("Loading booking options…")).toBeTruthy();
+
+    await act(async () => {
+      resolveMain({
+        branchId: "main",
+        options: { bookingRules: {}, services: [], staff: [], resources: [] },
+      });
+    });
+
+    expect(screen.getByText("Booking form for main")).toBeTruthy();
+    expect(mocks.loadOptions).toHaveBeenCalledTimes(2);
+  });
+
   it("renders Today before options settle and waits inside the booking modal", async () => {
     let resolveOptions!: (value: unknown) => void;
     mocks.loadOptions.mockReturnValue(

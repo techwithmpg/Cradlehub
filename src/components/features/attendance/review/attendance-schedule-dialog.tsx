@@ -2,7 +2,7 @@
 
 import { useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
-import { resolveAttendanceExceptionAction } from "@/app/(dashboard)/crm/attendance/actions";
+import { attendanceExceptionBusinessDate } from "@/lib/attendance/crm-attendance-presenter";
 import { upsertCrmScheduleOverrideAction } from "@/lib/actions/crm-schedule-availability";
 import { AttendanceIssueSummary } from "@/components/features/attendance/review/attendance-issue-summary";
 import { Button } from "@/components/ui/button";
@@ -40,25 +40,32 @@ export function AttendanceScheduleDialog({
   scanEvent: AttendanceScanEvent | null;
   onSaved: () => void;
 }) {
-  const dayState = data.dailyStaffStates.find((row) => row.staffId === item.exception.staff_id);
+  const affectedDate =
+    item.evidence?.businessDate ?? attendanceExceptionBusinessDate(item.exception);
+  const dayState =
+    affectedDate === data.businessDate
+      ? data.dailyStaffStates.find((row) => row.staffId === item.exception.staff_id)
+      : undefined;
   const suggestedWindow = dayState?.shiftWindows[0] ?? null;
-  const [startTime, setStartTime] = useState(suggestedWindow?.startTime ?? "09:00");
-  const [endTime, setEndTime] = useState(suggestedWindow?.endTime ?? "18:00");
+  const [startTime, setStartTime] = useState(suggestedWindow?.startTime ?? "");
+  const [endTime, setEndTime] = useState(suggestedWindow?.endTime ?? "");
   const [reason, setReason] = useState("One-day schedule created during Attendance review");
   const [pending, startTransition] = useTransition();
   const staffName = item.exception.staff_name ?? "staff member";
-  const hasSavedScan = Boolean(scanEvent || item.exception.scan_event_id);
   const endsNextDay = useMemo(() => minutes(endTime) <= minutes(startTime), [endTime, startTime]);
 
   function save() {
     const staffId = item.exception.staff_id;
-    if (!staffId || reason.trim().length < 3) return;
+    if (!staffId || !affectedDate || reason.trim().length < 3) {
+      toast.error("Verify the affected business date, staff member and correction reason first.");
+      return;
+    }
 
     startTransition(async () => {
       const schedule = await upsertCrmScheduleOverrideAction({
         branchId: data.branchId,
         staffId,
-        overrideDate: data.businessDate,
+        overrideDate: affectedDate,
         isDayOff: false,
         shiftType: "single",
         startTime,
@@ -71,23 +78,7 @@ export function AttendanceScheduleDialog({
         return;
       }
 
-      if (hasSavedScan) {
-        toast.success(
-          "Today’s schedule was saved. The saved scan remains safely in Review until the database resolver is approved."
-        );
-      } else {
-        const form = new FormData();
-        form.set("exceptionId", item.exception.id);
-        form.set("resolutionNote", reason.trim());
-        const resolved = await resolveAttendanceExceptionAction(form);
-        if (!resolved.ok) {
-          toast.error(`Schedule saved, but the issue remains open: ${resolved.message}`);
-          onOpenChange(false);
-          onSaved();
-          return;
-        }
-        toast.success("Today’s schedule was created and the issue was resolved.");
-      }
+      toast.success(schedule.message);
 
       onOpenChange(false);
       onSaved();
@@ -98,7 +89,7 @@ export function AttendanceScheduleDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="flex max-h-[90vh] max-w-[min(100%-1rem,760px)] flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl">
         <DialogHeader className="border-b border-[var(--cs-border-soft)] p-5 pr-12">
-          <DialogTitle>Add today’s schedule</DialogTitle>
+          <DialogTitle>Correct schedule for {affectedDate ?? "the affected date"}</DialogTitle>
           <DialogDescription>
             Create a one-day shift for {staffName}. The regular weekly schedule remains unchanged.
           </DialogDescription>
@@ -137,7 +128,7 @@ export function AttendanceScheduleDialog({
             </div>
           </div>
 
-          {hasSavedScan ? (
+          {scanEvent || item.exception.scan_event_id ? (
             <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-950">
               The saved scan will remain attached to this issue. Do not enter a clock time from
               memory and do not ask the staff member to scan repeatedly.
@@ -160,7 +151,14 @@ export function AttendanceScheduleDialog({
           </Button>
           <Button
             onClick={save}
-            disabled={pending || !item.exception.staff_id || reason.trim().length < 3}
+            disabled={
+              pending ||
+              !item.exception.staff_id ||
+              !affectedDate ||
+              !startTime ||
+              !endTime ||
+              reason.trim().length < 3
+            }
           >
             {pending ? "Saving…" : "Save one-day schedule"}
           </Button>

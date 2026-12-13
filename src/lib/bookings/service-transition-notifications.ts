@@ -1,6 +1,7 @@
 import "server-only";
 
 import { createAdminClient } from "@/lib/supabase/admin";
+import { resolveStaffPwaOperationalGroup } from "@/lib/auth/workspace-access";
 import { createNotificationOnce } from "@/lib/notifications/create";
 import { logError } from "@/lib/logger";
 import { drainServiceTransitionPushOutbox } from "@/lib/notifications/push/service-transition-outbox";
@@ -27,7 +28,7 @@ export async function publishServiceTransition(input: {
   transition: Transition;
 }): Promise<void> {
   const { data, error } = await createAdminClient().from("bookings")
-    .select(`id, branch_id, staff_id, session_started_at, session_completed_at, session_completion_source,
+    .select(`id, branch_id, staff_id, resource_id, type, delivery_type, booking_progress_status, session_started_at, session_completed_at, session_completion_source,
       customers(full_name), booking_attendees!attendee_id(display_name), services(name)`)
     .eq("id", input.bookingId).eq("branch_id", input.branchId).maybeSingle();
   if (error || !data) {
@@ -61,6 +62,82 @@ export async function publishServiceTransition(input: {
       service_completion_source: data.session_completion_source,
     },
   };
+  // Utility needs occupancy awareness, not permission to clean.
+  // Only a committed, current onsite service can trigger this update.
+  if (
+    input.transition === "started" &&
+    data.booking_progress_status === "in_service" &&
+    !data.session_completed_at &&
+    data.resource_id &&
+    data.type !== "home_service" &&
+    data.delivery_type !== "home_service"
+  ) {
+    try {
+      const admin = createAdminClient();
+
+      const { data: room, error: roomError } = await admin
+        .from("branch_resources")
+        .select("id, name, branch_id, is_active")
+        .eq("id", data.resource_id)
+        .eq("branch_id", input.branchId)
+        .eq("is_active", true)
+        .maybeSingle();
+
+      if (roomError) throw roomError;
+
+      if (room && room.branch_id === input.branchId && room.is_active) {
+        const { data: staff, error: staffError } = await admin
+          .from("staff")
+          .select("id, auth_user_id, system_role, staff_type, branch_id, is_active, archived_at, merged_into_staff_id")
+          .eq("branch_id", input.branchId)
+          .eq("is_active", true);
+
+        if (staffError) throw staffError;
+
+        const recipients = (staff ?? []).filter((person) =>
+          person.branch_id === input.branchId &&
+          person.is_active &&
+          Boolean(person.auth_user_id) &&
+          !person.archived_at &&
+          !person.merged_into_staff_id &&
+          resolveStaffPwaOperationalGroup(
+            person.system_role,
+            person.staff_type
+          ) === "utility"
+        );
+
+        await Promise.all(recipients.map((person) =>
+          createNotificationOnce({
+            branchId: input.branchId,
+            targetWorkspace: "utility",
+            recipientStaffId: person.id,
+            actorStaffId: input.actorStaffId,
+            type: "booking_status_changed",
+            title: `Service started - ${room.name}`,
+            body: `${service} started at ${timeLabel(timestamp)}. Room occupied; wait for the turnover assignment before cleaning.`,
+            entityType: "booking",
+            entityId: input.bookingId,
+            actionHref: "/staff/utility/work",
+            priority: "normal",
+            requiresAction: false,
+            dedupeKey: `${eventId}:utility:${person.id}`,
+            metadata: {
+              utility_service_started: true,
+              resource_id: room.id,
+              service_started_at: timestamp,
+            },
+          })
+        ));
+      }
+    } catch (error) {
+      // Notification failure must not undo a committed service.
+      logError("service_transition.utility_notification_failed", {
+        bookingId: input.bookingId,
+        error,
+      });
+    }
+  }
+
   await Promise.all([
     createNotificationOnce({
       ...common, targetWorkspace: "crm", actionHref: "/crm/bookings",

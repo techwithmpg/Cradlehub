@@ -68,8 +68,7 @@ export function AttendanceIssueSummary({
   onSaved?: () => void;
 }) {
   const diagnostic = item.diagnostic;
-  const departureReason =
-    item.exception.metadata?.earlyDepartureReason;
+  const departureReason = item.exception.metadata?.earlyDepartureReason;
   return (
     <div className="grid gap-4">
       <div className="rounded-xl border border-amber-200 bg-amber-50 p-4">
@@ -92,20 +91,44 @@ export function AttendanceIssueSummary({
           )}
         />
         <EvidenceRow icon={MapPin} label="Branch" value={data.branchName} />
-        {typeof departureReason === "string" &&
-        departureReason.trim() ? (
-          <EvidenceRow
-            icon={UserRoundCog}
-            label="Staff departure reason"
-            value={departureReason}
-          />
+        <EvidenceRow
+          icon={CalendarClock}
+          label="Attendance business date / shift"
+          value={`${item.evidence?.businessDate ?? record?.shift_date ?? "Missing date evidence"} · ${item.evidence?.shift ?? record?.shift_type ?? "Shift requires verification"}`}
+        />
+        <EvidenceRow
+          icon={Database}
+          label="Expected condition"
+          value={item.evidence?.expected ?? "Load the effective schedule for the affected date."}
+        />
+        <EvidenceRow
+          icon={Database}
+          label="Actual condition"
+          value={item.evidence?.actual ?? item.exception.message}
+        />
+        <EvidenceRow
+          icon={Wrench}
+          label="Failed rule / correction outcome"
+          value={`${diagnostic.code}: ${diagnostic.immediateResolution}`}
+        />
+        <EvidenceRow
+          icon={ShieldCheck}
+          label="Remaining evidence / automatic recovery"
+          value={
+            item.evidence?.missing.length
+              ? `Required: ${item.evidence.missing.join(", ")}. Automatic recovery is blocked until verified.`
+              : "Reconciliation must validate the saved scan and effective shift atomically; independent issues remain open."
+          }
+        />
+        {typeof departureReason === "string" && departureReason.trim() ? (
+          <EvidenceRow icon={UserRoundCog} label="Staff departure reason" value={departureReason} />
         ) : null}
         <EvidenceRow
           icon={Smartphone}
           label="Saved scan"
           value={
             scanEvent
-              ? `${formatDateTime(scanEvent.created_at, data.timezone)} · ${scanEvent.point_label ?? "Attendance QR"}`
+              ? `${scanEvent.scanned_at ? formatDateTime(scanEvent.scanned_at, data.timezone) : "Original scan time unavailable"} · logged ${formatDateTime(scanEvent.created_at, data.timezone)}`
               : "No saved scan is linked"
           }
         />
@@ -119,7 +142,9 @@ export function AttendanceIssueSummary({
                 ? `${item.exception.metadata.staleBusinessDate} · earlier unclosed shift`
                 : typeof item.exception.metadata?.staleShiftDate === "string"
                   ? `${item.exception.metadata.staleShiftDate} · earlier unclosed shift`
-                  : "No Attendance record exists"
+                  : item.evidence?.recordId
+                    ? `Authoritatively linked record ${item.evidence.recordId}`
+                    : "No Attendance record is authoritatively linked"
           }
         />
         <EvidenceRow

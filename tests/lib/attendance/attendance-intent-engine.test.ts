@@ -286,14 +286,21 @@ describe("resolveAttendanceScanIntent", () => {
     expect(intent.message).toContain("front desk will confirm");
   });
 
-  it("records ordinary scans outside all windows and flags them", () => {
-    const intent = resolveAttendanceScanIntent(input({ scanTime: "13:00:00" }));
-    expect(intent.type).toBe("ambiguous_scan");
-    expect(intent.action).toBe("clock_in");
-    expect(intent.shouldWriteAttendance).toBe(true);
-    expect(intent.requiresRecovery).toBe(true);
-    expect(intent.severity).toBe("warning");
-  });
+  it.each([false, true])(
+    "accepts a valid mid-shift late arrival in attendance mode %s",
+    (attendanceV2) => {
+      const intent = resolveAttendanceScanIntent(input({
+        attendanceV2,
+        scanTime: "13:00:00",
+        scanIso: "2026-07-10T05:00:00.000Z",
+      }));
+
+      expect(intent.type).toBe("late_clock_in");
+      expect(intent.action).toBe("clock_in");
+      expect(intent.shouldWriteAttendance).toBe(true);
+      expect(intent.requiresRecovery).toBe(false);
+    }
+  );
 });
 
 describe("classifyOpenAttendanceCheckins", () => {

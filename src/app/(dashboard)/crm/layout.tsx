@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { WorkspaceOnlyPresentation } from "@/components/features/cradle-live/workspace-only-presentation";
 import { CrmStationControlBar } from "@/components/features/crm/station/crm-station-control-bar";
 import { WorkspaceInactivityGuard } from "@/components/features/crm/station/workspace-inactivity-guard";
 import { getLayoutStaffContext } from "@/lib/queries/staff-context";
@@ -98,6 +99,7 @@ export default async function CrmLayout({ children }: { children: React.ReactNod
         />
       ) : null}
       {branchId ? <CrmBookingsRealtimeBridge branchId={branchId} /> : null}
+      <WorkspaceOnlyPresentation>
       {branchId ? (
         <CrmOperationalAlertOverlay>
           <CrmOperationalAlertBar branchId={branchId} role={frontDesk.role} />
@@ -108,6 +110,8 @@ export default async function CrmLayout({ children }: { children: React.ReactNod
       process.env.CRADLEHUB_PENDING_BOOKING_ALERTS_ENABLED === "true" ? (
         <CrmPendingBookingAlert branchId={branchId} userId={frontDesk.userId} />
       ) : null}
+
+      </WorkspaceOnlyPresentation>
 
       {/* Background route warm-up for CRM workspace */}
       <WorkspaceRoutePrefetcher
@@ -125,8 +129,10 @@ export default async function CrmLayout({ children }: { children: React.ReactNod
           userId={frontDesk.userId}
         >
           {workspaceContent}
-          <CoachBubble />
-          <InlineTip />
+          <WorkspaceOnlyPresentation>
+            <CoachBubble />
+            <InlineTip />
+          </WorkspaceOnlyPresentation>
         </AgentCoachProvider>
       ) : (
         workspaceContent

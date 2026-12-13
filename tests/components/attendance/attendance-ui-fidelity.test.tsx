@@ -82,7 +82,9 @@ function makeSettings(): AttendanceSettings {
   };
 }
 
-function makeWorkspaceData(overrides: Partial<AttendanceWorkspaceData> = {}): AttendanceWorkspaceData {
+function makeWorkspaceData(
+  overrides: Partial<AttendanceWorkspaceData> = {}
+): AttendanceWorkspaceData {
   return {
     branchId: "branch-1",
     branchName: "Main Spa",
@@ -128,7 +130,9 @@ function makeWorkspaceData(overrides: Partial<AttendanceWorkspaceData> = {}): At
   };
 }
 
-function makeDiagnosticRow(overrides: Partial<AttendanceStaffDiagnostic> = {}): AttendanceStaffDiagnostic {
+function makeDiagnosticRow(
+  overrides: Partial<AttendanceStaffDiagnostic> = {}
+): AttendanceStaffDiagnostic {
   return {
     staff: {
       staffId: "staff-1",
@@ -234,10 +238,12 @@ describe("Attendance UI visual & functional fidelity regressions", () => {
 
     const progress = container.querySelector('[role="progressbar"]');
     expect(progress).toBeTruthy();
-    expect(progress?.getAttribute("aria-label")).toMatch(/Anthony Rico Morcilla shift progress/i);
+    expect(progress?.getAttribute("aria-label")).toMatch(
+      /Anthony Rico Morcilla scheduled shift timeline/i
+    );
     expect(progress?.getAttribute("aria-valuenow")).toBe("100");
-    expect(screen.getByText("100%")).toBeTruthy();
-    expect(screen.getByText("Beyond schedule")).toBeTruthy();
+    expect(screen.getByText("100% elapsed")).toBeTruthy();
+    expect(screen.getByText(/beyond schedule/i)).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: /Review & Fix/i }));
     expect(onOpenReviewItem).toHaveBeenCalledWith(item);
@@ -359,16 +365,21 @@ describe("Attendance UI visual & functional fidelity regressions", () => {
     // No raw ISO timestamps should leak into visible text
     expect(container.textContent).not.toContain("2026-11-15T02:00:00.000Z");
     expect(container.textContent).not.toContain("2026-11-15T09:30:00.000Z");
-    expect(screen.getByText("10:00 AM–5:30 PM")).toBeTruthy();
+    // An unlinked historical issue must not borrow a staff member's current schedule.
+    expect(screen.queryByText("10:00 AM–5:30 PM")).toBeNull();
 
     // Active "All (2)" pill has explicit dark-green contrast fill & white label
     const allPill = screen.getByRole("button", { name: /All\s*\(2\)/i });
     expect(allPill.textContent).toMatch(/All\s*\(2\)/);
     expect(allPill.getAttribute("style")).toContain("rgb(31, 78, 51)");
 
-    // Clock issue has Review & Fix; unlinked technical issue gets Inspect (not Review & Fix)
-    expect(screen.getAllByRole("button", { name: /Review & Fix/i }).length).toBeGreaterThanOrEqual(1);
+    // The correction names the failed condition; unlinked technical evidence remains inspect-only.
+    expect(screen.getAllByRole("button", { name: /Record missing clock-out/i }).length).toBeGreaterThanOrEqual(
+      1
+    );
     expect(screen.getAllByRole("button", { name: /Inspect/i }).length).toBeGreaterThanOrEqual(1);
-    expect(screen.getAllByRole("button", { name: /Acknowledge/i }).length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByRole("button", { name: /Acknowledge/i }).length).toBeGreaterThanOrEqual(
+      2
+    );
   });
 });

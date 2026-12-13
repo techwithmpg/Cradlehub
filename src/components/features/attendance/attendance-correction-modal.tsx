@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, useTransition } from "react";
+import Link from "next/link";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -23,10 +24,12 @@ import {
   loadOpenCheckinContextAction,
   quickFixAttendanceExceptionAction,
   resetStaffPhoneAndNotifyAction,
-  resolveAttendanceExceptionAction,
   reviewAttendanceExceptionAction,
 } from "@/app/(dashboard)/crm/attendance/actions";
-import { StaffAvatar, formatAttendanceDateTime } from "@/components/features/attendance/attendance-ui";
+import {
+  StaffAvatar,
+  formatAttendanceDateTime,
+} from "@/components/features/attendance/attendance-ui";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -41,6 +44,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { upsertCrmScheduleOverrideAction } from "@/lib/actions/crm-schedule-availability";
 import {
   classifyReviewIssueBucket,
+  attendanceExceptionBusinessDate,
   findExceptionRecord,
   formatAttendanceRole,
   formatShortClock,
@@ -81,6 +85,7 @@ type CorrectionOption = {
 type LoadedCheckin = {
   id: string;
   shift_date: string;
+  shift_type: string;
   checked_in_at: string;
   checked_out_at: string | null;
   scheduled_start_at: string | null;
@@ -202,19 +207,17 @@ function AttendanceCorrectionModalInner({
     if (staffRow?.staff.attendanceRecordId) {
       return data.records.find((r) => r.id === staffRow.staff.attendanceRecordId) ?? null;
     }
-    return staffId ? (data.records.find((r) => r.staff_id === staffId) ?? null) : null;
-  }, [data.exceptionRecords, data.records, reviewItem, staffId, staffRow, target]);
+    return null;
+  }, [data.exceptionRecords, data.records, reviewItem, staffRow, target]);
 
   const [fetchedCheckin, setFetchedCheckin] = useState<LoadedCheckin | null>(null);
-  const targetCheckinId =
-    (reviewItem ? resolveExceptionTargetCheckinId(reviewItem.exception) : null) ??
-    staffRow?.staff.attendanceRecordId ??
-    recordInWorkspace?.id ??
-    null;
+  const targetCheckinId = reviewItem
+    ? (resolveExceptionTargetCheckinId(reviewItem.exception) ?? recordInWorkspace?.id ?? null)
+    : (staffRow?.staff.attendanceRecordId ?? recordInWorkspace?.id ?? null);
 
   useEffect(() => {
     let cancelled = false;
-    if (!staffId || recordInWorkspace) return;
+    if (!staffId || recordInWorkspace || !targetCheckinId) return;
     void loadOpenCheckinContextAction({
       staffId,
       checkinId: targetCheckinId,
@@ -229,14 +232,23 @@ function AttendanceCorrectionModalInner({
   }, [recordInWorkspace, staffId, targetCheckinId]);
 
   const effectiveRecord: LoadedCheckin | AttendanceRecord | null =
-    recordInWorkspace ?? fetchedCheckin;
+    recordInWorkspace ??
+    (fetchedCheckin?.id === targetCheckinId &&
+    (!reviewItem ||
+      !attendanceExceptionBusinessDate(reviewItem.exception) ||
+      fetchedCheckin.shift_date === attendanceExceptionBusinessDate(reviewItem.exception))
+      ? fetchedCheckin
+      : null);
+  const affectedBusinessDate = reviewItem
+    ? (attendanceExceptionBusinessDate(reviewItem.exception) ?? effectiveRecord?.shift_date ?? null)
+    : (effectiveRecord?.shift_date ?? data.businessDate);
 
   const issueBucket = reviewItem ? classifyReviewIssueBucket(reviewItem) : null;
   const issueCategory = reviewItem?.category ?? null;
   const hasOpenUnclosed = Boolean(
     issueBucket === "unclosed" ||
-      (effectiveRecord && !effectiveRecord.checked_out_at) ||
-      staffRow?.status === "stale_open_attendance"
+    (effectiveRecord && !effectiveRecord.checked_out_at) ||
+    staffRow?.status === "stale_open_attendance"
   );
 
   const options = useMemo<CorrectionOption[]>(() => {
@@ -254,8 +266,11 @@ function AttendanceCorrectionModalInner({
     if (issueCategory === "schedule") {
       list.push({
         id: "approve_schedule",
-        title: "Add or approve today's shift schedule",
-        description: "Save today's verified working hours so scans can proceed.",
+        title: affectedBusinessDate
+          ? `Correct schedule for ${affectedBusinessDate}`
+          : "Verify the affected business date",
+        description:
+          "Save a verified one-day correction. Use Staff Schedule to configure a recurring weekly schedule.",
         icon: CalendarClock,
         requiresStep2: true,
       });
@@ -315,6 +330,7 @@ function AttendanceCorrectionModalInner({
     return list;
   }, [
     data.businessDate,
+    affectedBusinessDate,
     effectiveRecord,
     hasOpenUnclosed,
     issueCategory,
@@ -396,7 +412,9 @@ function AttendanceCorrectionModalInner({
     (reviewItem?.exception.scan_event_id
       ? (data.scanEvents.find((e) => e.id === reviewItem.exception.scan_event_id) ?? null)
       : null);
-  const latestScanPresentation = latestScanEvent ? presentAttendanceScanEvent(latestScanEvent) : null;
+  const latestScanPresentation = latestScanEvent
+    ? presentAttendanceScanEvent(latestScanEvent)
+    : null;
 
   function runImmediateAcknowledge() {
     if (!reviewItem) return;
@@ -438,9 +456,12 @@ function AttendanceCorrectionModalInner({
   function submitStep2() {
     const cleanReason = reason.trim();
     if (
-      ["record_missing_clock_out", "adjust_times", "approve_schedule", "allow_branch_today"].includes(
-        selectedOption
-      ) &&
+      [
+        "record_missing_clock_out",
+        "adjust_times",
+        "approve_schedule",
+        "allow_branch_today",
+      ].includes(selectedOption) &&
       cleanReason.length < 3
     ) {
       toast.error("Please enter a short reason (at least 3 characters).");
@@ -560,7 +581,6 @@ function AttendanceCorrectionModalInner({
           exceptionId: reviewItem.exception.id,
           staffId,
           checkinId: effectiveRecord?.id ?? reviewItem.exception.checkin_id ?? null,
-          scanTimeIso: reviewItem.exception.last_detected_at ?? reviewItem.exception.detected_at,
           mode: "sync_and_close",
         });
         if (!res.ok) {
@@ -598,14 +618,16 @@ function AttendanceCorrectionModalInner({
       }
 
       if (selectedOption === "approve_schedule") {
-        if (!staffId) {
-          toast.error("Staff member could not be identified.");
+        if (!staffId || !affectedBusinessDate) {
+          toast.error(
+            "Staff and affected business date must be verified before correcting the schedule."
+          );
           return;
         }
         const scheduleRes = await upsertCrmScheduleOverrideAction({
           branchId: data.branchId,
           staffId,
-          overrideDate: data.businessDate,
+          overrideDate: affectedBusinessDate,
           isDayOff: false,
           shiftType: "single",
           startTime: scheduleStart,
@@ -616,13 +638,7 @@ function AttendanceCorrectionModalInner({
           toast.error(scheduleRes.message);
           return;
         }
-        if (reviewItem && !reviewItem.exception.scan_event_id) {
-          const form = new FormData();
-          form.set("exceptionId", reviewItem.exception.id);
-          form.set("resolutionNote", cleanReason);
-          await resolveAttendanceExceptionAction(form);
-        }
-        toast.success("Today's schedule saved.");
+        toast.success(scheduleRes.message);
         onSaved();
         onClose();
         return;
@@ -635,7 +651,7 @@ function AttendanceCorrectionModalInner({
           exceptionId: reviewItem.exception.id,
           checkinId: reviewItem.exception.checkin_id,
           staffId,
-          attendanceDate: data.businessDate,
+          attendanceDate: affectedBusinessDate,
           targetBranchId: data.branchId,
           reason: cleanReason,
         });
@@ -777,8 +793,8 @@ function AttendanceCorrectionModalInner({
                       <dt className="text-[var(--cs-text-muted)]">Previous shift</dt>
                       <dd className="flex items-center gap-2 font-semibold text-[var(--cs-text)]">
                         <span>
-                          {formatShortShiftDate(effectiveRecord.shift_date).replace(/, \d{4}$/, "")},{" "}
-                          {formatShortClock(effectiveRecord.checked_in_at, data.timezone)} —{" "}
+                          {formatShortShiftDate(effectiveRecord.shift_date).replace(/, \d{4}$/, "")}
+                          , {formatShortClock(effectiveRecord.checked_in_at, data.timezone)} —{" "}
                           {effectiveRecord.checked_out_at
                             ? formatShortClock(effectiveRecord.checked_out_at, data.timezone)
                             : "—"}
@@ -817,10 +833,10 @@ function AttendanceCorrectionModalInner({
                               ? formatAttendanceDateTime(latestScanEvent.created_at, data.timezone)
                               : "No scan yet"}
                       </span>
-                      {(staffRow?.working ||
-                        (effectiveRecord &&
-                          effectiveRecord.shift_date === data.businessDate &&
-                          !effectiveRecord.checked_out_at)) ? (
+                      {staffRow?.working ||
+                      (effectiveRecord &&
+                        effectiveRecord.shift_date === data.businessDate &&
+                        !effectiveRecord.checked_out_at) ? (
                         <span className="rounded-md bg-[#E3F3E9] px-1.5 py-0.5 text-[0.65rem] font-bold text-[#1F4E33]">
                           In Progress
                         </span>
@@ -879,9 +895,7 @@ function AttendanceCorrectionModalInner({
                         <span
                           className={cn(
                             "mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full border",
-                            active
-                              ? "border-[#1F4E33] bg-[#1F4E33]"
-                              : "border-stone-300 bg-white"
+                            active ? "border-[#1F4E33] bg-[#1F4E33]" : "border-stone-300 bg-white"
                           )}
                         >
                           {active ? <span className="size-1.5 rounded-full bg-white" /> : null}
@@ -907,7 +921,7 @@ function AttendanceCorrectionModalInner({
               </div>
 
               {/* Quick Cross-Navigation Links */}
-              {(onOpenHistory || onOpenPhone) ? (
+              {onOpenHistory || onOpenPhone ? (
                 <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--cs-border-soft)] pt-2 text-xs">
                   <span className="text-[var(--cs-text-muted)]">Need context?</span>
                   <div className="flex items-center gap-3">
@@ -959,7 +973,9 @@ function AttendanceCorrectionModalInner({
                   style={{ backgroundColor: "#1F4E33", color: "#FFFFFF" }}
                 >
                   {pending ? "Saving…" : selectedOption === "acknowledge" ? "Confirm" : "Continue"}
-                  {selectedOption !== "acknowledge" ? <ArrowRight className="ml-1.5 size-4" /> : null}
+                  {selectedOption !== "acknowledge" ? (
+                    <ArrowRight className="ml-1.5 size-4" />
+                  ) : null}
                 </Button>
               </div>
             </>
@@ -1062,8 +1078,19 @@ function AttendanceCorrectionModalInner({
                   {selectedOption === "approve_schedule" ? (
                     <div className="grid gap-3 rounded-xl border border-[var(--cs-border)] bg-[#FAF8F5] p-3.5">
                       <div className="text-xs font-bold text-[var(--cs-text)]">
-                        Today&apos;s Shift Schedule ({formatShortShiftDate(data.businessDate)})
+                        Affected Shift Schedule (
+                        {affectedBusinessDate
+                          ? formatShortShiftDate(affectedBusinessDate)
+                          : "Date requires verification"}
+                        )
                       </div>
+                      <p className="text-xs leading-5 text-[var(--cs-text-muted)]">
+                        This correction changes one date only. For recurring missing shifts,{" "}
+                        <Link href="/crm/schedule" className="font-semibold underline">
+                          configure the weekly Staff Schedule
+                        </Link>
+                        .
+                      </p>
                       <div className="grid grid-cols-2 gap-3">
                         <div className="grid gap-1.5">
                           <Label htmlFor="modal-sched-start" className="text-xs font-semibold">
@@ -1102,15 +1129,19 @@ function AttendanceCorrectionModalInner({
 
                   {selectedOption === "reset_phone" ? (
                     <div className="rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-950">
-                      This clears {staffName}&apos;s old browser binding, generates a 1-tap activation
-                      link, and pushes it straight to their Staff Portal.
+                      This clears {staffName}&apos;s old browser binding, generates a 1-tap
+                      activation link, and pushes it straight to their Staff Portal.
                     </div>
                   ) : null}
 
                   {selectedOption === "allow_branch_today" ? (
                     <div className="rounded-xl border border-stone-200 bg-[#FAF8F5] p-3.5 text-xs text-[var(--cs-text-secondary)]">
-                      Approve scans from <strong>{data.branchName}</strong> for {staffName} for
-                      today ({formatShortShiftDate(data.businessDate)}).
+                      Approve scans from <strong>{data.branchName}</strong> for {staffName} for the
+                      affected date (
+                      {affectedBusinessDate
+                        ? formatShortShiftDate(affectedBusinessDate)
+                        : "requires verification"}
+                      ).
                     </div>
                   ) : null}
 

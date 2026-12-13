@@ -3,7 +3,17 @@ import {
   resolveAttendanceDiagnostic,
   type AttendanceDiagnostic,
 } from "@/lib/attendance/diagnostic-catalog";
-import type { AttendanceException } from "@/lib/attendance/types";
+import type {
+  AttendanceException,
+  AttendanceRecord,
+  AttendanceScanEvent,
+  AttendanceExceptionScheduleEvidence,
+} from "@/lib/attendance/types";
+import { readAttendanceCredit } from "@/lib/attendance/v2-policy";
+import {
+  attendanceExceptionBusinessDate,
+  findExceptionRecord,
+} from "@/lib/attendance/crm-attendance-presenter";
 import type {
   AttendanceStaffDiagnostic,
   AttendanceStaffStatus,
@@ -26,6 +36,16 @@ export type AttendanceReviewItem = {
   diagnostic: AttendanceDiagnostic;
   recurrenceCount: number;
   recurrenceLabel: string;
+  evidence?: {
+    businessDate: string | null;
+    detectedAt: string;
+    originalScanAt: string | null;
+    recordId: string | null;
+    shift: string | null;
+    expected: string;
+    actual: string;
+    missing: string[];
+  };
 };
 
 export function attendanceReviewCategory(typeValue: string): AttendanceReviewCategory {
@@ -55,10 +75,12 @@ function reviewCategoryFromDiagnostic(
 }
 
 function dedupeKey(exception: AttendanceException, diagnostic: AttendanceDiagnostic): string {
-  if (exception.dedupe_key) return exception.dedupe_key;
-  if (exception.checkin_id) return `checkin:${exception.checkin_id}:${diagnostic.code}`;
-  if (exception.scan_event_id) return `scan:${exception.scan_event_id}:${diagnostic.code}`;
-  return `staff:${exception.staff_id ?? "unknown"}:${diagnostic.code}:${exception.detected_at.slice(0, 10)}`;
+  const scope = `${exception.branch_id}:${exception.staff_id ?? "unknown"}`;
+  if (exception.checkin_id) return `${scope}:checkin:${exception.checkin_id}:${diagnostic.code}`;
+  if (exception.scan_event_id) return `${scope}:scan:${exception.scan_event_id}:${diagnostic.code}`;
+  const date = attendanceExceptionBusinessDate(exception);
+  if (exception.dedupe_key && date) return `${scope}:${date}:${exception.dedupe_key}`;
+  return `${scope}:unlinked:${exception.id}`;
 }
 
 function reviewPriority(exception: AttendanceException, diagnostic: AttendanceDiagnostic) {
@@ -68,12 +90,78 @@ function reviewPriority(exception: AttendanceException, diagnostic: AttendanceDi
 }
 
 export function buildAttendanceReviewItems(
-  exceptions: AttendanceException[]
+  exceptions: AttendanceException[],
+  evidence: {
+    records?: AttendanceRecord[];
+    scanEvents?: AttendanceScanEvent[];
+    schedules?: AttendanceExceptionScheduleEvidence[];
+  } = {}
 ): AttendanceReviewItem[] {
   const items = new Map<string, AttendanceReviewItem>();
 
   for (const exception of exceptions.filter(isActionableAttendanceException)) {
-    const diagnostic = resolveAttendanceDiagnostic({ exception });
+    const record = findExceptionRecord(exception, evidence.records ?? []);
+    const scan =
+      (evidence.scanEvents ?? []).find(
+        (row) =>
+          row.id === exception.scan_event_id &&
+          row.branch_id === exception.branch_id &&
+          row.staff_id === exception.staff_id
+      ) ?? null;
+    let diagnostic = resolveAttendanceDiagnostic({ exception, record, scanEvent: scan });
+    const businessDate = attendanceExceptionBusinessDate(exception) ?? record?.shift_date ?? null;
+    const schedule = evidence.schedules?.find(
+      (s) =>
+        s.exceptionId === exception.id &&
+        s.branchId === exception.branch_id &&
+        s.staffId === exception.staff_id &&
+        s.businessDate === businessDate
+    );
+    if (diagnostic.category === "schedule" && schedule) {
+      const description =
+        schedule.state === "CONFIGURED_DAY_OFF"
+          ? "The effective schedule explicitly marks an approved day off."
+          : schedule.state === "NO_SCHEDULE_CONFIGURED"
+            ? !schedule.weeklyConfigured
+              ? "No weekly schedule is configured."
+              : !schedule.weeklyDateConfigured
+                ? `Weekly shifts exist, but no shift is configured for ${businessDate}.`
+                : `No eligible effective shift resolves for ${businessDate}.`
+            : [
+                  "OVERLAPPING_WINDOWS",
+                  "CONTRADICTORY_DAY_STATE",
+                  "INVALID_TIME_WINDOW",
+                  "INELIGIBLE_SHIFT_TYPE",
+                ].includes(schedule.state)
+              ? `The effective schedule fails ${schedule.state} for ${businessDate}.`
+              : "An effective schedule now exists; reconcile the preserved scan against it.";
+      diagnostic = {
+        ...diagnostic,
+        rootCause: description,
+        crmSummary: `${description} Current configuration for the affected date; the original scan remains preserved.`,
+        crmPrimaryAction:
+          !schedule.weeklyConfigured && schedule.source === "none"
+            ? "Configure weekly schedule"
+            : `Correct schedule for ${businessDate}`,
+      };
+    }
+    const credit = record ? readAttendanceCredit(record.attendance_policy_snapshot) : null;
+    const elapsed = record?.checked_out_at
+      ? Math.max(
+          0,
+          Math.round(
+            (Date.parse(record.checked_out_at) - Date.parse(record.checked_in_at)) / 60_000
+          )
+        )
+      : null;
+    const authorized = credit?.authorizedEndAt
+      ? Math.max(
+          0,
+          Math.round(
+            (Date.parse(credit.authorizedEndAt) - Date.parse(credit.creditedStartAt)) / 60_000
+          )
+        )
+      : null;
     const category = reviewCategoryFromDiagnostic(diagnostic, exception);
     const key = dedupeKey(exception, diagnostic);
     const existing = items.get(key);
@@ -100,6 +188,26 @@ export function buildAttendanceReviewItems(
       diagnostic,
       recurrenceCount: occurrenceCount,
       recurrenceLabel: recurrence.label,
+      evidence: {
+        businessDate,
+        detectedAt: exception.detected_at,
+        originalScanAt: scan?.scanned_at ?? null,
+        recordId: record?.id ?? null,
+        shift: record?.shift_type ?? null,
+        expected: schedule
+          ? `${businessDate}: ${schedule.source} / ${schedule.state}; ${schedule.windows.map((w) => `${w.shiftType} ${w.startTime}–${w.endTime}${w.endsNextDay ? " (+1 day)" : ""}`).join(", ") || "no eligible window"}`
+          : record?.scheduled_start_at && record.scheduled_end_at
+            ? `${record.scheduled_start_at} – ${record.scheduled_end_at}`
+            : "Effective schedule evidence must be loaded for the affected date.",
+        actual: record
+          ? `${record.checked_in_at} – ${record.checked_out_at ?? "No verified clock-out"}; elapsed ${elapsed ?? "not final"} min; credited ${record.worked_minutes} min; authorized ${authorized ?? "not established"} min; credit rule ${credit?.reason ?? "historical policy evidence requires review"}`
+          : "No attendance record is authoritatively linked to this issue.",
+        missing: [
+          !businessDate ? "Affected business date" : null,
+          !scan?.scanned_at ? "Original scan timestamp" : null,
+          !record && exception.checkin_id ? "Linked attendance record" : null,
+        ].filter((v): v is string => Boolean(v)),
+      },
     });
   }
 

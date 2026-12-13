@@ -27,6 +27,9 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: routerPush }),
 }));
 
+vi.mock("@/components/features/dashboard/workspace-entity-delta-bridge", () => ({
+  WorkspaceEntityDeltaBridge: () => null,
+}));
 const lifecycle = {
   mounted: vi.fn(),
   cleaned: vi.fn(),
@@ -110,6 +113,42 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("RetainedWorkspaceProvider", () => {
+  it("does not activate another module from an uncommitted pointer press", () => {
+    render(
+      renderWorkspace(
+        <>
+          <StatefulModule name="Work Queue" />
+          {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- Deliberate native anchor fixture for pointer-event regression testing. */}
+          <a href="/crm/attendance">Attendance</a>
+        </>
+      )
+    );
+
+    fireEvent(
+      screen.getByRole("link", { name: "Attendance" }),
+      new MouseEvent("pointerdown", { bubbles: true, button: 0 })
+    );
+
+    expect(screen.getByRole("heading", { name: "Work Queue" })).toBeTruthy();
+    expect(routerPush).not.toHaveBeenCalled();
+  });
+
+  it("preserves the current workspace when opening another tab", () => {
+    render(
+      renderWorkspace(
+        <>
+          <StatefulModule name="Work Queue" />
+          <a href="/crm/attendance" target="_blank">Attendance in new tab</a>
+        </>
+      )
+    );
+
+    fireEvent.click(screen.getByRole("link", { name: "Attendance in new tab" }));
+
+    expect(screen.getByRole("heading", { name: "Work Queue" })).toBeTruthy();
+    expect(routerPush).not.toHaveBeenCalled();
+  });
+
   it("bridges legacy events once and scopes semantic invalidations to the matching branch and modules", () => {
     render(
       <RetainedWorkspaceProvider

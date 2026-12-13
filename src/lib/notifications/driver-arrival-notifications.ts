@@ -44,8 +44,8 @@ export async function publishCrmDriverArrivalNotification(
     entityType: "booking",
     entityId: event.bookingId,
     actionHref: `/crm/dispatch?bookingId=${encodeURIComponent(event.bookingId)}&view=map`,
-    priority: "high",
-    requiresAction: true,
+    priority: event.kind === "collection_ready" ? "high" : "normal",
+    requiresAction: event.kind === "collection_ready",
     dedupeKey,
     metadata: {
       driver_arrival_event_id: event.eventId,

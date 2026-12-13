@@ -152,12 +152,11 @@ export async function updateCrmStaffWeeklyAvailabilityAction(
 
   if (!result.ok) return toWebWeeklyResult(result);
 
-  const attendanceRecovery =
-    await recoverAttendanceAfterScheduleSave({
-      branchId,
-      actorStaffId: contextResult.context.actor.staffId,
-      savedRows: result.savedRows,
-    });
+  const attendanceRecovery = await recoverAttendanceAfterScheduleSave({
+    branchId,
+    actorStaffId: contextResult.context.actor.staffId,
+    savedRows: result.savedRows,
+  });
 
   return { ...result, attendanceRecovery };
 }
@@ -185,12 +184,11 @@ export async function updateCrmStaffWeeklyWindowScheduleAction(
 
   if (!result.ok) return toWebWeeklyResult(result);
 
-  const attendanceRecovery =
-    await recoverAttendanceAfterScheduleSave({
-      branchId,
-      actorStaffId: contextResult.context.actor.staffId,
-      savedRows: result.savedRows,
-    });
+  const attendanceRecovery = await recoverAttendanceAfterScheduleSave({
+    branchId,
+    actorStaffId: contextResult.context.actor.staffId,
+    savedRows: result.savedRows,
+  });
 
   return {
     ...result,
@@ -200,7 +198,9 @@ export async function updateCrmStaffWeeklyWindowScheduleAction(
 
 export async function upsertCrmScheduleOverrideAction(
   rawInput: unknown
-): Promise<ScheduleOverrideMutationResult> {
+): Promise<
+  ScheduleOverrideMutationResult & { attendanceRecovery?: ScheduleAttendanceRecoveryResult }
+> {
   const branchId = readBranchId(rawInput);
 
   if (!branchId) {
@@ -221,11 +221,24 @@ export async function upsertCrmScheduleOverrideAction(
     };
   }
 
-  return upsertScheduleOverride(
+  const result = await upsertScheduleOverride(
     contextResult.context.supabase,
     contextResult.context.actor,
     rawInput
   );
+  if (!result.ok) return result;
+  const value = rawInput as Record<string, unknown>;
+  const staff = scheduleMutationUuidSchema.safeParse(value.staffId);
+  if (!staff.success) return result;
+  const attendanceRecovery = await recoverAttendanceAfterScheduleSave({
+    branchId,
+    actorStaffId: contextResult.context.actor.staffId,
+    staffId: staff.data,
+    savedRows: [],
+    businessDates: [result.override.override_date],
+    correctionReason: result.override.reason ?? undefined,
+  });
+  return { ...result, attendanceRecovery, message: attendanceRecovery.message };
 }
 
 export async function deleteCrmScheduleOverrideAction(

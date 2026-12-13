@@ -79,3 +79,108 @@ describe("service transition notifications", () => {
     expect(mocks.createNotificationOnce).not.toHaveBeenCalled();
   });
 });
+
+describe("Utility service-start communication", () => {
+  it("notifies only active authenticated Utility staff in the correct branch", async () => {
+    const bookingQuery = setup(row({
+      resource_id: "room-1",
+      type: "in_spa",
+      delivery_type: "in_spa",
+      booking_progress_status: "in_service",
+      session_completed_at: null,
+    }));
+
+    const roomQuery = {
+      select: vi.fn(),
+      eq: vi.fn(),
+      maybeSingle: vi.fn().mockResolvedValue({
+        data: {
+          id: "room-1",
+          name: "Room 1",
+          branch_id: branchId,
+          is_active: true,
+        },
+        error: null,
+      }),
+    };
+    roomQuery.select.mockReturnValue(roomQuery);
+    roomQuery.eq.mockReturnValue(roomQuery);
+
+    const cleaner = {
+      id: "utility-1",
+      auth_user_id: "auth-1",
+      branch_id: branchId,
+      system_role: "utility",
+      staff_type: "utility",
+      is_active: true,
+      archived_at: null,
+      merged_into_staff_id: null,
+    };
+
+    const staffQuery = {
+      select: vi.fn(),
+      eq: vi.fn(),
+    };
+    staffQuery.select.mockReturnValue(staffQuery);
+    staffQuery.eq
+      .mockReturnValueOnce(staffQuery)
+      .mockResolvedValueOnce({
+        data: [
+          cleaner,
+          { ...cleaner, id: "wrong-branch", branch_id: "other" },
+          { ...cleaner, id: "inactive", is_active: false },
+          { ...cleaner, id: "no-auth", auth_user_id: null },
+          { ...cleaner, id: "archived", archived_at: startedAt },
+          { ...cleaner, id: "merged", merged_into_staff_id: "utility-1" },
+          { ...cleaner, id: "manager", system_role: "manager" },
+        ],
+        error: null,
+      });
+
+    mocks.from.mockImplementation((table: string) => {
+      if (table === "branch_resources") return roomQuery;
+      if (table === "staff") return staffQuery;
+      return bookingQuery;
+    });
+
+    await publishServiceTransition({
+      bookingId, branchId,
+      actorStaffId: "csr-1",
+      transition: "started",
+    });
+
+    const utilityNotices = mocks.createNotificationOnce.mock.calls
+      .map(([notice]) => notice)
+      .filter((notice) => notice.targetWorkspace === "utility");
+
+    expect(utilityNotices).toHaveLength(1);
+    expect(utilityNotices[0]).toMatchObject({
+      recipientStaffId: "utility-1",
+      branchId,
+      requiresAction: false,
+      entityId: bookingId,
+    });
+    expect(utilityNotices[0].title).toContain("Room 1");
+    expect(utilityNotices[0].body).not.toContain("Actual Guest");
+  });
+
+  it("does not notify Utility about home-service occupancy", async () => {
+    setup(row({
+      resource_id: "room-1",
+      type: "home_service",
+      booking_progress_status: "in_service",
+      session_completed_at: null,
+    }));
+
+    await publishServiceTransition({
+      bookingId, branchId,
+      actorStaffId: "csr-1",
+      transition: "started",
+    });
+
+    expect(mocks.createNotificationOnce.mock.calls
+      .map(([notice]) => notice)
+      .filter((notice) => notice.targetWorkspace === "utility"))
+      .toHaveLength(0);
+  });
+});

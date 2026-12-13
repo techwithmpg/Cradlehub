@@ -38,6 +38,32 @@ const scan = {
 };
 
 describe("CRM committed attendance feedback", () => {
+  it.each([40, 50, 105])(
+    "presents exact lateness of %i minutes without demanding review",
+    (minutes) => {
+      const feedback = getAttendanceOperationalFeedback({
+        ...scan,
+        operation_result: {
+          ...scan.operation_result,
+          attendance: {
+            ...scan.operation_result.attendance,
+            lateMinutes: minutes,
+          },
+        },
+      }, "branch-a", now);
+
+      expect(feedback?.title).toBe(
+        `Maria clocked in ${minutes} minutes late`
+      );
+
+      expect(feedback?.description).toContain(
+        "Extremely late. Attendance recorded."
+      );
+
+      expect(feedback?.description).not.toContain("review");
+    }
+  );
+
   it("presents a successful current-branch clock-in", () => {
     const feedback = getAttendanceOperationalFeedback(scan, "branch-a", now);
 

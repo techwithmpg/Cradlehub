@@ -405,25 +405,20 @@ const CATALOG = {
     attendanceChanged: true,
     resolutionOwner: "crm",
     staffTitle: "Emergency departure recorded",
-    staffMessage:
-      "Your clock-out was saved. CRM must verify any unfinished duties.",
+    staffMessage: "Your clock-out was saved. CRM must verify any unfinished duties.",
     staffActionLabel: "View Attendance",
     staffActionHref: "/staff-portal/attendance",
     staffCanResolve: false,
-    staffPrevention:
-      "Notify CRM promptly and arrange safe handover when possible.",
+    staffPrevention: "Notify CRM promptly and arrange safe handover when possible.",
     crmTitle: "has an emergency handover to review",
-    crmSummary:
-      "The departure is recorded. Existing operational assignments require verification.",
+    crmSummary: "The departure is recorded. Existing operational assignments require verification.",
     crmPrimaryAction: "Review emergency handover",
     crmInstruction:
       "Review the staff explanation and arrange safe coverage of unfinished duties. Do not require another successful scan.",
     immediateResolution:
       "Confirm handover of services, dispatch duties and cash custody where applicable.",
-    rootCause:
-      "The staff member explicitly confirmed an emergency departure.",
-    preventionAction:
-      "Ensure every team has an emergency handover procedure.",
+    rootCause: "The staff member explicitly confirmed an emergency departure.",
+    preventionAction: "Ensure every team has an emergency handover procedure.",
     preventionOwner: "crm",
     verification:
       "Departure evidence remains intact and unfinished duties have been safely reassigned or resolved.",
@@ -439,11 +434,13 @@ const CATALOG = {
     staffActionLabel: "View Attendance",
     staffActionHref: "/staff-portal/attendance",
     staffCanResolve: false,
-    staffPrevention: "Clock out promptly and report any additional work not recorded in the system.",
+    staffPrevention:
+      "Clock out promptly and report any additional work not recorded in the system.",
     crmTitle: "has working time to review",
     crmSummary: "Attendance evidence is preserved. This is not a failed database action.",
     crmPrimaryAction: "Review working time",
-    crmInstruction: "Check the saved scan, schedule and verified service history. Do not request another successful scan.",
+    crmInstruction:
+      "Check the saved scan, schedule and verified service history. Do not request another successful scan.",
     immediateResolution: "Review credited hours without changing original scan evidence.",
     rootCause: "The credited working period requires authorized review.",
     preventionAction: "Record service completion and review unrecorded work when reported.",
@@ -1527,18 +1524,24 @@ export function resolveAttendanceDiagnostic(input: {
   if (!catalogCode && input.record) {
     if (input.record.clock_out_confirmation_required || input.record.provisional_auto_closed_at) {
       catalogCode = "auto_close_confirmation";
-    } else if (input.record.checked_out_at) {
-      catalogCode = "clock_out_review";
-    } else {
-      catalogCode = "clock_in_review";
     }
   }
 
-  if (!catalogCode && (input.scanEvent || input.exception.scan_event_id)) {
-    catalogCode = "ambiguous_saved_scan";
-  }
-
-  catalogCode ??= "technical_failure";
+  if (!catalogCode)
+    return {
+      ...CATALOG.technical_failure,
+      code: "diagnostic_evidence_missing",
+      crmTitle: "needs verified Attendance diagnostic evidence",
+      crmSummary:
+        "The saved issue does not identify an exact failed rule. Do not infer scan intent from its detection time or staff identity.",
+      rootCause:
+        "Missing or unrecognized persisted diagnostic reason and/or authoritative scan linkage.",
+      crmPrimaryAction: "Review missing evidence",
+      crmInstruction:
+        "Load the linked scan, affected shift and effective policy. Preserve the issue until its cause can be verified.",
+      immediateResolution:
+        "Recover the missing evidence; do not invent attendance times or dismiss the issue.",
+    };
   return { code: catalogCode, ...CATALOG[catalogCode] };
 }
 
@@ -1558,4 +1561,3 @@ export function resolveAttendanceDiagnosticFromScan(input: {
   const diagnostic = { code: catalogCode, ...CATALOG[catalogCode] };
   return input.attendanceChanged ? { ...diagnostic, attendanceChanged: true } : diagnostic;
 }
-

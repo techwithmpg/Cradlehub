@@ -9,6 +9,7 @@
  * and the branch filter is derived from trusted server layout context.
  */
 import { useEffect } from "react";
+import { isCradleLivePath } from "@/lib/cradle-live/presentation-scope";
 import { toast } from "sonner";
 import {
   getAttendanceOperationalFeedback,
@@ -79,6 +80,7 @@ export function CrmBookingsRealtimeBridge({ branchId }: { branchId: string }) {
       if (success) reconcile();
 
       if (document.visibilityState !== "visible") return;
+      if (isCradleLivePath(window.location.pathname)) return;
 
       const now = Date.now();
 

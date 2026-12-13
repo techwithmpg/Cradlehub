@@ -47,7 +47,7 @@ describe("Cradle Flow lifecycle", () => {
     });
 
     expect(getCradleFlowStage(waiting)).toBe("waiting");
-    expect(getCradleFlowPrimaryLabel(waiting)).toBe("Check In");
+    expect(getCradleFlowPrimaryLabel(waiting)).toBe("Start Service");
     expect(getCradleFlowStage(active)).toBe("in_service");
     expect(getCradleFlowPrimaryLabel(active)).toBe("Complete Service");
     expect(getCradleFlowStage(ready)).toBe("ready_to_pay");

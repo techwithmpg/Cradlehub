@@ -70,18 +70,17 @@ describe("Cradle Flow display organization", () => {
     ]);
   });
 
-  it("separates not-arrived visits from checked-in waiting visits using existing facts", () => {
+  it("displays both ordinary and legacy checked-in bookings as Booked", () => {
     const booked = visit();
     const arrived = visit({ id: "visit-2", checked_in_at: "2026-09-30T02:00:00Z" });
 
-    expect(getCradleFlowDisplayStatus(booked)).toBe("Booked · Not Arrived");
-    expect(getCradleFlowDisplayStatus(arrived)).toBe("Arrived · Ready to Start");
+    expect(getCradleFlowDisplayStatus(booked)).toBe("Booked");
+    expect(getCradleFlowDisplayStatus(arrived)).toBe("Booked");
     expect(matchesCradleFlowFilter(booked, "not_arrived")).toBe(true);
-    expect(matchesCradleFlowFilter(arrived, "waiting_arrived")).toBe(true);
+    expect(matchesCradleFlowFilter(arrived, "not_arrived")).toBe(true);
     expect(getCradleFlowDisplayCounts([booked, arrived])).toMatchObject({
       all: 2,
-      not_arrived: 1,
-      waiting_arrived: 1,
+      not_arrived: 2,
     });
   });
 
