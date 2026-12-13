@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isTimingOnlyAttendanceException } from "@/lib/attendance/attendance-exception-actionability";
 import { getCrmApiContext } from "@/lib/api/get-api-context";
 import { BRANCH_TIMEZONE, getBranchBusinessDate } from "@/lib/engine/slot-time";
 import {
@@ -79,7 +80,7 @@ export async function GET(request: NextRequest) {
       supabase
         .from("attendance_exceptions")
         .select(
-          "id, staff_id, checkin_id, exception_type, severity, message, detected_at, last_detected_at, safe_error_code, dedupe_key, recommended_action"
+          "id, staff_id, checkin_id, exception_type, severity, message, detected_at, last_detected_at, safe_error_code, dedupe_key, recommended_action, metadata"
         )
         .eq("branch_id", branchId)
         .eq("status", "open")
@@ -94,7 +95,7 @@ export async function GET(request: NextRequest) {
         )
         .eq("branch_id", branchId)
         .in("target_workspace", ["crm", "manager"])
-        .eq("status", "unread")
+        .in("status", ["unread", "read"])
         .eq("requires_action", true)
         .gte("created_at", "2026-12-01T00:00:00Z")
         .order("created_at", { ascending: false })
@@ -144,6 +145,23 @@ export async function GET(request: NextRequest) {
         .eq("status", "open")
         .lt("business_date", "2026-12-01"),
     ]);
+
+    // An incomplete source query must not be presented
+    // as proof that an operational problem was resolved.
+    if (
+      checkinsResult.error ||
+      activeBookingsResult.error ||
+      exceptionsResult.error ||
+      notificationsResult.error
+    ) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: "Could not refresh operational alerts. Please retry.",
+        },
+        { status: 503 }
+      );
+    }
 
     const events: OperationalEvent[] = [];
 
@@ -260,6 +278,7 @@ export async function GET(request: NextRequest) {
       staff_id: string | null;
       checkin_id: string | null;
       exception_type: string;
+      metadata: unknown;
       severity: string;
       message: string | null;
       detected_at: string;
@@ -270,6 +289,10 @@ export async function GET(request: NextRequest) {
     };
 
     for (const ex of (exceptionsResult.data ?? []) as ExceptionRow[]) {
+      // Timing-only records remain in attendance history.
+      // They do not constitute unresolved operational work.
+      if (isTimingOnlyAttendanceException(ex)) continue;
+
       const type = ex.exception_type;
       const isScheduleIssue = type === "unscheduled";
       const isDeviceIssue = /DEVICE|PHONE|BROWSER/i.test(ex.safe_error_code ?? "");

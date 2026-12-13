@@ -89,6 +89,44 @@ afterEach(() => {
 });
 
 describe("Quick Booking customer name autocomplete", () => {
+  it("supports predictable keyboard navigation through customer options", async () => {
+    render(<QuickBookingForm {...props} />);
+
+    const name = screen.getByRole("combobox", {
+      name: "Customer name",
+    });
+
+    fireEvent.change(name, {
+      target: { value: "Anna" },
+    });
+
+    const existing = await screen.findByRole("option", {
+      name: /Anna Reyes/,
+    });
+
+    const newCustomer = screen.getByRole("option", {
+      name: /Use new customer/,
+    });
+
+    fireEvent.keyDown(name, { key: "ArrowUp" });
+    expect(newCustomer.getAttribute("aria-selected")).toBe("true");
+    expect(name.getAttribute("aria-activedescendant")).toBe(newCustomer.id);
+
+    fireEvent.keyDown(name, { key: "ArrowDown" });
+    expect(existing.getAttribute("aria-selected")).toBe("true");
+
+    fireEvent.keyDown(name, { key: "ArrowUp" });
+    expect(newCustomer.getAttribute("aria-selected")).toBe("true");
+
+    fireEvent.keyDown(name, { key: "Escape" });
+
+    expect(name.getAttribute("aria-expanded")).toBe("false");
+    expect(name.getAttribute("aria-activedescendant")).toBeNull();
+
+    expect(mocks.prefill).not.toHaveBeenCalled();
+    expect(mocks.createBooking).not.toHaveBeenCalled();
+  });
+
   it("keeps independent Walk-in guest service choices with a shared start when switching guests", () => {
     render(
       <QuickBookingForm

@@ -1,9 +1,11 @@
 "use client";
 
+import { WorkspaceOnlyPresentation } from "@/components/features/cradle-live/workspace-only-presentation";
+
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { getCrmServiceStartSnapshotAction } from "@/app/(dashboard)/crm/service-start-actions";
-import { crmStartServiceAction, markBookingArrivedAction, recordBookingFollowupAction } from "@/app/(dashboard)/crm/bookings/actions";
+import { crmStartServiceAction } from "@/app/(dashboard)/crm/bookings/actions";
 import { BOOKINGS_CHANGED_EVENT, notifyBookingsChanged } from "@/lib/bookings/bookings-client-events";
 import { serviceTransitionEventId } from "@/lib/bookings/service-transition-event";
 import type { ServiceStartReminder } from "@/lib/bookings/service-start-reminders";
@@ -133,46 +135,16 @@ export function GlobalServiceStartProvider({ children, branchId }: { children: R
     } finally { setBusy(false); }
   }
 
-  async function handleArrived() {
-    if (!active || busy) return;
-    setBusy(true);
-    try {
-      const result = await markBookingArrivedAction({ bookingId: active.bookingId });
-      if (!result.success) { toast.error(result.error || "Arrival could not be recorded."); return; }
-      toast.success("Customer marked arrived and waiting.");
-      dismiss();
-      notifyBookingsChanged();
-      void refresh();
-    } catch { toast.error("Arrival could not be recorded."); }
-    finally { setBusy(false); }
-  }
-
-  async function handleNotArrived() {
-    if (!active || busy) return;
-    setBusy(true);
-    try {
-      const result = await recordBookingFollowupAction({
-        bookingId: active.bookingId,
-        result: "not_arrived",
-        note: "Customer not yet arrived for scheduled service.",
-      });
-      if (!result.success) { toast.error(result.error || "Absence could not be recorded."); return; }
-      toast.success("Absence recorded. Booking remains active for follow-up.");
-      dismiss();
-      notifyBookingsChanged();
-    } catch { toast.error("Absence could not be recorded."); }
-    finally { setBusy(false); }
-  }
-
   const contextValue = useMemo(() => ({ queue, openAction: setActiveId }), [queue]);
   return <GlobalServiceStartContext.Provider value={contextValue}>
     {children}
+    <WorkspaceOnlyPresentation>
     {queue.length > 0 && !active && <button type="button" onClick={() => setActiveId(queue[0]!.bookingId)}
       className="fixed bottom-6 right-6 z-40 rounded-full border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-bold text-amber-950 shadow-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-700">
       Service Actions · {queue.length} due
     </button>}
     <ServiceStartActionDialog action={active} dueLabel={dueLabel} busy={busy}
-      onClose={dismiss} onStart={() => void handleStart()} onArrived={() => void handleArrived()}
-      onNotArrived={() => void handleNotArrived()} />
+      onClose={dismiss} onStart={() => void handleStart()} />
+    </WorkspaceOnlyPresentation>
   </GlobalServiceStartContext.Provider>;
 }

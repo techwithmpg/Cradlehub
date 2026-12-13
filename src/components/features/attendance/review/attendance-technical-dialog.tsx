@@ -42,7 +42,11 @@ function formatFriendlyDateTime(value: string, timezone: string): string {
   }).format(new Date(value));
 }
 
-function getPlainEnglishExplanation(item: AttendanceReviewItem, staffName: string, timeLabel: string) {
+function getPlainEnglishExplanation(
+  item: AttendanceReviewItem,
+  staffName: string,
+  timeLabel: string
+) {
   const code = (item.diagnostic.code || "").toUpperCase();
   if (code.includes("DEVICE") || code.includes("PHONE")) {
     return {
@@ -65,7 +69,8 @@ function getPlainEnglishExplanation(item: AttendanceReviewItem, staffName: strin
   return {
     badge: "Quick Attendance Check",
     headline: `Review ${staffName}'s scan from ${timeLabel}`,
-    explanation: item.diagnostic.crmSummary || "Confirm how this attendance scan should be recorded.",
+    explanation:
+      item.diagnostic.crmSummary || "Confirm how this attendance scan should be recorded.",
     tip: "Select one of the quick actions below to update their attendance and clear this alert.",
   };
 }
@@ -180,10 +185,11 @@ export function AttendanceTechnicalDialog({
             <div className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4">
               <div className="flex items-center gap-2 text-emerald-950 font-semibold text-sm">
                 <CheckCircle2 className="size-4 text-emerald-700" />
-                Phone Reset & Link Sent to {staffName}'s Portal!
+                Phone Reset & Link Sent to {staffName}&apos;s Portal!
               </div>
               <p className="text-xs text-emerald-900">
-                {staffName} received a notification in their Staff Portal. You can also copy this link and send it via chat:
+                {staffName} received a notification in their Staff Portal. You can also copy this
+                link and send it via chat:
               </p>
               <div className="flex items-center gap-2">
                 <input

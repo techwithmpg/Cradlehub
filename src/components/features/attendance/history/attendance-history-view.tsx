@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { AttendanceCreditDetails } from "@/components/features/attendance/shared/attendance-credit-details";
 import { attendanceClockOutLabel } from "@/lib/attendance/v2-policy";
 import {
@@ -171,31 +171,45 @@ export function AttendanceHistoryView({
   const [inspectRecord, setInspectRecord] = useState<AttendanceRecord | null>(null);
   const [modalTarget, setModalTarget] = useState<AttendanceCorrectionModalTarget | null>(null);
   const [pending, startTransition] = useTransition();
+  const requestGeneration = useRef(0);
 
   const load = useCallback(
     (range?: { from: string; to: string }) => {
       const targetFrom = range?.from ?? fromDate;
       const targetTo = range?.to ?? toDate;
+      const generation = ++requestGeneration.current;
       startTransition(async () => {
-        const result = await loadAttendanceHistoryAction({
-          fromDate: targetFrom,
-          toDate: targetTo,
-        });
-        if (!result.ok) {
-          toast.error(result.error);
-          return;
+        try {
+          const result = await loadAttendanceHistoryAction({
+            fromDate: targetFrom,
+            toDate: targetTo,
+          });
+          if (generation !== requestGeneration.current) return;
+          if (!result.ok) {
+            toast.error(result.error);
+            return;
+          }
+          setData(result.data);
+          setPage(1);
+        } catch {
+          if (generation === requestGeneration.current)
+            toast.error(
+              "Attendance History could not be refreshed. The last loaded range is retained."
+            );
         }
-        setData(result.data);
-        setPage(1);
       });
     },
     [fromDate, toDate]
   );
 
   useEffect(() => {
+    const generation = requestGeneration;
     load();
+    return () => {
+      generation.current++;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [workspace.branchId]);
 
   const correctionsByCheckin = useMemo(() => {
     const map = new Map<string, AttendanceCorrection[]>();
@@ -300,7 +314,7 @@ export function AttendanceHistoryView({
     return filteredCorrections.slice(start, start + pageSize);
   }, [filteredCorrections, pageSize, safePage]);
 
-  const formattedPeriod = `${formatShortShiftDate(fromDate).replace(/, \d{4}$/, "")} – ${formatShortShiftDate(toDate)}`;
+  const formattedPeriod = `${formatShortShiftDate(data?.fromDate ?? fromDate).replace(/, \d{4}$/, "")} – ${formatShortShiftDate(data?.toDate ?? toDate)}`;
 
   function applyQuickPreset(daysBack: number) {
     const nextFrom = addDaysToYmd(workspace.businessDate, -daysBack);

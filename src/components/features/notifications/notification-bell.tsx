@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { isCradleLivePath } from "@/lib/cradle-live/presentation-scope";
 import { Bell } from "lucide-react";
 import { toast } from "sonner";
 
@@ -13,6 +14,7 @@ import { getNotificationBellSnapshot } from "@/lib/notifications/queries";
 import {
   shouldPresentActionPopup,
   isOperationalFeedbackToast,
+  getWorkspaceToastPresentation,
 } from "@/lib/notifications/presentation-policy";
 import {
   PENDING_CRM_QUEUE_EVENT,
@@ -162,6 +164,7 @@ export function NotificationBell({
   // A payment form, focused input or open workflow dialog has priority over
   // informational popups. Pending action remains visible in the bell.
   const isSafePresentationMoment = useCallback(() => {
+    if (isCradleLivePath(window.location.pathname)) return false;
     if (document.visibilityState !== "visible") return false;
     if (
       document.querySelector(
@@ -181,6 +184,9 @@ export function NotificationBell({
 
   const showActionPopup = useCallback(
     (notification: WorkspaceNotification) => {
+      const presentation = getWorkspaceToastPresentation(notification);
+      if (!presentation) return;
+
       const display = getNotificationDisplay(notification);
       const description = [notification.body?.trim() || display.detail, display.meta]
         .filter(Boolean)
@@ -190,14 +196,17 @@ export function NotificationBell({
       const release = () => {
         if (shownToastRef.current === notification.id) shownToastRef.current = null;
       };
-      toast(notification.title || display.title, {
+      const showToast = {
+        success: toast.success,
+        info: toast.info,
+        warning: toast.warning,
+        error: toast.error,
+      }[presentation.tone];
+
+      showToast(notification.title || display.title, {
         id: notification.id,
         description,
-        duration: isOperationalFeedbackToast(notification)
-          ? 5000
-          : notification.priority === "critical"
-            ? 15000
-            : 10000,
+        duration: presentation.duration,
         action: {
           label: display.actionLabel,
           onClick: () => {
@@ -214,7 +223,10 @@ export function NotificationBell({
         onDismiss: release,
         onAutoClose: release,
       });
-      if (isBookingNotification(notification) && !isOperationalFeedbackToast(notification)) {
+      if (
+        isBookingNotification(notification) &&
+        shouldPresentActionPopup(notification)
+      ) {
         dispatchBookingNotificationSound(notification.id);
       }
     },
@@ -308,8 +320,7 @@ export function NotificationBell({
         notification.type === "booking_created"
       )
         return;
-      if (!shouldPresentActionPopup(notification) && !isOperationalFeedbackToast(notification))
-        return;
+      if (!getWorkspaceToastPresentation(notification)) return;
       if (knownStatusRef.current.get(notification.id) !== "unread") return;
 
       if (!isSafePresentationMoment() || shownToastRef.current) {

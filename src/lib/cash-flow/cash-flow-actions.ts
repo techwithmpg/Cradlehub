@@ -1,6 +1,8 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { handoverError } from './handover-errors';
+import { logError } from '@/lib/logger';
 import { revalidateOperationalBookingSurfaces } from '@/lib/bookings/revalidate-booking-surfaces';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -1012,7 +1014,7 @@ export async function handoverCashSessionAction(
   if (!user) {
     return {
       ok: false,
-      error: 'AUTH_REQUIRED: Authentication required to hand over cash drawer.',
+      error: handoverError({ code: 'AUTH_REQUIRED' }).message,
       code: 'AUTH_REQUIRED',
     };
   }
@@ -1056,28 +1058,30 @@ export async function handoverCashSessionAction(
   }
 
   // 3. Call canonical RPC: handover_cash_session_atomic
-  const { data, error } = await (supabase as unknown as {
-    rpc: (
-      fn: string,
-      args: Record<string, unknown>
-    ) => Promise<{
-      data: {
-        ok?: boolean;
-        handoverId?: string;
-        sessionId?: string;
-        outgoingCustodianId?: string;
-        outgoingCustodianName?: string;
-        incomingCustodianId?: string;
-        incomingCustodianName?: string;
-        expectedCash?: number;
-        countedCash?: number;
-        variance?: number;
-        recordedAt?: string;
-        idempotentReplay?: boolean;
-      } | null;
-      error: { message: string; code?: string } | null;
-    }>;
-  }).rpc('handover_cash_session_atomic', {
+  const { data, error } = await (
+    supabase as unknown as {
+      rpc: (
+        fn: string,
+        args: Record<string, unknown>
+      ) => Promise<{
+        data: {
+          ok?: boolean;
+          handoverId?: string;
+          sessionId?: string;
+          outgoingCustodianId?: string;
+          outgoingCustodianName?: string;
+          incomingCustodianId?: string;
+          incomingCustodianName?: string;
+          expectedCash?: number;
+          countedCash?: number;
+          variance?: number;
+          recordedAt?: string;
+          idempotentReplay?: boolean;
+        } | null;
+        error: { message: string; code?: string } | null;
+      }>;
+    }
+  ).rpc('handover_cash_session_atomic', {
     p_session_id: input.sessionId.trim(),
     p_incoming_custodian_id: input.incomingCustodianId.trim(),
     p_counted_cash: Number(input.countedCash),
@@ -1086,36 +1090,47 @@ export async function handoverCashSessionAction(
   });
 
   if (error) {
+    logError('cash.handover_failed', { code: error.code });
+    const translated = handoverError(error);
     return {
       ok: false,
-      error: error.message,
-      code: error.code || 'RPC_ERROR',
+      error: translated.message,
+      code: translated.code,
     };
   }
 
   if (!data || !data.handoverId) {
     return {
       ok: false,
-      error: 'RPC_FAILED: No handover record returned from handover_cash_session_atomic.',
+      error:
+        'The handover could not be confirmed. Refresh the drawer to verify custody before retrying with the same details.',
       code: 'RPC_FAILED',
     };
   }
 
-  // 4. Revalidate cache on success
+  // Retained CRM workspaces reconcile themselves after canonical success.
   revalidatePath('/owner/cash-flow');
+  revalidatePath('/crm/today');
 
   if (!data.idempotentReplay) {
     try {
-      const { createNotificationOnce, resolveNotificationsForEntity } = await import(
-        '@/lib/notifications/create'
+      const { createNotificationOnce, resolveNotificationsForEntity } =
+        await import('@/lib/notifications/create');
+      await resolveNotificationsForEntity(
+        'cash_session',
+        input.sessionId.trim(),
+        undefined,
+        'reconciliation_submitted'
       );
-      await resolveNotificationsForEntity('cash_session', input.sessionId.trim(), undefined, 'reconciliation_submitted');
       const incomingId = data.incomingCustodianId || input.incomingCustodianId.trim();
       const outgoingLabel = data.outgoingCustodianName || 'Previous custodian';
       const typedSupabase = supabase as unknown as {
         from?: (table: string) => {
           select: (cols: string) => {
-            eq: (col: string, val: string) => {
+            eq: (
+              col: string,
+              val: string
+            ) => {
               maybeSingle: () => Promise<{
                 data: { branch_id?: string | null; system_role?: string | null } | null;
               }>;
@@ -1131,12 +1146,12 @@ export async function handoverCashSessionAction(
           .maybeSingle()
           .catch(() => ({ data: null })) ?? Promise.resolve({ data: null }),
         incomingId
-          ? typedSupabase
+          ? (typedSupabase
               .from?.('staff')
               ?.select('system_role')
               .eq('id', incomingId)
               .maybeSingle()
-              .catch(() => ({ data: null })) ?? Promise.resolve({ data: null })
+              .catch(() => ({ data: null })) ?? Promise.resolve({ data: null }))
           : Promise.resolve({ data: null }),
       ]);
       const sessionBranchId = sessionMeta?.data?.branch_id ?? null;

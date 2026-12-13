@@ -5,6 +5,7 @@ import { readAttendanceCredit } from "@/lib/attendance/v2-policy";
 import { AlertTriangle, ArrowRight, CalendarDays, Clock3, Users } from "lucide-react";
 import { StaffAvatar } from "@/components/features/attendance/attendance-ui";
 import { LiveShiftClock } from "@/components/features/attendance/shared/live-shift-clock";
+import { LiveWorkingShiftProgress } from "@/components/features/attendance/shared/live-working-shift-progress";
 import { AttendanceRecentActivity } from "@/components/features/attendance/today/attendance-recent-activity";
 import { AttendanceStaffTable } from "@/components/features/attendance/today/attendance-staff-table";
 import {
@@ -13,7 +14,6 @@ import {
 } from "@/components/features/attendance/today/attendance-summary-cards";
 import { Button } from "@/components/ui/button";
 import {
-  computeShiftProgressDetail,
   findExceptionRecord,
   formatAttendanceRole,
   formatShortClock,
@@ -238,19 +238,27 @@ export function AttendanceTodayView({
                 tabIndex={0}
               >
                 {workingRows.map((row) => {
-                  const win = getStaffShiftWindow(row);
+                  const record = data.records.find(
+                    (item) => item.id === row.staff.attendanceRecordId
+                  );
+
+                  const win = record
+                    ? {
+                        startAt: record.scheduled_start_at,
+                        endAt: record.scheduled_end_at,
+                      }
+                    : getStaffShiftWindow(row);
+
+                  const credit = readAttendanceCredit(
+                    record?.attendance_policy_snapshot
+                  );
                   const scheduleLabel =
                     win.startAt && win.endAt
                       ? `${formatShortClock(win.startAt, row.staff.timezone)} – ${formatShortClock(win.endAt, row.staff.timezone)}`
                       : row.staff.clockInAt
                         ? `In ${formatShortClock(row.staff.clockInAt, row.staff.timezone)} · No fixed end`
                         : "On shift";
-                  const progressDetail = computeShiftProgressDetail({
-                    clockInAt: row.staff.clockInAt,
-                    scheduledStartAt: win.startAt,
-                    scheduledEndAt: win.endAt,
-                    nowMs: data.serverNowMs,
-                  });
+
 
                   return (
                     <button
@@ -272,7 +280,9 @@ export function AttendanceTodayView({
                             </span>
                             {row.staff.lateMinutes > 0 ? (
                               <span className="rounded-md bg-amber-50 px-1.5 py-0.5 text-[0.65rem] font-semibold text-amber-800">
-                                Late · {row.staff.lateMinutes}m
+                                {row.staff.lateMinutes >= 40 ? "Extremely late" : "Late"}
+                                {" · "}
+                                {formatWorkedDuration(row.staff.lateMinutes)}
                               </span>
                             ) : null}
                             {row.status === "in_service" ? (
@@ -298,62 +308,30 @@ export function AttendanceTodayView({
                               <LiveShiftClock
                                 clockInAt={row.staff.clockInAt}
                                 initialNowMs={data.serverNowMs}
-                                credit={readAttendanceCredit(
-                                  data.records.find(
-                                    (record) => record.id === row.staff.attendanceRecordId
-                                  )?.attendance_policy_snapshot
-                                )}
+                                credit={credit}
                               />
                             </span>
                           ) : null}
                         </div>
 
-                        {progressDetail !== null ? (
-                          <div className="flex flex-wrap items-center justify-end gap-2">
-                            <div
-                              role="progressbar"
-                              aria-label={`${row.staff.staffName} shift progress`}
-                              aria-valuemin={0}
-                              aria-valuemax={100}
-                              aria-valuenow={progressDetail.percent}
-                              className="h-2.5 w-28 overflow-hidden rounded-full bg-[#E3DDD2] ring-1 ring-inset ring-black/8 sm:w-36"
-                            >
-                              <div
-                                className="h-full rounded-full bg-[#2D6A45] transition-[width] duration-500 ease-out motion-reduce:transition-none"
-                                style={{
-                                  width: `${progressDetail.percent}%`,
-                                  minWidth: progressDetail.percent > 0 ? "6px" : "0px",
-                                  backgroundColor: progressDetail.isBeyondSchedule
-                                    ? "#1F4E33"
-                                    : "#2D6A45",
-                                }}
-                              />
-                            </div>
-                            <span className="min-w-[2.2rem] text-right text-[0.72rem] font-bold text-[var(--cs-text-secondary)] tabular-nums">
-                              {progressDetail.percent}%
-                            </span>
-                            {progressDetail.isBeyondSchedule ? (
-                              <span
-                                title={`Beyond scheduled shift by ${formatWorkedDuration(progressDetail.overtimeMinutes)}`}
-                                className="rounded bg-amber-100 px-1.5 py-0.5 text-[0.62rem] font-bold text-amber-800"
-                              >
-                                Beyond schedule
-                              </span>
-                            ) : null}
-                          </div>
-                        ) : (
-                          <div className="flex items-center gap-2">
-                            <div className="h-2.5 w-24 overflow-hidden rounded-full bg-[#DCEFE3] ring-1 ring-inset ring-[#BFE0CA]">
-                              <div
-                                className="h-full w-full rounded-full bg-[#2D6A45]/75"
-                                style={{ backgroundColor: "rgba(45, 106, 69, 0.78)" }}
-                              />
-                            </div>
-                            <span className="text-[0.68rem] font-semibold text-[#1F4E33]">
-                              Active shift
-                            </span>
-                          </div>
-                        )}
+                        {row.staff.clockInAt ? (
+                          <span className="text-[0.68rem] font-medium text-[var(--cs-text-secondary)]">
+                            Clocked in at{" "}
+                            {formatShortClock(
+                              row.staff.clockInAt,
+                              row.staff.timezone
+                            )}
+                          </span>
+                        ) : null}
+
+                        <LiveWorkingShiftProgress
+                          staffName={row.staff.staffName}
+                          clockInAt={row.staff.clockInAt}
+                          scheduledStartAt={win.startAt}
+                          scheduledEndAt={win.endAt}
+                          initialNowMs={data.serverNowMs}
+                          credit={credit}
+                        />
                       </div>
                     </button>
                   );

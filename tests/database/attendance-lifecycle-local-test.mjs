@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
+import { tmpdir } from "node:os";
 
 const require = createRequire(import.meta.url);
 const repoRoot = resolve(import.meta.dirname, "../..");
@@ -38,13 +39,13 @@ const { Client } = require(resolve(postgresRoot, "node_modules/pg"));
 const binDir = resolve(postgresRoot, "node_modules", embeddedPkg, "native/bin");
 const initdbBin = resolve(binDir, isWin ? "initdb.exe" : "initdb");
 const pgCtlBin = resolve(binDir, isWin ? "pg_ctl.exe" : "pg_ctl");
-const pgDataDir = resolve(repoRoot, ".tmp/lifecycle-pgdata");
-const pgLogFile = resolve(repoRoot, ".tmp/lifecycle-pg.log");
+const pgRunDir = mkdtempSync(resolve(process.env.ATTENDANCE_TEST_WORK_DIR || tmpdir(), "attendance-lifecycle-"));
+const pgDataDir = resolve(pgRunDir, "data");
+const pgLogFile = resolve(pgRunDir, "postgres.log");
 const pgPort = 55442;
 
 assert.ok(existsSync(resolve(binDir, postgresBinaryName)), "Local embedded PostgreSQL binaries must exist");
 
-rmSync(pgDataDir, { recursive: true, force: true });
 mkdirSync(dirname(pgDataDir), { recursive: true });
 
 execFileSync(
@@ -162,6 +163,10 @@ try {
     "grant usage on schema public to service_role; grant all on all tables in schema public to service_role; grant execute on all functions in schema public to service_role"
   );
 
+  if (process.argv.includes("--reconciliation")) {
+    const { runAttendanceReconciliationCases } = await import("./attendance-reconciliation-cases.mjs");
+    await runAttendanceReconciliationCases({ db, read, test, createClient: () => new Client(dbConfig) });
+  } else {
   const branch = randomUUID();
   const otherBranch = randomUUID();
   await db.query("insert into branches(id) values($1),($2)", [branch, otherBranch]);
@@ -1069,7 +1074,8 @@ try {
     }
   });
 
-  process.stdout.write(`LOCAL POSTGRES 17.11 SUITE: ${passed} lifecycle integration scenarios passed.\n`);
+  process.stdout.write(`LOCAL ${identity.version.split(" on ")[0]} SUITE: ${passed} lifecycle integration scenarios passed.\n`);
+  }
 } finally {
   await db.end().catch(() => undefined);
   try {
@@ -1079,5 +1085,5 @@ try {
   } catch {
     // ignore if already stopped
   }
-  rmSync(pgDataDir, { recursive: true, force: true });
+  process.stdout.write(`Preserved LOCAL PostgreSQL evidence: ${pgRunDir}\n`);
 }

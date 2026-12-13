@@ -149,9 +149,6 @@ export function CradleFlowBookingDialog({
   const isUnconfirmed = ["pending", "pending_payment", "pending_crm_confirmation"].includes(
     booking.status
   );
-  const hasArrived =
-    Boolean(booking.checked_in_at) ||
-    ["checked_in", "in_service", "completed"].includes(booking.booking_progress_status ?? "");
   const hasStarted =
     Boolean(booking.session_started_at) ||
     ["in_service", "completed"].includes(booking.booking_progress_status ?? "");
@@ -229,18 +226,7 @@ export function CradleFlowBookingDialog({
       label: "Confirmed",
       time: isUnconfirmed ? "Awaiting" : "Confirmed",
       done: !isUnconfirmed,
-      active: !isUnconfirmed && !hasArrived,
-    },
-    {
-      key: "arrived",
-      label: "Arrived",
-      time: booking.checked_in_at
-        ? timeLabel(booking.checked_in_at)
-        : hasArrived
-          ? "Checked in"
-          : "Pending",
-      done: hasArrived,
-      active: hasArrived && !hasStarted,
+      active: !isUnconfirmed && !hasStarted,
     },
     {
       key: "started",
@@ -762,9 +748,7 @@ export function CradleFlowBookingDialog({
                   booking.status === "pending_payment" ||
                   booking.status === "pending_crm_confirmation"
                   ? "Confirming…"
-                  : booking.booking_progress_status === "checked_in"
-                    ? "Starting…"
-                    : "Checking in…"
+                  : "Starting…"
                 : getCradleFlowPrimaryLabel(booking, businessDate)}
             </button>
           ) : null}

@@ -6,6 +6,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ComponentPropsWithoutRef,
   type ReactNode,
@@ -98,6 +99,12 @@ export function AdministrativeBookingModalProvider({
   const [loadedBookingContext, setLoadedBookingContext] = useState<{
     branchId: string;
     options: BookingContext;
+    retryKey: number;
+  } | null>(null);
+  const inFlightOptions = useRef<{
+    branchId: string;
+    retryKey: number;
+    promise: ReturnType<typeof getAdministrativeBookingOptionsAction>;
   } | null>(null);
   const bookingContext =
     loadedBookingContext?.branchId === branchId ? loadedBookingContext.options : null;
@@ -114,27 +121,76 @@ export function AdministrativeBookingModalProvider({
   const modalOpen = request !== null;
 
   useEffect(() => {
-    if (loadedBookingContext?.branchId === branchId && optionsRetryKey === 0) {
+    const pending = inFlightOptions.current;
+
+    if (
+      pending &&
+      (pending.branchId !== branchId ||
+        pending.retryKey !== optionsRetryKey)
+    ) {
+      inFlightOptions.current = null;
+    }
+
+    if (
+      loadedBookingContext?.branchId === branchId &&
+      loadedBookingContext.retryKey === optionsRetryKey
+    ) {
       return;
     }
+
     let active = true;
+
     const loadOptions = () => {
-      void getAdministrativeBookingOptionsAction()
+      if (!active) return;
+
+      let entry = inFlightOptions.current;
+
+      if (!entry) {
+        const promise = getAdministrativeBookingOptionsAction();
+        const request = {
+          branchId,
+          retryKey: optionsRetryKey,
+          promise,
+        };
+
+        entry = request;
+        inFlightOptions.current = request;
+
+        const clearRequest = () => {
+          if (inFlightOptions.current === request) {
+            inFlightOptions.current = null;
+          }
+        };
+
+        void promise.then(clearRequest, clearRequest);
+      }
+
+      void entry.promise
         .then((result) => {
           if (!active) return;
+
           if (result.branchId !== branchId) {
-            setOptionsError("Front Desk branch changed. Refresh this page to continue.");
+            setOptionsError(
+              "Front Desk branch changed. Refresh this page to continue."
+            );
             return;
           }
-          setLoadedBookingContext({ branchId: result.branchId, options: result.options });
+
+          setLoadedBookingContext({
+            branchId: result.branchId,
+            options: result.options,
+            retryKey: optionsRetryKey,
+          });
           setOptionsError(null);
         })
         .catch(() => {
-          if (active) setOptionsError("Booking options could not be loaded.");
+          if (active) {
+            setOptionsError("Booking options could not be loaded.");
+          }
         });
     };
 
-    if (modalOpen || optionsRetryKey > 0) {
+    if (modalOpen || optionsRetryKey > 0 || inFlightOptions.current) {
       loadOptions();
       return () => {
         active = false;
@@ -142,11 +198,18 @@ export function AdministrativeBookingModalProvider({
     }
 
     const timerId = window.setTimeout(loadOptions, 1200);
+
     return () => {
       active = false;
       window.clearTimeout(timerId);
     };
-  }, [branchId, optionsRetryKey, modalOpen, loadedBookingContext?.branchId]);
+  }, [
+    branchId,
+    optionsRetryKey,
+    modalOpen,
+    loadedBookingContext?.branchId,
+    loadedBookingContext?.retryKey,
+  ]);
 
   const openBookingModal = useCallback((nextRequest: AdministrativeBookingModalRequest = {}) => {
     setRequest(nextRequest);

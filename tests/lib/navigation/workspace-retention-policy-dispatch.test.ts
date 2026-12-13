@@ -17,7 +17,7 @@ describe("PERF-5 CRM Dispatch retention policy", () => {
       moduleId: "crm-dispatch",
       normalizedRoute: "/crm/dispatch",
       stableSearchState: "bookingId=booking-42&tab=upcoming",
-      staleTimeMs: 12_000,
+      staleTimeMs: 60_000,
       cost: "high",
     });
   });
@@ -28,6 +28,7 @@ describe("PERF-5 CRM Dispatch retention policy", () => {
       "crm-bookings",
       "crm-schedule",
       "crm-dispatch",
+      "crm-cash-flow",
     ]);
   });
 });

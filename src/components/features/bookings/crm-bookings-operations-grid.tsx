@@ -11,7 +11,6 @@ import {
   Play,
   Plus,
   Search,
-  Users,
   Zap,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -32,8 +31,6 @@ import { resolveBookingLifecycleState } from "@/lib/bookings/operational-booking
 import { formatTime12h } from "@/lib/utils/time-format";
 import {
   crmStartServiceAction,
-  markBookingArrivedAction,
-  recordBookingFollowupAction,
 } from "@/app/(dashboard)/crm/bookings/actions";
 import { AnimatedSessionTimer } from "./animated-session-timer";
 import { BookingsModalStack, type BookingModalState } from "./bookings-modal-stack";
@@ -71,7 +68,7 @@ function lifecycle(line: WorkspaceBookingRow) {
     case "in_service":
       return { text: "In Service", color: "bg-emerald-100 text-emerald-900", icon: Play };
     case "checked_in":
-      return { text: "Arrived · Waiting", color: "bg-emerald-50 text-emerald-800", icon: Users };
+      return { text: "Booked", color: "bg-violet-100 text-violet-900", icon: CalendarDays };
     case "completed":
       return { text: "Completed", color: "bg-slate-100 text-slate-700", icon: CheckCircle2 };
     case "cancelled":
@@ -81,7 +78,7 @@ function lifecycle(line: WorkspaceBookingRow) {
     case "expired":
       return { text: "Expired", color: "bg-slate-100 text-slate-600", icon: Clock3 };
     default:
-      return { text: "Scheduled", color: "bg-violet-100 text-violet-900", icon: CalendarDays };
+      return { text: ["pending", "pending_payment", "pending_crm_confirmation"].includes(line.status) ? "Awaiting Confirmation" : "Booked", color: "bg-violet-100 text-violet-900", icon: CalendarDays };
   }
 }
 
@@ -134,13 +131,12 @@ function ServiceActions({
   const due = items
     .filter(({ line }) => {
       const minutes = scheduledMinutes(line, now);
-      return resolveBookingLifecycleState(line) === "upcoming" && minutes >= 0 && minutes <= 60;
+      return ["upcoming", "checked_in"].includes(resolveBookingLifecycleState(line)) && minutes >= 0 && minutes <= 60;
     })
     .sort((a, b) => a.line.start_time.localeCompare(b.line.start_time));
-  const waiting = items.filter(({ line }) => resolveBookingLifecycleState(line) === "checked_in");
   const overdue = items.filter(({ line }) => {
     const minutes = scheduledMinutes(line, now);
-    return resolveBookingLifecycleState(line) === "upcoming" && minutes < 0;
+    return ["upcoming", "checked_in"].includes(resolveBookingLifecycleState(line)) && minutes < 0;
   });
   const paymentDue = items
     .filter(
@@ -164,13 +160,12 @@ function ServiceActions({
     );
   const categories = [
     { label: "Due Soon", rows: due, tone: "amber" },
-    { label: "Arrived — Waiting", rows: waiting, tone: "green" },
     { label: "Overdue", rows: overdue, tone: "red" },
     { label: "Payment Due", rows: paymentDue, tone: "neutral" },
     { label: "Payment Review", rows: paymentReview, tone: "neutral" },
   ] as const;
   const count =
-    due.length + waiting.length + overdue.length + paymentDue.length + paymentReview.length;
+    due.length + overdue.length + paymentDue.length + paymentReview.length;
   const dialogAction: ServiceStartActionDetails | null = action
     ? {
         bookingId: action.line.id,
@@ -209,44 +204,6 @@ function ServiceActions({
     }
   }
 
-  async function markArrived() {
-    if (!action || busy) return;
-    setBusy(true);
-    try {
-      const result = await markBookingArrivedAction({ bookingId: action.line.id });
-      if (result.success) {
-        toast.success("Customer marked arrived and waiting.");
-        setAction(null);
-        onRefresh?.();
-      } else toast.error(result.error || "Arrival could not be recorded.");
-    } catch {
-      toast.error("Arrival could not be recorded.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function markNotArrived() {
-    if (!action || busy) return;
-    setBusy(true);
-    try {
-      const result = await recordBookingFollowupAction({
-        bookingId: action.line.id,
-        result: "not_arrived",
-        note: "Customer not yet arrived for scheduled service.",
-      });
-      if (result.success) {
-        toast.success("Absence recorded. Booking remains active for follow-up.");
-        setAction(null);
-        onRefresh?.();
-      } else toast.error(result.error || "Absence could not be recorded.");
-    } catch {
-      toast.error("Absence could not be recorded.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
   return (
     <>
       <aside
@@ -273,10 +230,10 @@ function ServiceActions({
             .map((category) => (
               <section
                 key={category.label}
-                className={`overflow-hidden rounded-xl border ${category.tone === "amber" ? "border-amber-200" : category.tone === "green" ? "border-emerald-200" : category.tone === "red" ? "border-red-200" : "border-neutral-200"}`}
+                className={`overflow-hidden rounded-xl border ${category.tone === "amber" ? "border-amber-200" : category.tone === "red" ? "border-red-200" : "border-neutral-200"}`}
               >
                 <h3
-                  className={`flex items-center gap-2 px-3 py-2 text-sm font-bold ${category.tone === "amber" ? "bg-amber-50 text-amber-950" : category.tone === "green" ? "bg-emerald-50 text-emerald-950" : category.tone === "red" ? "bg-red-50 text-red-950" : "bg-neutral-50 text-neutral-900"}`}
+                  className={`flex items-center gap-2 px-3 py-2 text-sm font-bold ${category.tone === "amber" ? "bg-amber-50 text-amber-950" : category.tone === "red" ? "bg-red-50 text-red-950" : "bg-neutral-50 text-neutral-900"}`}
                 >
                   <Clock3 className="size-4" />
                   {category.label}
@@ -359,8 +316,6 @@ function ServiceActions({
         busy={busy}
         onClose={() => setAction(null)}
         onStart={() => void startService()}
-        onArrived={() => void markArrived()}
-        onNotArrived={() => void markNotArrived()}
       />
     </>
   );
@@ -458,7 +413,11 @@ export function CrmBookingsOperationsGrid({
           if (tab === "completed" && state !== "completed") return false;
           if (statusFilter === "all" && (state === "cancelled" || state === "no_show"))
             return false;
-          if (statusFilter !== "all" && state !== statusFilter) return false;
+          if (
+             statusFilter !== "all" &&
+             state !== statusFilter &&
+             !(statusFilter === "upcoming" && state === "checked_in")
+           ) return false;
           if (
             serviceFilter !== "all" &&
             firstBookingRelation(candidate.services)?.id !== serviceFilter
@@ -622,8 +581,7 @@ export function CrmBookingsOperationsGrid({
               className="h-10 min-w-[130px] max-w-full rounded-lg border border-neutral-200 bg-white px-3 text-xs font-medium text-neutral-700 focus-visible:outline-2 focus-visible:outline-emerald-700"
             >
               <option value="all">Status (Active)</option>
-              <option value="upcoming">Scheduled</option>
-              <option value="checked_in">Arrived</option>
+              <option value="upcoming">Booked</option>
               <option value="in_service">In Service</option>
               <option value="completed">Completed</option>
               <option value="cancelled">Cancelled</option>

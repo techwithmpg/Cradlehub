@@ -34,6 +34,9 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
       - uses: pnpm/action-setup@v4
         with:
           version: 10.33.2
@@ -80,5 +83,10 @@ jobs:
           src/lib/notifications/push/delivery.ts
           tests/lib/home-service/confirmed-driver-notification.test.ts
           tests/lib/notifications/cradlehub-push-service-worker.test.ts
-      - name: Next.js production build (requires isolated TEST Supabase environment)
-        run: pnpm build
+      - name: Verify read-only LOCAL build fixture
+        run: |
+          node --test scripts/ci/isolated-build-fixture.test.mjs
+          pnpm exec eslint scripts/ci/isolated-build-fixture.mjs scripts/ci/isolated-build-guard.mjs scripts/ci/isolated-build-fixture.test.mjs
+          pnpm exec prettier --check scripts/ci/isolated-build-fixture.mjs scripts/ci/isolated-build-guard.mjs scripts/ci/isolated-build-fixture.test.mjs .github/workflows/driver-home-service-hotfix-qa.yml
+      - name: Full Next.js production build (LOCAL fixture; not a deployment artifact)
+        run: node scripts/ci/isolated-build-fixture.mjs

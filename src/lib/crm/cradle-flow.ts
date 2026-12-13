@@ -134,7 +134,7 @@ export const CRADLE_FLOW_STAGES: Array<{
   label: string;
   helper: string;
 }> = [
-  { key: "waiting", label: "Waiting", helper: "Arrivals and confirmed bookings" },
+  { key: "waiting", label: "Booked", helper: "Bookings not yet started" },
   { key: "in_service", label: "In Service", helper: "Services happening now" },
   { key: "ready_to_pay", label: "Ready to Pay", helper: "Completed, not yet settled" },
   { key: "completed", label: "Completed", helper: "Paid and closed" },
@@ -215,14 +215,13 @@ export function getCradleFlowPrimaryLabel(
   if (stage === "in_service") return "Complete Service";
   if (stage === "ready_to_pay") return "Collect Payment";
   if (stage === "completed") return "View Record";
-  if (booking.status === "pending" || booking.status === "pending_crm_confirmation") {
+  if (["pending", "pending_payment", "pending_crm_confirmation"].includes(booking.status)) {
     return "Confirm Booking";
   }
   if (booking.type === "home_service" || booking.delivery_type === "home_service") {
     return "Open Home Service";
   }
-  if (booking.booking_progress_status === "checked_in") return "Start Service";
-  return "Check In";
+  return "Start Service";
 }
 
 export function futureCradleFlowHref(

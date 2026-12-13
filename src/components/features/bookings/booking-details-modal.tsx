@@ -29,7 +29,7 @@ import { BookingSessionWorkspace } from "./booking-session-workspace";
 import { HorizontalBookingQuickEdit } from "./horizontal-booking-quick-edit";
 
 export function BookingDetailsModal({
-  open, group, initialSelectedLineId, onOpenChange, onChanged, onReschedule, onArrive, onAssignRoom, paymentAction,
+  open, group, initialSelectedLineId, onOpenChange, onChanged, onReschedule, onAssignRoom, paymentAction,
 }: {
   open: boolean;
   group: CrmBookingGroup | null;
@@ -194,17 +194,17 @@ export function BookingDetailsModal({
               </div>
               <div className="min-w-0">
                 <p className="text-xs text-neutral-500">Service / payment</p>
-                <p className="font-semibold">{line.booking_progress_status || line.status}</p>
+                <p className="font-semibold">{progress === "upcoming" || progress === "checked_in" ? (["pending", "pending_payment", "pending_crm_confirmation"].includes(line.status) ? "Awaiting Confirmation" : "Booked") : progress === "in_service" ? "In Service" : progress === "completed" ? "Completed" : line.status}</p>
                 <p className="text-xs text-neutral-600">{payment?.label || "Payment unavailable"}</p>
               </div>
             </section>}
             {!isGroup && <section aria-label="Service lifecycle" className="border-b border-neutral-200 px-5 py-3">
               <h3 className="mb-2 text-sm font-bold">Service lifecycle</h3>
               <ol className="flex flex-wrap items-center gap-2 text-xs">
-                {["Booked", "Arrived", "In Service", "Completed"].map((step, index) => {
-                  const reached = index === 0 || (index === 1 && Boolean(line.checked_in_at || line.arrived_at))
-                    || (index === 2 && Boolean(line.session_started_at))
-                    || (index === 3 && progress === "completed");
+                {["Booked", "In Service", "Completed"].map((step, index) => {
+                  const reached = index === 0 ||
+                    (index === 1 && (progress === "in_service" || progress === "completed")) ||
+                    (index === 2 && progress === "completed");
                   return <li key={step} className={`rounded-full px-3 py-1.5 font-semibold ${reached ? "bg-emerald-100 text-emerald-900" : "bg-neutral-100 text-neutral-500"}`}>{step}</li>;
                 })}
               </ol>
@@ -217,7 +217,6 @@ export function BookingDetailsModal({
                   {line.resource_id ? "Change Room" : "Assign Room"}
                 </button>
               )}
-              {progress === "upcoming" && <button type="button" disabled={actionBusy} onClick={() => onArrive(line)} className="min-h-9 rounded-lg border border-[#1F4E33] px-3 text-xs font-semibold text-[#1F4E33] hover:bg-[#EEF7F1] disabled:opacity-50">Mark Arrived</button>}
               {(progress === "upcoming" || progress === "checked_in" || progress === "in_service") &&
                 <button type="button" disabled={actionBusy} onClick={() => void runLifecycleAction()}
                   className="min-h-9 rounded-lg bg-[#1F4E33] px-3 text-xs font-semibold text-white transition hover:bg-[#163B26] disabled:opacity-50">

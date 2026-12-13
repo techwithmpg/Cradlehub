@@ -195,7 +195,7 @@ describe("getDailySchedule", () => {
     );
 
     await expect(getDailySchedule({ branchId: "branch-1", date: "2026-07-03" })).rejects.toThrow(
-      "Schedule-overrides query failed: column schedule_overrides.shift_type does not exist"
+      "Schedule override query failed: column schedule_overrides.shift_type does not exist"
     );
   });
 
@@ -215,3 +215,4 @@ describe("getDailySchedule", () => {
     );
   });
 });
+vi.mock("server-only", () => ({}));

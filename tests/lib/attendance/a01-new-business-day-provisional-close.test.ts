@@ -295,6 +295,38 @@ describe("A-01 behavioral attendance regression", () => {
     expect(commit.checkinInsert.shift_instance_key).not.toContain("prior-provisional");
   });
 
+  it.each([40, 50, 105, 180])(
+    "records a valid arrival %i minutes late without creating a timing exception",
+    async (minutes) => {
+      vi.setSystemTime(
+        new Date(
+          Date.parse("2026-09-14T02:00:00.000Z") +
+          minutes * 60_000
+        )
+      );
+
+      const result = await executeScan([]);
+
+      expect(result.ok).toBe(true);
+      expect(result.attendance?.action).toBe("clock_in");
+      expect(result.attendance?.lateMinutes).toBe(minutes);
+
+      const commit = harness.commitInputs[0] as {
+        checkinInsert: Record<string, unknown>;
+        exception?: unknown;
+      };
+
+      expect(commit.checkinInsert).toMatchObject({
+        status: "checked_in",
+        attendance_status: "late",
+        late_minutes: minutes,
+        exception_state: "none",
+      });
+
+      expect(commit.exception).toBeNull();
+    }
+  );
+
   it("keeps two prior-day provisional rows review-only and unmutated", async () => {
     const rows = [provisionalRow("prior-one"), provisionalRow("prior-two")];
     const before = structuredClone(rows);

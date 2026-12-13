@@ -1,4 +1,5 @@
 import "server-only";
+import { serviceStartError } from "./service-start-errors";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/supabase";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -11,7 +12,10 @@ import { resolveConfirmedBookingRequestAlerts } from "@/lib/notifications/shared
 import { publishServiceTransition } from "@/lib/bookings/service-transition-notifications";
 import { getNotificationTargetPath } from "@/lib/notifications/notification-targets";
 import { isResourceAvailable } from "@/lib/engine/resource-availability";
-import { getServiceResourceEligibility, isEligibleTreatmentResource } from "@/lib/engine/service-resource-eligibility";
+import {
+  getServiceResourceEligibility,
+  isEligibleTreatmentResource,
+} from "@/lib/engine/service-resource-eligibility";
 import { revalidateOperationalBookingSurfaces } from "@/lib/bookings/revalidate-booking-surfaces";
 import { scheduleBranchOptimizationReevaluation } from "@/lib/optimization/auto-reevaluate";
 import { onlineConfirmationErrorMessage } from "@/lib/bookings/online-confirmation-error";
@@ -693,11 +697,7 @@ export async function recordBookingFollowup(
     });
   }
 
-  if (
-    isCancellation &&
-    booking.staff_id &&
-    shouldNotifyBookingStaff(booking)
-  ) {
+  if (isCancellation && booking.staff_id && shouldNotifyBookingStaff(booking)) {
     const sameDay = booking.booking_date === new Date().toISOString().split("T")[0];
     await createNotification({
       branchId: booking.branch_id,
@@ -720,11 +720,7 @@ export async function recordBookingFollowup(
     await resolveNotificationsForEntity("booking", booking.id, "staff", "home_service_assigned");
   }
 
-  if (
-    isCancellation &&
-    booking.driver_id &&
-    shouldNotifyBookingStaff(booking)
-  ) {
+  if (isCancellation && booking.driver_id && shouldNotifyBookingStaff(booking)) {
     await createNotification({
       branchId: booking.branch_id,
       targetWorkspace: "driver",
@@ -891,7 +887,6 @@ export async function rescheduleBooking(
   }
 
   if (scheduleChanged || staffChanged) {
-
     const recommendationContext = await buildRecommendationContext(
       booking.id,
       {
@@ -962,12 +957,23 @@ export async function rescheduleBooking(
       .eq("id", targetResourceId)
       .maybeSingle();
 
-    if (resourceError || !resource || resource.branch_id !== booking.branch_id || !resource.is_active) {
+    if (
+      resourceError ||
+      !resource ||
+      resource.branch_id !== booking.branch_id ||
+      !resource.is_active
+    ) {
       return { success: false, error: "Selected room is not available for this branch." };
     }
-    const eligibility = await getServiceResourceEligibility(booking.branch_id, [booking.service_id]);
+    const eligibility = await getServiceResourceEligibility(booking.branch_id, [
+      booking.service_id,
+    ]);
     if (!isEligibleTreatmentResource(resource, eligibility)) {
-      return { success: false, error: "The assigned room is not configured for this service. Choose an eligible room before saving the schedule change." };
+      return {
+        success: false,
+        error:
+          "The assigned room is not configured for this service. Choose an eligible room before saving the schedule change.",
+      };
     }
 
     const resourceAvailable = await isResourceAvailable(
@@ -1015,13 +1021,16 @@ export async function rescheduleBooking(
         .eq("branch_id", booking.branch_id)
         .limit(2);
       if (
-        orderLinesError || !orderLines || orderLines.length !== 1 ||
+        orderLinesError ||
+        !orderLines ||
+        orderLines.length !== 1 ||
         orderLines[0]?.id !== booking.id
       ) {
         return {
           success: false,
           code: "HOME_SERVICE_GROUP_LOCATION_EDIT_REQUIRED",
-          error: "This order has multiple service lines or its lines could not be verified. Its destination needs a coordinated booking correction.",
+          error:
+            "This order has multiple service lines or its lines could not be verified. Its destination needs a coordinated booking correction.",
         };
       }
 
@@ -1032,8 +1041,11 @@ export async function rescheduleBooking(
         .eq("branch_id", booking.branch_id)
         .maybeSingle();
       if (
-        orderError || !order || !order.metadata ||
-        typeof order.metadata !== "object" || Array.isArray(order.metadata)
+        orderError ||
+        !order ||
+        !order.metadata ||
+        typeof order.metadata !== "object" ||
+        Array.isArray(order.metadata)
       ) {
         return {
           success: false,
@@ -1048,25 +1060,34 @@ export async function rescheduleBooking(
       if (
         typeof value !== "number" &&
         !(typeof value === "string" && /^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/.test(value))
-      ) return null;
+      )
+        return null;
       const amount = Number(value);
       const cents = Math.round(amount * 100);
-      return Number.isFinite(amount) && amount >= 0 && Number.isSafeInteger(cents) &&
-        Math.abs(amount * 100 - cents) < 0.000001 ? cents : null;
+      return Number.isFinite(amount) &&
+        amount >= 0 &&
+        Number.isSafeInteger(cents) &&
+        Math.abs(amount * 100 - cents) < 0.000001
+        ? cents
+        : null;
     };
     const bookedFeeCents = toFeeCents(bookedTravelFee);
     const lineFeeCents = toFeeCents(lineTravelFee);
     const quotedFeeCents = toFeeCents(distance.quote.travelFee);
     if (
-      bookedFeeCents === null || quotedFeeCents === null ||
-      (booking.order_id && lineTravelFee !== null && lineTravelFee !== undefined &&
+      bookedFeeCents === null ||
+      quotedFeeCents === null ||
+      (booking.order_id &&
+        lineTravelFee !== null &&
+        lineTravelFee !== undefined &&
         lineFeeCents !== bookedFeeCents) ||
       bookedFeeCents !== quotedFeeCents
     ) {
       return {
         success: false,
         code: "HOME_SERVICE_REPRICE_REQUIRED",
-        error: "The new destination changes or cannot verify the booked travel fee. A controlled price correction is required before saving this address.",
+        error:
+          "The new destination changes or cannot verify the booked travel fee. A controlled price correction is required before saving this address.",
       };
     }
     homeServiceLocation = {
@@ -1133,7 +1154,9 @@ export async function rescheduleBooking(
     booking_date: nextDate,
     start_time: nextStartTime,
     end_time: nextEndTime,
-    ...(staffChanged && targetStaffId ? { staff_id: targetStaffId, therapist_selection_source: "front_desk_selected" } : {}),
+    ...(staffChanged && targetStaffId
+      ? { staff_id: targetStaffId, therapist_selection_source: "front_desk_selected" }
+      : {}),
     ...(roomChanged ? { resource_id: targetResourceId } : {}),
     metadata: updatedMetadata as Database["public"]["Tables"]["bookings"]["Update"]["metadata"],
   };
@@ -1463,10 +1486,7 @@ export async function assignBookingTherapist(
   });
 
   // Notify newly assigned therapist
-  if (
-    parsed.data.staffId !== previousStaffId &&
-    shouldNotifyBookingStaff(booking)
-  ) {
+  if (parsed.data.staffId !== previousStaffId && shouldNotifyBookingStaff(booking)) {
     const isHS = updated.delivery_type === "home_service" || updated.type === "home_service";
     await resolveNotificationsForEntity("booking", booking.id, "staff", "booking_assigned");
     await resolveNotificationsForEntity("booking", booking.id, "staff", "home_service_assigned");
@@ -2298,7 +2318,8 @@ export async function startCrmBookingService(
       return {
         success: false,
         code: "TURNOVER_CHECK_UNAVAILABLE",
-        error: "Could not verify room cleaning status. Check Utility rooms before starting service.",
+        error:
+          "Could not verify room cleaning status. Check Utility rooms before starting service.",
       };
     }
     if (inTurnover) {
@@ -2314,7 +2335,7 @@ export async function startCrmBookingService(
     p_booking_id: parsed.data.bookingId,
     p_source: "crm",
     p_actor_staff_id: ctx.me.id,
-    p_resource_id: booking.resource_id ?? null,
+    p_resource_id: booking.resource_id ?? undefined,
   });
 
   if (error) {
@@ -2324,15 +2345,16 @@ export async function startCrmBookingService(
     });
     return {
       success: false,
-      error: error.message.includes("SERVICE_PROVIDER_NOT_CLOCKED_IN")
-        ? "The assigned therapist must clock in at this branch before service can start."
-        : error.message,
+      code: serviceStartError(error).code,
+      error: serviceStartError(error).message,
     };
   }
 
   revalidateServiceSurfaces(booking.branch_id);
-  const payload = data && typeof data === "object" && !Array.isArray(data)
-    ? data as Record<string, unknown> : null;
+  const payload =
+    data && typeof data === "object" && !Array.isArray(data)
+      ? (data as Record<string, unknown>)
+      : null;
   if (payload?.already_started !== true) {
     scheduleBranchOptimizationReevaluation({
       branchId: booking.branch_id,
@@ -2341,14 +2363,20 @@ export async function startCrmBookingService(
       actorStaffId: ctx.me.id === DEV_BYPASS_STAFF_ID ? null : ctx.me.id,
     });
     await publishServiceTransition({
-      bookingId: booking.id, branchId: booking.branch_id,
-      actorStaffId: ctx.me.id, transition: "started",
-    }).catch((error) => logError("crm.start_service_notification_failed", { bookingId: booking.id, error }));
+      bookingId: booking.id,
+      branchId: booking.branch_id,
+      actorStaffId: ctx.me.id,
+      transition: "started",
+    }).catch((error) =>
+      logError("crm.start_service_notification_failed", { bookingId: booking.id, error })
+    );
   }
   return {
     success: true,
     ...(typeof payload?.started_at === "string" ? { startedAt: payload.started_at } : {}),
-    ...(typeof payload?.already_started === "boolean" ? { alreadyStarted: payload.already_started } : {}),
+    ...(typeof payload?.already_started === "boolean"
+      ? { alreadyStarted: payload.already_started }
+      : {}),
   };
 }
 
@@ -2425,8 +2453,10 @@ export async function completeCrmBookingService(
     return { success: false, error: error.message };
   }
 
-  const payload = data && typeof data === "object" && !Array.isArray(data)
-    ? data as Record<string, unknown> : null;
+  const payload =
+    data && typeof data === "object" && !Array.isArray(data)
+      ? (data as Record<string, unknown>)
+      : null;
 
   const [, turnoverResult] = await Promise.all([
     payload?.already_completed !== true
@@ -2479,7 +2509,9 @@ export async function completeCrmBookingService(
   return {
     success: true,
     ...(typeof payload?.completed_at === "string" ? { completedAt: payload.completed_at } : {}),
-    ...(typeof payload?.already_completed === "boolean" ? { alreadyCompleted: payload.already_completed } : {}),
+    ...(typeof payload?.already_completed === "boolean"
+      ? { alreadyCompleted: payload.already_completed }
+      : {}),
     turnoverSyncStatus,
     ...(turnoverSyncStatus === "failed"
       ? {
@@ -2489,5 +2521,3 @@ export async function completeCrmBookingService(
       : {}),
   };
 }
-
-

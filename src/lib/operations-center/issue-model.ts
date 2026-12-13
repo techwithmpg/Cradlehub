@@ -31,7 +31,11 @@ export type OperationsIssue = {
   serviceId?: string | null;
   serviceName?: string | null;
   resolutionKind?: OperationsResolutionKind;
-  staffPromptKind?: "missing_phone_device" | "incomplete_profile" | "missing_schedule" | "general_setup";
+  staffPromptKind?:
+    | "missing_phone_device"
+    | "incomplete_profile"
+    | "missing_schedule"
+    | "general_setup";
 };
 
 export type OperationsScan = {
@@ -86,9 +90,7 @@ export function buildStaffDuplicateIssues(
 
   const issues: OperationsIssue[] = [];
   const seenPairKeys = new Set<string>();
-  const activeCandidates = staffList.filter(
-    (s) => !s.archived_at && !s.merged_into_staff_id
-  );
+  const activeCandidates = staffList.filter((s) => !s.archived_at && !s.merged_into_staff_id);
 
   for (let i = 0; i < activeCandidates.length; i++) {
     for (let j = i + 1; j < activeCandidates.length; j++) {
@@ -123,8 +125,7 @@ export function buildStaffDuplicateIssues(
           resolutionState: "under_review",
           title: `Duplicate Staff Profile: ${a.full_name}`,
           description: `Two staff profiles share ${reason}. Having two profiles causes QR scan and schedule mix-ups.`,
-          guidance:
-            "Compare both profiles and keep only the active one linked to their phone.",
+          guidance: "Compare both profiles and keep only the active one linked to their phone.",
           actionLabel: "Compare Profiles",
           actionHref: "/crm/staff?tab=management&staffId=" + encodeURIComponent(a.id),
           code: "STAFF_DUPLICATE_SUSPECTED",
@@ -147,7 +148,9 @@ export function buildStaffDuplicateIssues(
  */
 export function buildStaffConfigurationIssues(
   staffList: OperationalStaffMember[] | null | undefined,
-  attendance: (Pick<AttendanceWorkspaceData, 'exceptions'> & Partial<AttendanceWorkspaceData>) | null
+  attendance:
+    | (Pick<AttendanceWorkspaceData, "exceptions"> & Partial<AttendanceWorkspaceData>)
+    | null
 ): OperationsIssue[] {
   if (!staffList || staffList.length === 0) return [];
 
@@ -223,13 +226,19 @@ export function buildStaffConfigurationIssues(
 }
 
 export function buildOperationsIssues(
-  attendance: (Pick<AttendanceWorkspaceData, 'exceptions'> & Partial<AttendanceWorkspaceData>) | null,
+  attendance:
+    | (Pick<AttendanceWorkspaceData, "exceptions"> & Partial<AttendanceWorkspaceData>)
+    | null,
   setup: CrmSetupHealthData | null,
   staffList?: OperationalStaffMember[] | null
 ): OperationsIssue[] {
   // Operations Center only shows Phone Limit / Blocked Device exceptions from attendance (never the 403 daily shift mismatches!)
   const attendancePhoneIssues: OperationsIssue[] = attendance
-    ? buildAttendanceReviewItems(attendance.exceptions)
+    ? buildAttendanceReviewItems(attendance.exceptions, {
+        records: [...(attendance.records ?? []), ...(attendance.exceptionRecords ?? [])],
+        scanEvents: [...(attendance.scanEvents ?? []), ...(attendance.exceptionScanEvents ?? [])],
+        schedules: attendance.exceptionScheduleEvidence,
+      })
         .filter(
           (item) =>
             item.diagnostic.resolutionKind === "phone" ||
@@ -324,7 +333,9 @@ export function buildOperationsIssues(
   ].sort((a, b) => rank[a.severity] - rank[b.severity]);
 }
 
-export function recentUnsuccessfulScans(attendance: AttendanceWorkspaceData | null): OperationsScan[] {
+export function recentUnsuccessfulScans(
+  attendance: AttendanceWorkspaceData | null
+): OperationsScan[] {
   if (!attendance) return [];
 
   const successfulTimestampsByStaff = new Map<string, number[]>();
@@ -360,20 +371,15 @@ export function recentUnsuccessfulScans(attendance: AttendanceWorkspaceData | nu
       const eventTime = new Date(event.created_at).getTime();
 
       const staffSuccessTimes = hasKnownStaff
-        ? successfulTimestampsByStaff.get(event.staff_id!) ?? []
+        ? (successfulTimestampsByStaff.get(event.staff_id!) ?? [])
         : [];
       const hasSubsequentSuccess = staffSuccessTimes.some((time) => time > eventTime);
 
       const hasActiveDeviceBlocker =
-        hasKnownStaff &&
-        isDeviceFailure &&
-        staffWithOpenDeviceExceptions.has(event.staff_id!);
+        hasKnownStaff && isDeviceFailure && staffWithOpenDeviceExceptions.has(event.staff_id!);
 
       const isRecovered =
-        !isDuplicateNoop &&
-        hasKnownStaff &&
-        hasSubsequentSuccess &&
-        !hasActiveDeviceBlocker;
+        !isDuplicateNoop && hasKnownStaff && hasSubsequentSuccess && !hasActiveDeviceBlocker;
 
       return {
         id: event.id,
@@ -411,4 +417,3 @@ export function scanMatchesSearch(scan: OperationsScan, normalizedQuery: string)
     .toLowerCase()
     .includes(normalizedQuery);
 }
-

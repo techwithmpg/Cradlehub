@@ -2,6 +2,10 @@ import { createOpenStaffScheduleException } from "@/lib/bookings/staff-schedule-
 import { beforeEach, afterEach, describe, it, expect, vi } from "vitest";
 import { fakeDatabase } from "../helpers/stage08a-db";
 vi.mock("server-only", () => ({}));
+vi.mock("@/lib/maps/google-maps", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/maps/google-maps")>()),
+  calculateDrivingDistanceKm: vi.fn(async () => 8),
+}));
 const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
   admin: vi.fn(),
@@ -469,6 +473,13 @@ describe("general Bookings mutations", () => {
   it("reschedules home_service with updated destination coordinates when provided", async () => {
     booking().type = "home_service";
     booking().delivery_type = "home_service";
+    db.rows.branches = [
+      { id: branch, name: "TEST Branch", is_active: true, latitude: 14.5, longitude: 121 },
+    ];
+    booking().metadata = {
+      ...(booking().metadata as Record<string, unknown>),
+      home_service_travel_fee: 380,
+    };
     const response = await reschedule(
       request({
         ...schedule,
@@ -480,7 +491,7 @@ describe("general Bookings mutations", () => {
       }),
       route
     );
-    expect(response.status).toBe(200);
+    expect(response.status, JSON.stringify(await response.clone().json())).toBe(200);
     expect(db.writes[0]!.values).toMatchObject({
       metadata: {
         home_service_address: {
@@ -714,7 +725,7 @@ describe("schedule exception and failure regressions", () => {
     expect(db.writes).toHaveLength(0);
     expect(mocks.notify).not.toHaveBeenCalled();
   });
-  it("keeps unpaid in-spa notifications quiet through general CRM assignment", async () => {
+  it("notifies staff for confirmed unpaid in-spa reassignment", async () => {
     booking().type = "walkin";
     booking().delivery_type = "in_spa";
     booking().payment_status = "pending";
@@ -725,7 +736,9 @@ describe("schedule exception and failure regressions", () => {
       }
     );
     expect(db.writes.some((write) => write.table === "bookings")).toBe(true);
-    expect(mocks.notify).not.toHaveBeenCalled();
+    expect(mocks.notify).toHaveBeenCalledWith(
+      expect.objectContaining({ recipientStaffId: therapist, type: "booking_assigned" })
+    );
   });
   it("preserves hosted owner cross-branch driver authority", async () => {
     booking().branch_id = "other";

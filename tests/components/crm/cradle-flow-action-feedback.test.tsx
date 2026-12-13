@@ -85,11 +85,11 @@ describe("Cradle Flow mutation feedback", () => {
         onPaid={onPaid}
       />
     );
-    const button = screen.getByRole("button", { name: "Complete Payment" });
+    const button = screen.getByRole("button", { name: /Confirm Paid/ });
     fireEvent.click(button);
     fireEvent.click(button);
     expect(paymentAction).toHaveBeenCalledOnce();
-    expect(screen.getByRole("button", { name: "Processing…" }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("button", { name: "Saving…" }).hasAttribute("disabled")).toBe(true);
     expect(onPaid).not.toHaveBeenCalled();
 
     resolve({ success: true });

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { AlertTriangle, ChevronDown, ChevronUp, Info, X } from "lucide-react";
 import { BOOKINGS_CHANGED_EVENT } from "@/lib/bookings/bookings-client-events";
 import {
@@ -48,37 +48,56 @@ function readDismissedSet(branchId: string, events: readonly OperationalEvent[])
   return out;
 }
 
-export function CrmOperationalAlertBar({ branchId, role }: { branchId: string; role: string }) {
+export function CrmOperationalAlertBar(props: { branchId: string; role: string }) {
+  return <ScopedOperationalAlertBar key={`${props.branchId}:${props.role}`} {...props} />;
+}
+
+function ScopedOperationalAlertBar({ branchId, role }: { branchId: string; role: string }) {
   const [events, setEvents] = useState<OperationalEvent[]>([]);
   const [dismissedKeys, setDismissedKeys] = useState<Set<string>>(() => new Set());
   const [expanded, setExpanded] = useState(false);
 
   const canDisplay = role === "crm" || role === "manager" || role === "owner";
 
-  const refresh = useCallback(async () => {
-    if (!canDisplay || !branchId) return;
-    try {
-      const response = await fetch(
-        `/api/crm/operational-alerts?branchId=${encodeURIComponent(branchId)}`,
-        { cache: "no-store" }
-      );
-      if (!response.ok) return;
-      const payload = (await response.json()) as {
-        ok?: boolean;
-        events?: OperationalEvent[];
-      };
-      if (payload.ok && Array.isArray(payload.events)) {
-        setEvents(payload.events);
-        const persistedDismissals = readDismissedSet(branchId, payload.events);
-        setDismissedKeys((prev) => new Set([...prev, ...persistedDismissals]));
-      }
-    } catch {
-      // Non-blocking alert surface: keep current alerts until next signal.
-    }
-  }, [branchId, canDisplay]);
-
   useEffect(() => {
     if (!canDisplay || !branchId) return;
+
+    let active = true;
+    let latestRequest = 0;
+
+    const refresh = async () => {
+      if (!active) return;
+
+      const requestId = ++latestRequest;
+
+      try {
+        const response = await fetch(
+          `/api/crm/operational-alerts?branchId=${encodeURIComponent(branchId)}`,
+          { cache: "no-store" }
+        );
+
+        if (!response.ok || !active || requestId !== latestRequest) return;
+
+        const payload = (await response.json()) as {
+          ok?: boolean;
+          events?: OperationalEvent[];
+        };
+
+        if (!active || requestId !== latestRequest) return;
+
+        if (payload.ok && Array.isArray(payload.events)) {
+          setEvents(payload.events);
+
+          const persistedDismissals = readDismissedSet(branchId, payload.events);
+
+          setDismissedKeys((prev) =>
+            new Set([...prev, ...persistedDismissals])
+          );
+        }
+      } catch {
+        // Preserve the last validated alerts until the next refresh.
+      }
+    };
     const initial = window.setTimeout(() => void refresh(), 250);
     let debounce: number | null = null;
     const scheduleRefresh = () => {
@@ -128,17 +147,20 @@ export function CrmOperationalAlertBar({ branchId, role }: { branchId: string; r
       .subscribe();
 
     return () => {
+      active = false;
       window.clearTimeout(initial);
       if (debounce !== null) window.clearTimeout(debounce);
       window.removeEventListener(BOOKINGS_CHANGED_EVENT, onBookingsChanged);
       void supabase.removeChannel(channel);
     };
-  }, [branchId, canDisplay, refresh]);
+  }, [branchId, canDisplay]);
 
   if (!canDisplay) return null;
 
   const activeEvents = deduplicateAndPrioritizeEvents(events, 20).allDeduplicated.filter(
-    (event) => !dismissedKeys.has(alertDismissSignature(event))
+    (event) =>
+      event.interventionRequired &&
+      !dismissedKeys.has(alertDismissSignature(event))
   );
 
   if (activeEvents.length === 0) return null;

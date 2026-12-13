@@ -3,6 +3,7 @@ import "server-only";
 import { logError } from "@/lib/logger";
 import { markNotificationResolved } from "@/lib/notifications/workflow-notifications-store";
 import { resolveWorkflowTask } from "@/lib/notifications/workflow-task-store";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 /**
  * Read/claim/dismissal is not business resolution.
@@ -15,11 +16,13 @@ async function bestEffortReconcile(
   context: string,
   entityId: string,
   work: () => Promise<void>
-): Promise<void> {
+): Promise<boolean> {
   try {
     await work();
+    return true;
   } catch (error) {
     logError("notification.shared_resolution_failed", { context, entityId, error });
+    return false;
   }
 }
 
@@ -49,13 +52,34 @@ export async function resolveClosedAttendanceExceptionAlerts(input: {
   branchId: string;
   exceptionId: string;
   actorStaffId: string | null;
-}): Promise<void> {
+  isTest?: boolean;
+}): Promise<{ complete: boolean }> {
+  try {
+    const source = await createAdminClient()
+      .from("attendance_exceptions")
+      .select("status, is_test")
+      .eq("id", input.exceptionId)
+      .eq("branch_id", input.branchId)
+      .maybeSingle();
+    if (
+      source.error ||
+      source.data?.status !== "resolved" ||
+      (input.isTest !== undefined && source.data.is_test !== input.isTest)
+    )
+      return { complete: false };
+  } catch (error) {
+    logError("notification.attendance_resolution_source_unverified", {
+      exceptionId: input.exceptionId,
+      error,
+    });
+    return { complete: false };
+  }
   const scope = {
     branchId: input.branchId,
     entityType: "attendance_exception" as const,
     entityId: input.exceptionId,
   };
-  await Promise.all([
+  const results = await Promise.all([
     bestEffortReconcile("attendance_staff_question", input.exceptionId, () =>
       markNotificationResolved({
         ...scope,
@@ -94,4 +118,5 @@ export async function resolveClosedAttendanceExceptionAlerts(input: {
       })
     ),
   ]);
+  return { complete: results.every(Boolean) };
 }

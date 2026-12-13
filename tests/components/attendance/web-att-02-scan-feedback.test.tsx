@@ -102,6 +102,6 @@ describe("Two-sided public scan feedback (WP-06)", () => {
       target: { value: "Family emergency" },
     });
     fireEvent.click(screen.getByRole("button", { name: /Confirm early clock-out/i }));
-    expect(onIntentionalEarlyDeparture).toHaveBeenCalledWith("Family emergency");
+    expect(onIntentionalEarlyDeparture).toHaveBeenCalledWith("Family emergency", false, "chk-1");
   });
 });

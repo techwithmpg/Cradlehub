@@ -86,8 +86,20 @@ export function CrmAttendanceWorkspace({
 
   const current = tacticalWorkspace ?? authoritativeWorkspace;
   const reviewItems = useMemo(
-    () => buildAttendanceReviewItems(current.exceptions),
-    [current.exceptions]
+    () =>
+      buildAttendanceReviewItems(current.exceptions, {
+        records: [...current.records, ...(current.exceptionRecords ?? [])],
+        scanEvents: [...current.scanEvents, ...(current.exceptionScanEvents ?? [])],
+        schedules: current.exceptionScheduleEvidence,
+      }),
+    [
+      current.exceptions,
+      current.records,
+      current.exceptionRecords,
+      current.scanEvents,
+      current.exceptionScanEvents,
+      current.exceptionScheduleEvidence,
+    ]
   );
   const staffRows = useMemo(
     () => applyCanonicalReviewToStaff(buildAttendanceStaffDiagnostics(current), reviewItems),

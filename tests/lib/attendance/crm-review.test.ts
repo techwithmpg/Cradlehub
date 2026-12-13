@@ -22,6 +22,46 @@ function exception(overrides: Partial<AttendanceException>): AttendanceException
 }
 
 describe("CRM Attendance review queue", () => {
+  it("does not invent a business date or original scan time from detection time", () => {
+    const item = buildAttendanceReviewItems([exception({})])[0]!;
+    expect(item.evidence?.businessDate).toBeNull();
+    expect(item.evidence?.originalScanAt).toBeNull();
+    expect(item.evidence?.missing).toContain("Affected business date");
+  });
+
+  it("keeps unlinked historical issues distinct instead of matching by staff alone", () => {
+    const items = buildAttendanceReviewItems([exception({ id: "one" }), exception({ id: "two" })]);
+    expect(items).toHaveLength(2);
+  });
+
+  it("uses the existing effective resolver evidence to distinguish a missing weekly schedule", () => {
+    const item = buildAttendanceReviewItems(
+      [
+        exception({
+          exception_type: "unscheduled",
+          metadata: { attendanceBusinessDate: "2026-12-12" },
+        }),
+      ],
+      {
+        schedules: [
+          {
+            exceptionId: "exception-1",
+            branchId: "branch-1",
+            staffId: "staff-1",
+            businessDate: "2026-12-12",
+            source: "none",
+            state: "NO_SCHEDULE_CONFIGURED",
+            weeklyConfigured: false,
+            weeklyDateConfigured: false,
+            windows: [],
+          },
+        ],
+      }
+    )[0]!;
+    expect(item.recommendedAction).toBe("Configure weekly schedule");
+    expect(item.diagnostic.rootCause).toBe("No weekly schedule is configured.");
+    expect(item.evidence?.businessDate).toBe("2026-12-12");
+  });
   it("does not turn timing statuses into repair incidents", () => {
     const items = buildAttendanceReviewItems([
       exception({ id: "late", exception_type: "late_clock_in" }),

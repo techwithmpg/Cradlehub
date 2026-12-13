@@ -156,7 +156,7 @@ describe("Operations Center issue model and diagnostics", () => {
       id: "configuration:service-provider:svc-prenatal-massage",
       area: "configuration",
       severity: "critical",
-      title: "Prenatal Signature Massage has no assigned provider",
+      title: 'Service "Prenatal Signature Massage" has no assigned therapists',
       resolutionKind: "provider_assignment",
       serviceId: "svc-prenatal-massage",
       serviceName: "Prenatal Signature Massage",
@@ -167,7 +167,7 @@ describe("Operations Center issue model and diagnostics", () => {
   it("keeps a device-limit incident read-only and points to the selected staff phone controls", () => {
     const result = buildOperationsIssues(attendance, null);
     expect(result[0]).toMatchObject({
-      area: "attendance",
+      area: "staff_identity",
       actionHref: "/crm/attendance?view=setup&section=phones&staffId=staff-1",
       scanIdSuffix: "4F0AF7D6",
     });
@@ -322,7 +322,6 @@ describe("Operations Center issue model and diagnostics", () => {
     expect(scans[0]!.isUnresolvedFailure).toBe(true);
   });
 
-
   it("marks DEVICE_LIMIT_REACHED scan recovered after phone replacement, closed exception, and subsequent successful scan while preserving history", () => {
     // Stage 1: Initial failure with open exception
     const openFailureData = {
@@ -412,12 +411,16 @@ describe("Operations Center issue model and diagnostics", () => {
       scanEvents: [],
     } as unknown as AttendanceWorkspaceData;
 
-    const issues = buildOperationsIssues(attendanceWithStates, setupWithSpecificServices, staffSample);
+    const issues = buildOperationsIssues(
+      attendanceWithStates,
+      setupWithSpecificServices,
+      staffSample
+    );
     expect(issues).toHaveLength(3);
 
-    const attendanceIssue = issues.find((i) => i.area === "attendance");
+    const attendanceIssue = issues.find((i) => i.id.startsWith("attendance:"));
     const configIssue = issues.find((i) => i.area === "configuration");
-    const staffIssue = issues.find((i) => i.area === "staff_identity");
+    const staffIssue = issues.find((i) => i.resolutionKind === "staff_duplicate");
 
     expect(attendanceIssue?.resolutionState).toBe("detected");
     expect(configIssue?.resolutionState).toBe("detected");

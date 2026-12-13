@@ -28,8 +28,7 @@ export type CradleFlowFilter =
 export const CRADLE_FLOW_FILTERS: { key: CradleFlowFilter; label: string }[] = [
   { key: "all", label: "Active" },
   { key: "needs_action", label: "Needs Action" },
-  { key: "not_arrived", label: "Not Arrived" },
-  { key: "waiting_arrived", label: "Waiting (Arrived)" },
+  { key: "not_arrived", label: "Booked" },
   { key: "in_service", label: "In Service" },
   { key: "ready_to_pay", label: "Ready to Pay" },
   { key: "home_service", label: "Home Service" },
@@ -75,7 +74,7 @@ export function getCradleFlowDisplayStatus(booking: CradleFlowBooking): string {
   if (booking.status === "pending" || booking.status === "pending_crm_confirmation") {
     return "Awaiting Confirmation";
   }
-  return isArrived(booking) ? "Arrived · Ready to Start" : "Booked · Not Arrived";
+  return "Booked";
 }
 
 export function getCradleFlowAttention(booking: CradleFlowBooking, now = new Date()): string[] {
@@ -167,7 +166,7 @@ export function matchesCradleFlowGroupFilter(
     case "home_service":
       return applicable.some(isHomeServiceVisit) && !isPastUnfollowed;
     case "not_arrived":
-      return group.stage === "waiting" && applicable.every((line) => !isArrived(line)) && !isPastUnfollowed;
+      return group.stage === "waiting" && applicable.some((line) => line.status === "confirmed") && !isPastUnfollowed;
     case "waiting_arrived":
       return group.stage === "waiting" && applicable.some(isArrived);
   }
@@ -197,7 +196,7 @@ export function matchesCradleFlowFilter(
     case "needs_action":
       return getCradleFlowAttention(booking).length > 0 && !pastUnfollowed;
     case "not_arrived":
-      return stage === "waiting" && !isArrived(booking) && !pastUnfollowed;
+      return stage === "waiting" && booking.status === "confirmed" && !pastUnfollowed;
     case "waiting_arrived":
       return stage === "waiting" && isArrived(booking);
     case "in_service":

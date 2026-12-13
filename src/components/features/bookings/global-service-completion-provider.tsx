@@ -1,5 +1,7 @@
 "use client";
 
+import { WorkspaceOnlyPresentation } from "@/components/features/cradle-live/workspace-only-presentation";
+
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { notifyBookingsChanged } from "@/lib/bookings/bookings-client-events";
@@ -112,6 +114,7 @@ export function GlobalServiceCompletionProvider({
   return (
     <>
       {children}
+      <WorkspaceOnlyPresentation>
       {items.length > 0 && !show ? (
         <button
           type="button"
@@ -176,6 +179,7 @@ export function GlobalServiceCompletionProvider({
           </div>
         </DialogContent>
       </Dialog>
+      </WorkspaceOnlyPresentation>
     </>
   );
 }

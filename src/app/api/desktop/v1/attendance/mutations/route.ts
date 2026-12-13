@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { verifyDesktopBearerAuth } from "@/lib/auth/desktop-bearer-auth";
+import { AttendanceCorrectionError } from "@/lib/attendance/correction-outcome";
 import {
   ensureBranchAttendanceQrPoint,
   ensureRoomQrPoints,
@@ -357,7 +358,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
         const resolutionNote = optionalString(payload, "resolutionNote");
 
-        await resolveAttendanceException({
+        const result = await resolveAttendanceException({
           ctx,
           exceptionId,
           resolutionNote,
@@ -367,7 +368,9 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
           {
             ok: true,
             action,
-            message: "Exception resolved.",
+            message: result.message,
+            resolved: result.resolved,
+            commitState: "committed",
             exceptionId,
           },
           noStore()
@@ -642,6 +645,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       {
         ok: false,
         code: "ATTENDANCE_ACTION_FAILED",
+        ...(error instanceof AttendanceCorrectionError ? { commitState: error.commitState } : {}),
         message: safeAttendanceError(
           error,
           "The Attendance action could not be completed. Please try again."

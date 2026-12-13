@@ -161,8 +161,8 @@ describe("CRM Dispatch Tab Navigation and Retention Safety", () => {
       bookingId
         ? `tab=${upcoming ? "upcoming" : "today"}&bookingId=${bookingId}`
         : upcoming
-        ? "tab=upcoming"
-        : "tab=today"
+          ? "tab=upcoming"
+          : "tab=today"
     );
     const descriptor = resolveWorkspaceModule("crm", currentPathname, currentSearch);
     const data = createMockDispatchData();
@@ -288,3 +288,4 @@ describe("CRM Dispatch Tab Navigation and Retention Safety", () => {
     expect(upcomingLinkUpcoming.getAttribute("aria-current")).toBe("page");
   });
 });
+vi.mock("server-only", () => ({}));

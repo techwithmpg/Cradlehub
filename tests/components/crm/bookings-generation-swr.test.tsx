@@ -15,6 +15,14 @@ import {
 } from "@/components/features/dashboard/retained-workspace-provider";
 
 vi.mock("server-only", () => ({}));
+// A disconnected real channel emits its own invalidation. These tests isolate
+// payment and navigation events; the Realtime bridge has separate coverage.
+vi.mock("@/lib/supabase/client", () => ({
+  createClient: () => {
+    const channel = { on: vi.fn().mockReturnThis(), subscribe: vi.fn().mockReturnThis() };
+    return { channel: () => channel, removeChannel: vi.fn() };
+  },
+}));
 
 const routerRefreshMock = vi.fn();
 const routerPushMock = vi.fn();
@@ -40,7 +48,9 @@ vi.mock("@/components/features/crm/master-sheet/use-sheet-native-references", ()
 
 vi.mock("@/components/features/bookings/administrative-booking-modal-provider", () => ({
   useAdministrativeBookingModal: () => ({ openBookingModal: vi.fn() }),
-  OpenAdministrativeBookingButton: ({ children }: { children: React.ReactNode }) => <button>{children}</button>,
+  OpenAdministrativeBookingButton: ({ children }: { children: React.ReactNode }) => (
+    <button>{children}</button>
+  ),
 }));
 
 type RefreshActionFn = (params?: {
@@ -154,8 +164,7 @@ describe("CrmBookingsView generation-aware operational lifecycle", () => {
     }
     const cache = options?.cache ?? new Map();
     const refreshAction =
-      options?.refreshAction ??
-      vi.fn(async () => makeBookingsOperationalData());
+      options?.refreshAction ?? vi.fn(async () => makeBookingsOperationalData());
     const initialData =
       options?.initialData ??
       makeBookingsOperationalData([
@@ -167,10 +176,7 @@ describe("CrmBookingsView generation-aware operational lifecycle", () => {
       <SWRConfig value={{ provider: () => cache }}>
         <WorkspaceSWRScopeContext.Provider value={scopeKey}>
           <WorkspaceGenerationContext.Provider value={store}>
-            <CrmBookingsView
-              initialData={initialData}
-              refreshAction={refreshAction}
-            />
+            <CrmBookingsView initialData={initialData} refreshAction={refreshAction} />
           </WorkspaceGenerationContext.Provider>
         </WorkspaceSWRScopeContext.Provider>
       </SWRConfig>
@@ -187,10 +193,7 @@ describe("CrmBookingsView generation-aware operational lifecycle", () => {
         <SWRConfig value={{ provider: () => cache }}>
           <WorkspaceSWRScopeContext.Provider value={scopeKey}>
             <WorkspaceGenerationContext.Provider value={store}>
-              <CrmBookingsView
-                initialData={initialData}
-                refreshAction={refreshAction}
-              />
+              <CrmBookingsView initialData={initialData} refreshAction={refreshAction} />
             </WorkspaceGenerationContext.Provider>
           </WorkspaceSWRScopeContext.Provider>
         </SWRConfig>
@@ -361,7 +364,9 @@ describe("CrmBookingsView generation-aware operational lifecycle", () => {
 
     // Error UI with retry button is visible
     expect(await screen.findByRole("alert")).toBeTruthy();
-    expect(screen.getByText("Bookings could not refresh. Showing the last loaded data.")).toBeTruthy();
+    expect(
+      screen.getByText("Bookings could not refresh. Showing the last loaded data.")
+    ).toBeTruthy();
     const retryButton = screen.getByRole("button", { name: "Retry" });
     expect(retryButton).toBeTruthy();
 
@@ -437,8 +442,16 @@ describe("CrmBookingsView generation-aware operational lifecycle", () => {
     const d = deferred<CrmBookingsOperationalData>();
     const refreshAction = vi.fn().mockReturnValue(d.promise);
     const initialData = makeBookingsOperationalData([
-      { id: "b-1", order_id: "ord-1", customers: { id: "c-1", full_name: "Alice Stable", phone: "111" } },
-      { id: "b-2", order_id: "ord-2", customers: { id: "c-2", full_name: "Bob Second", phone: "222" } },
+      {
+        id: "b-1",
+        order_id: "ord-1",
+        customers: { id: "c-1", full_name: "Alice Stable", phone: "111" },
+      },
+      {
+        id: "b-2",
+        order_id: "ord-2",
+        customers: { id: "c-2", full_name: "Bob Second", phone: "222" },
+      },
     ]);
     const { store } = await renderView({ refreshAction, initialData });
 
@@ -459,8 +472,16 @@ describe("CrmBookingsView generation-aware operational lifecycle", () => {
     await act(async () => {
       d.resolve(
         makeBookingsOperationalData([
-          { id: "b-1", order_id: "ord-1", customers: { id: "c-1", full_name: "Alice Stable", phone: "111" } },
-          { id: "b-2", order_id: "ord-2", customers: { id: "c-2", full_name: "Bob Second (Updated)", phone: "222" } },
+          {
+            id: "b-1",
+            order_id: "ord-1",
+            customers: { id: "c-1", full_name: "Alice Stable", phone: "111" },
+          },
+          {
+            id: "b-2",
+            order_id: "ord-2",
+            customers: { id: "c-2", full_name: "Bob Second (Updated)", phone: "222" },
+          },
         ])
       );
     });
@@ -477,8 +498,16 @@ describe("CrmBookingsView generation-aware operational lifecycle", () => {
     const d = deferred<CrmBookingsOperationalData>();
     const refreshAction = vi.fn().mockReturnValue(d.promise);
     const initialData = makeBookingsOperationalData([
-      { id: "b-1", order_id: "ord-1", customers: { id: "c-1", full_name: "Alice First", phone: "111" } },
-      { id: "b-2", order_id: "ord-2", customers: { id: "c-2", full_name: "Bob ToDisappear", phone: "222" } },
+      {
+        id: "b-1",
+        order_id: "ord-1",
+        customers: { id: "c-1", full_name: "Alice First", phone: "111" },
+      },
+      {
+        id: "b-2",
+        order_id: "ord-2",
+        customers: { id: "c-2", full_name: "Bob ToDisappear", phone: "222" },
+      },
     ]);
     const { store } = await renderView({ refreshAction, initialData });
 
@@ -496,7 +525,11 @@ describe("CrmBookingsView generation-aware operational lifecycle", () => {
     await act(async () => {
       d.resolve(
         makeBookingsOperationalData([
-          { id: "b-1", order_id: "ord-1", customers: { id: "c-1", full_name: "Alice First", phone: "111" } },
+          {
+            id: "b-1",
+            order_id: "ord-1",
+            customers: { id: "c-1", full_name: "Alice First", phone: "111" },
+          },
         ])
       );
     });
@@ -510,13 +543,15 @@ describe("CrmBookingsView generation-aware operational lifecycle", () => {
 
   it("11. cache isolation: different branch/user scope does not share SWR data", async () => {
     const store = createWorkspaceGenerationStore();
-    const initialA = makeBookingsOperationalData([
-      { id: "b-a", customers: { id: "c-a", full_name: "Branch A Booking", phone: "1" } },
-    ], { branchId: "branch-a" });
+    const initialA = makeBookingsOperationalData(
+      [{ id: "b-a", customers: { id: "c-a", full_name: "Branch A Booking", phone: "1" } }],
+      { branchId: "branch-a" }
+    );
 
-    const initialB = makeBookingsOperationalData([
-      { id: "b-b", customers: { id: "c-b", full_name: "Branch B Booking", phone: "2" } },
-    ], { branchId: "branch-b" });
+    const initialB = makeBookingsOperationalData(
+      [{ id: "b-b", customers: { id: "c-b", full_name: "Branch B Booking", phone: "2" } }],
+      { branchId: "branch-b" }
+    );
 
     // Render Branch A
     const viewA = await renderView({
@@ -538,11 +573,13 @@ describe("CrmBookingsView generation-aware operational lifecycle", () => {
   });
 
   it("12. upcoming mode changes request identity and fetches multi-day dataset", async () => {
-    const refreshAction = vi.fn().mockResolvedValue(
-      makeBookingsOperationalData([
-        { id: "b-up-1", customers: { id: "c-u1", full_name: "Upcoming Customer", phone: "3" } },
-      ])
-    );
+    const refreshAction = vi
+      .fn()
+      .mockResolvedValue(
+        makeBookingsOperationalData([
+          { id: "b-up-1", customers: { id: "c-u1", full_name: "Upcoming Customer", phone: "3" } },
+        ])
+      );
 
     const initialData = makeBookingsOperationalData([
       { id: "b-1", customers: { id: "c-1", full_name: "Alice Smith", phone: "111" } },
@@ -556,10 +593,7 @@ describe("CrmBookingsView generation-aware operational lifecycle", () => {
       <SWRConfig value={{ provider: () => cache }}>
         <WorkspaceSWRScopeContext.Provider value="user-1:crm:branch-a:crm-bookings">
           <WorkspaceGenerationContext.Provider value={store}>
-            <CrmBookingsView
-              initialData={initialData}
-              refreshAction={refreshAction}
-            />
+            <CrmBookingsView initialData={initialData} refreshAction={refreshAction} />
           </WorkspaceGenerationContext.Provider>
         </WorkspaceSWRScopeContext.Provider>
       </SWRConfig>
@@ -567,9 +601,7 @@ describe("CrmBookingsView generation-aware operational lifecycle", () => {
 
     // Request key changed from daily to upcoming -> triggers invalidation and reconciliation!
     await waitFor(() => {
-      expect(refreshAction).toHaveBeenCalledWith(
-        expect.objectContaining({ upcoming: true })
-      );
+      expect(refreshAction).toHaveBeenCalledWith(expect.objectContaining({ upcoming: true }));
     });
     await waitFor(() => {
       expect(screen.getAllByText("Upcoming Customer").length).toBeGreaterThan(0);
@@ -595,7 +627,9 @@ describe("CrmBookingsView generation-aware operational lifecycle", () => {
 
     // Dispatch the window event directly
     act(() => {
-      window.dispatchEvent(new CustomEvent(BOOKINGS_CHANGED_EVENT, { detail: { bookingId: "b-1" } }));
+      window.dispatchEvent(
+        new CustomEvent(BOOKINGS_CHANGED_EVENT, { detail: { bookingId: "b-1" } })
+      );
     });
 
     // CrmBookingsView no longer has its own window listener calling fetcher directly!
@@ -675,8 +709,7 @@ describe("CrmBookingsView generation-aware operational lifecycle", () => {
     }
     const cache = new Map();
     const refreshAction =
-      options?.refreshAction ??
-      vi.fn(async () => makeBookingsOperationalData());
+      options?.refreshAction ?? vi.fn(async () => makeBookingsOperationalData());
     const initialData =
       options?.initialData ??
       makeBookingsOperationalData([
@@ -690,8 +723,7 @@ describe("CrmBookingsView generation-aware operational lifecycle", () => {
           customers: { id: "c-1", full_name: "Alice Unpaid", phone: "111" },
         },
       ]);
-    const paymentAction =
-      options?.paymentAction ?? vi.fn(async () => ({ success: true }));
+    const paymentAction = options?.paymentAction ?? vi.fn(async () => ({ success: true }));
 
     const utils = render(
       <SWRConfig value={{ provider: () => cache }}>
@@ -732,7 +764,8 @@ describe("CrmBookingsView generation-aware operational lifecycle", () => {
     expect(screen.getAllByText("Alice Unpaid").length).toBeGreaterThan(0);
 
     // Click the Manage payment trigger in SelectedBookingPaymentRow to open quick pay menu
-    const payTrigger = screen.getByRole("button", { name: /Manage/i });
+    fireEvent.click(screen.getAllByText("Alice Unpaid")[0]!);
+    const payTrigger = screen.getByRole("button", { name: "Payment ▾" });
     fireEvent.click(payTrigger);
 
     // Click Cash quick pay option
@@ -779,7 +812,7 @@ describe("CrmBookingsView generation-aware operational lifecycle", () => {
     await waitFor(() => {
       expect(screen.getAllByText("Alice Paid Authoritative").length).toBeGreaterThan(0);
     });
-    expect(refreshAction).toHaveBeenCalledTimes(1);
+    expect(refreshAction, JSON.stringify(refreshAction.mock.calls)).toHaveBeenCalledTimes(1);
   });
 
   it("17. integration: failed payment triggers zero false state updates and zero reconciliations", async () => {
@@ -795,7 +828,8 @@ describe("CrmBookingsView generation-aware operational lifecycle", () => {
     expect(refreshAction).not.toHaveBeenCalled();
 
     // Click Manage payment trigger
-    const payTrigger = screen.getByRole("button", { name: /Manage/i });
+    fireEvent.click(screen.getAllByText("Alice Unpaid")[0]!);
+    const payTrigger = screen.getByRole("button", { name: "Payment ▾" });
     fireEvent.click(payTrigger);
 
     // Click Card quick pay option
@@ -829,7 +863,8 @@ describe("CrmBookingsView generation-aware operational lifecycle", () => {
     expect(screen.getAllByText("Alice Unpaid").length).toBeGreaterThan(0);
 
     // In mobile table, PrimaryRowAction renders Review Payment trigger
-    const payTrigger = screen.getByRole("button", { name: /Review Payment/i });
+    fireEvent.click(screen.getAllByText("Alice Unpaid")[0]!);
+    const payTrigger = screen.getByRole("button", { name: "Payment ▾" });
     fireEvent.click(payTrigger);
 
     // Click Cash quick pay
@@ -876,8 +911,16 @@ describe("CrmBookingsView generation-aware operational lifecycle", () => {
   it("19. selection change inside loaded dataset triggers zero authoritative reads across A -> B -> A with searchParams synchronization", async () => {
     const refreshAction = vi.fn().mockResolvedValue(makeBookingsOperationalData());
     const initialData = makeBookingsOperationalData([
-      { id: "b-1", order_id: "ord-1", customers: { id: "c-1", full_name: "Alice Alpha", phone: "111" } },
-      { id: "b-2", order_id: "ord-2", customers: { id: "c-2", full_name: "Bob Beta", phone: "222" } },
+      {
+        id: "b-1",
+        order_id: "ord-1",
+        customers: { id: "c-1", full_name: "Alice Alpha", phone: "111" },
+      },
+      {
+        id: "b-2",
+        order_id: "ord-2",
+        customers: { id: "c-2", full_name: "Bob Beta", phone: "222" },
+      },
     ]);
 
     const { rerenderWithSearch } = await renderView({ refreshAction, initialData });
@@ -934,14 +977,34 @@ describe("CrmBookingsView generation-aware operational lifecycle", () => {
   it("20. direct/deep-link to an unloaded bookingId triggers authoritative inclusion reconciliation", async () => {
     const refreshAction = vi.fn().mockResolvedValue(
       makeBookingsOperationalData([
-        { id: "b-1", order_id: "ord-1", customers: { id: "c-1", full_name: "Alice Alpha", phone: "111" } },
-        { id: "b-2", order_id: "ord-2", customers: { id: "c-2", full_name: "Bob Beta", phone: "222" } },
-        { id: "b-unloaded", order_id: "ord-3", customers: { id: "c-3", full_name: "Charlie Unloaded", phone: "333" } },
+        {
+          id: "b-1",
+          order_id: "ord-1",
+          customers: { id: "c-1", full_name: "Alice Alpha", phone: "111" },
+        },
+        {
+          id: "b-2",
+          order_id: "ord-2",
+          customers: { id: "c-2", full_name: "Bob Beta", phone: "222" },
+        },
+        {
+          id: "b-unloaded",
+          order_id: "ord-3",
+          customers: { id: "c-3", full_name: "Charlie Unloaded", phone: "333" },
+        },
       ])
     );
     const initialData = makeBookingsOperationalData([
-      { id: "b-1", order_id: "ord-1", customers: { id: "c-1", full_name: "Alice Alpha", phone: "111" } },
-      { id: "b-2", order_id: "ord-2", customers: { id: "c-2", full_name: "Bob Beta", phone: "222" } },
+      {
+        id: "b-1",
+        order_id: "ord-1",
+        customers: { id: "c-1", full_name: "Alice Alpha", phone: "111" },
+      },
+      {
+        id: "b-2",
+        order_id: "ord-2",
+        customers: { id: "c-2", full_name: "Bob Beta", phone: "222" },
+      },
     ]);
 
     const { rerenderWithSearch } = await renderView({ refreshAction, initialData });
@@ -972,29 +1035,41 @@ describe("CrmBookingsView generation-aware operational lifecycle", () => {
   it("21. workspace and modal state survive row selection and searchParams updates without remounting", async () => {
     const refreshAction = vi.fn().mockResolvedValue(makeBookingsOperationalData());
     const initialData = makeBookingsOperationalData([
-      { id: "b-1", order_id: "ord-1", customers: { id: "c-1", full_name: "Alice Alpha", phone: "111" } },
-      { id: "b-2", order_id: "ord-2", customers: { id: "c-2", full_name: "Bob Beta", phone: "222" } },
+      {
+        id: "b-1",
+        order_id: "ord-1",
+        customers: { id: "c-1", full_name: "Alice Alpha", phone: "111" },
+      },
+      {
+        id: "b-2",
+        order_id: "ord-2",
+        customers: { id: "c-2", full_name: "Bob Beta", phone: "222" },
+      },
     ]);
 
     const { rerenderWithSearch } = await renderView({ refreshAction, initialData });
 
     // Open Reschedule modal from quick actions for the currently selected booking
-    const rescheduleButton = screen.getByRole("button", { name: /Reschedule/i });
-    fireEvent.click(rescheduleButton);
+    fireEvent.click(screen.getAllByText("Alice Alpha")[0]!);
 
     // Verify modal is open in DOM
     expect(screen.getByRole("dialog")).toBeTruthy();
-    expect(screen.getByText("Reschedule Booking")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Booking Details" })).toBeTruthy();
 
     // Simulate searchParams update (e.g. user selected Bob)
     rerenderWithSearch("?bookingId=b-2");
 
     // Assert: Modal is NOT destroyed because workspace did not remount!
     expect(screen.getByRole("dialog")).toBeTruthy();
-    expect(screen.getByText("Reschedule Booking")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Booking Details" })).toBeTruthy();
 
     // Zero network requests
     expect(refreshAction).not.toHaveBeenCalled();
   });
 });
 
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-10-13T01:00:00Z"));
+});
+afterEach(() => vi.useRealTimers());

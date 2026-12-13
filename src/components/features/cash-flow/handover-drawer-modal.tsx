@@ -1,7 +1,13 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
-import { createBrowserClient } from "@supabase/ssr";
+import React, { useRef, useState } from "react";
+import { useHandoverCandidates } from "@/lib/cash-flow/use-handover-candidates";
+import {
+  clearPinnedIdempotencyKey,
+  resolvePinnedIdempotencyKey,
+  type PinnedAttemptState,
+} from "@/lib/idempotency/pinned-attempt";
+import { notifyBookingsChanged } from "@/lib/bookings/bookings-client-events";
 import { ArrowLeftRight, Loader2, X } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { handoverCashSessionAction } from "@/lib/cash-flow/cash-flow-actions";
@@ -16,7 +22,17 @@ interface HandoverDrawerModalProps {
   onSuccess: (handoverId?: string) => void;
 }
 
-export function HandoverDrawerModal({
+export function HandoverDrawerModal(props: HandoverDrawerModalProps) {
+  if (!props.open || !props.session) return null;
+  return (
+    <HandoverDrawerContent
+      key={`${props.session.branchId}:${props.session.id}:${props.session.currentCustodianId ?? props.session.openedBy}`}
+      {...props}
+    />
+  );
+}
+
+function HandoverDrawerContent({
   open,
   onOpenChange,
   session,
@@ -25,51 +41,24 @@ export function HandoverDrawerModal({
 }: HandoverDrawerModalProps) {
   const currentCustodianId = session?.currentCustodianId || session?.openedBy || "";
   const currentCustodianName = session?.currentCustodianName || session?.openedByName || "Staff";
-  const supabase = useMemo(() => createBrowserClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-  ), []);
-  const [candidates, setCandidates] = useState<{ branchId: string; rows: Array<{ id: string; name: string }> } | null>(null);
-
-  useEffect(() => {
-    if (!open || !session?.branchId) return;
-    let cancelled = false;
-    const loadAttendance = async () => {
-      const { data, error } = await supabase.rpc("list_cash_handover_candidates", {
-        p_branch_id: session.branchId,
-      });
-      if (!cancelled) setCandidates({
-        branchId: session.branchId,
-        rows: error ? [] : (data ?? []) as Array<{ id: string; name: string }>,
-      });
-    };
-    void loadAttendance();
-    return () => { cancelled = true; };
-  }, [open, session?.branchId, supabase]);
-
-  // The canonical RPC includes approved receiving-branch custodians who may
-  // not appear in the branch-local staffOptions passed by Cash Flow.
-  const eligibleStaff = useMemo(() => {
-    return candidates && candidates.branchId === session?.branchId
-      ? candidates.rows.filter((s) => s.id !== currentCustodianId)
-      : [];
-  }, [candidates, currentCustodianId, session?.branchId]);
+  const candidates = useHandoverCandidates(
+    session?.branchId,
+    `${session?.id}:${currentCustodianId}`,
+    open
+  );
+  const eligibleStaff = candidates.rows.filter((member) => member.id !== currentCustodianId);
 
   const [nextStaffId, setNextStaffId] = useState("");
   const selectedStaffId = eligibleStaff.some((member) => member.id === nextStaffId)
     ? nextStaffId
-    : eligibleStaff.find((member) => member.id === preferredIncomingStaffId)?.id ?? "";
+    : (eligibleStaff.find((member) => member.id === preferredIncomingStaffId)?.id ?? "");
   const [physicalCount, setPhysicalCount] = useState("");
   const [notes, setNotes] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Generate unique idempotency key per modal opening
-  const [idempotencyKey] = useState(() =>
-    typeof crypto !== "undefined" && crypto.randomUUID
-      ? crypto.randomUUID()
-      : `handover-${Date.now()}-${Math.random().toString(36).slice(2)}`
-  );
+  const attempt = useRef<PinnedAttemptState | null>(null);
+  const submitting = useRef(false);
 
   if (!open || !session) return null;
 
@@ -77,38 +66,50 @@ export function HandoverDrawerModal({
   const hasCount = physicalCount.trim() !== "" && Number.isFinite(counted) && counted >= 0;
   const variance = hasCount ? counted - session.expectedCash : 0;
 
-  const canSubmit = !!session.id && !!selectedStaffId && hasCount && !isSubmitting;
+  const canSubmit =
+    candidates.status === "ready" && !!session.id && !!selectedStaffId && hasCount && !isSubmitting;
 
   const formatPeso = (val: number) =>
     `₱${val.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!canSubmit) return;
+    if (!canSubmit || submitting.current) return;
+    submitting.current = true;
 
     setError(null);
     setIsSubmitting(true);
 
     try {
-      const result = await handoverCashSessionAction({
+      const payload = {
         sessionId: session.id,
         incomingCustodianId: selectedStaffId,
         countedCash: counted,
         notes: notes.trim() || undefined,
-        idempotencyKey,
+      };
+      const result = await handoverCashSessionAction({
+        ...payload,
+        idempotencyKey: resolvePinnedIdempotencyKey(attempt, "drawer_handover", payload),
       });
 
       if (!result.ok) {
         setError(result.error || "Unable to complete handover.");
+        candidates.refresh();
         return;
       }
 
+      clearPinnedIdempotencyKey(attempt);
+      notifyBookingsChanged();
       onOpenChange(false);
       onSuccess(result.handover?.id);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Unable to complete handover.");
+    } catch {
+      setError(
+        "The handover could not be confirmed. Refresh the drawer to verify custody before retrying with the same details."
+      );
+      candidates.refresh();
     } finally {
       setIsSubmitting(false);
+      submitting.current = false;
     }
   };
 
@@ -198,12 +199,13 @@ export function HandoverDrawerModal({
           {/* Live Variance Display */}
           {hasCount && (
             <div
-              className={`rounded-xl border p-3 text-xs flex justify-between items-center ${variance === 0
-                ? "border-emerald-200 bg-emerald-50 text-emerald-900"
-                : variance > 0
-                  ? "border-blue-200 bg-blue-50 text-blue-900"
-                  : "border-amber-200 bg-amber-50 text-amber-900"
-                }`}
+              className={`rounded-xl border p-3 text-xs flex justify-between items-center ${
+                variance === 0
+                  ? "border-emerald-200 bg-emerald-50 text-emerald-900"
+                  : variance > 0
+                    ? "border-blue-200 bg-blue-50 text-blue-900"
+                    : "border-amber-200 bg-amber-50 text-amber-900"
+              }`}
             >
               <span className="font-medium">
                 {variance === 0
@@ -227,11 +229,16 @@ export function HandoverDrawerModal({
               Next CSR / Custodian <span className="text-rose-500">*</span>
             </label>
 
-            {candidates?.branchId !== session.branchId ? (
+            {candidates.status === "loading" ? (
               <p className="text-xs text-[#6B5D52]">Checking current shift and attendance…</p>
+            ) : candidates.status === "error" ? (
+              <p role="alert" className="text-xs text-rose-800">
+                {candidates.message}
+              </p>
             ) : eligibleStaff.length === 0 ? (
               <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 p-2.5 rounded-lg">
-                No other eligible cash custodian has an active shift and attendance for this branch.
+                No eligible incoming cashier is currently clocked in for an active shift at this
+                branch.
               </p>
             ) : (
               <select
@@ -249,6 +256,14 @@ export function HandoverDrawerModal({
                 ))}
               </select>
             )}
+            <button
+              type="button"
+              disabled={isSubmitting || candidates.status === "loading"}
+              onClick={candidates.refresh}
+              className="mt-2 text-xs underline"
+            >
+              Refresh eligibility
+            </button>
           </div>
 
           {/* Optional Notes */}

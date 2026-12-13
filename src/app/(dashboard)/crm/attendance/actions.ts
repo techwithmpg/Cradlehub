@@ -1,6 +1,17 @@
 "use server";
 
+import {
+  applyVerifiedQuickAttendanceFix,
+  type QuickAttendanceFixInput,
+} from "@/lib/attendance/quick-fix-service";
+import {
+  attendanceFailureState,
+  type AttendanceCommitState,
+} from "@/lib/attendance/correction-outcome";
+
 import { headers } from "next/headers";
+import { invalidateCrmWorkspace } from "@/lib/cache/cache-tags";
+import { scheduleBranchOptimizationReevaluation } from "@/lib/optimization/auto-reevaluate";
 import {
   completeDueServiceSessionsNow,
   createDeviceActivationLink,
@@ -9,6 +20,7 @@ import {
   ensureRoomQrPoints,
   getAttendanceActionContext,
   getAttendanceHistoryData,
+  getAttendanceSettingsReadOnly,
   getAttendanceWorkspaceData,
   resolveAttendanceException,
   reviewAttendanceException,
@@ -49,7 +61,7 @@ import { createOrUpdateNotification } from "@/lib/notifications/workflow-notific
 import { createOrUpdateWorkflowTask } from "@/lib/notifications/workflow-task-store";
 
 export type AttendanceActionResult =
-  | { ok: false; tab?: AttendanceTab; message: string }
+  | { ok: false; tab?: AttendanceTab; message: string; commitState?: AttendanceCommitState }
   | { ok: true; kind: "attendance_qr"; tab: "qr"; message: string; qrPoint: AttendanceQrPoint }
   | {
       ok: true;
@@ -71,6 +83,7 @@ export type AttendanceActionResult =
   | {
       ok: true;
       kind: "exception_resolved";
+      commitState?: AttendanceCommitState;
       tab: "exceptions";
       message: string;
       exceptionId: string;
@@ -89,7 +102,13 @@ export type AttendanceActionResult =
       message: string;
       exceptionId: string;
     }
-  | { ok: true; kind: "attendance_correction"; tab: "exceptions"; message: string }
+  | {
+      ok: true;
+      kind: "attendance_correction";
+      tab: "exceptions";
+      message: string;
+      commitState?: AttendanceCommitState;
+    }
   | {
       ok: true;
       kind: "attendance_rules";
@@ -480,13 +499,37 @@ export async function resolveAttendanceExceptionAction(
   }
 
   try {
-    await resolveAttendanceException({ ctx: context.ctx, exceptionId, resolutionNote });
-    revalidateAttendanceSurfaces();
+    const result = await resolveAttendanceException({
+      ctx: context.ctx,
+      exceptionId,
+      resolutionNote,
+    });
+    try {
+      revalidateAttendanceSurfaces({ includeOperationalReadiness: true });
+      invalidateCrmWorkspace(context.ctx.branchId);
+    } catch {
+      return {
+        ok: true,
+        kind: "attendance_correction",
+        tab: "exceptions",
+        commitState: "committed",
+        message: result.message + " Refresh failed after commit. Reload before retrying.",
+      };
+    }
+    if (!result.resolved)
+      return {
+        ok: true,
+        kind: "attendance_correction",
+        tab: "exceptions",
+        commitState: "committed",
+        message: result.message,
+      };
     return {
       ok: true,
       kind: "exception_resolved",
       tab: "exceptions",
-      message: "Exception resolved.",
+      message: result.message,
+      commitState: "committed",
       exceptionId,
     };
   } catch (error) {
@@ -494,6 +537,7 @@ export async function resolveAttendanceExceptionAction(
       ok: false,
       tab: "exceptions",
       message: safeError(error, "Could not resolve the exception."),
+      commitState: attendanceFailureState(error),
     };
   }
 }
@@ -507,7 +551,18 @@ export async function reviewAttendanceExceptionAction(
   if (!exceptionId) return { ok: false, tab: "exceptions", message: "Exception ID is missing." };
   try {
     await reviewAttendanceException({ ctx: context.ctx, exceptionId });
-    revalidateAttendanceSurfaces();
+    try {
+      revalidateAttendanceSurfaces();
+    } catch {
+      return {
+        ok: true,
+        kind: "exception_reviewed",
+        tab: "exceptions",
+        exceptionId,
+        message:
+          "Acknowledgement committed; the issue stays open. Refresh failed; reload before retrying.",
+      };
+    }
     return {
       ok: true,
       kind: "exception_reviewed",
@@ -777,7 +832,23 @@ export async function applyAttendanceCorrectionAction(
       ctx: context.ctx,
       input,
     });
-    revalidateAttendanceSurfaces();
+    try {
+      revalidateAttendanceSurfaces({ includeOperationalReadiness: true });
+      invalidateCrmWorkspace(context.ctx.branchId);
+      scheduleBranchOptimizationReevaluation({
+        branchId: context.ctx.branchId,
+        actorStaffId: context.ctx.actorStaffId,
+        reason: "attendance_correction_committed",
+      });
+    } catch {
+      return {
+        ok: true,
+        kind: "attendance_correction",
+        tab: "exceptions",
+        message:
+          result.message + " Correction committed, but refresh failed. Reload before retrying.",
+      };
+    }
     return {
       ok: true,
       kind: "attendance_correction",
@@ -791,6 +862,7 @@ export async function applyAttendanceCorrectionAction(
       ok: false,
       tab: "exceptions",
       message: safeError(error, "Could not apply the attendance correction."),
+      commitState: attendanceFailureState(error),
     };
   }
 }
@@ -910,117 +982,42 @@ export async function bulkResolveAttendanceExceptionsAction(input?: {
   return {
     ok: true,
     clearedCount: count,
-    message: count > 0 ? `Cleared ${count} attendance review item(s).` : "All items are already clear.",
+    message:
+      count > 0 ? `Cleared ${count} attendance review item(s).` : "All items are already clear.",
   };
 }
 
-export async function quickFixAttendanceExceptionAction(input: {
-  exceptionId: string;
-  staffId?: string | null;
-  checkinId?: string | null;
-  scanTimeIso?: string | null;
-  mode: "confirm_clock_in" | "confirm_clock_out" | "sync_and_close" | "dismiss_invalid";
-}): Promise<{ ok: boolean; message: string }> {
+export async function quickFixAttendanceExceptionAction(
+  input: QuickAttendanceFixInput
+): Promise<{ ok: boolean; message: string; commitState?: AttendanceCommitState }> {
   const context = await getContextOrResult("exceptions");
   if ("result" in context) return { ok: false, message: context.result.message };
-
-  const admin = createAdminClient();
-  const now = new Date().toISOString();
-  const effectiveTime = input.scanTimeIso || now;
-
   try {
-    if (input.mode === "confirm_clock_in" && input.staffId) {
-      await applyAttendanceCorrection({
-        ctx: context.ctx,
-        input: {
-          branchId: context.ctx.branchId,
-          actionType: "set_manual_clock_in",
-          exceptionId: input.exceptionId,
-          checkinId: input.checkinId,
-          staffId: input.staffId,
-          manualClockInAt: effectiveTime,
-          reason: "Confirmed as Clock-In by Front Desk",
-        },
-      }).catch(async () => {
-        await applyAttendanceCorrection({
-          ctx: context.ctx,
-          input: {
-            branchId: context.ctx.branchId,
-            actionType: "rebuild_from_scans",
-            exceptionId: input.exceptionId,
-            checkinId: input.checkinId,
-            staffId: input.staffId,
-            reason: "Synced Clock-In by Front Desk",
-          },
-        }).catch(() => undefined);
+    const result = await applyVerifiedQuickAttendanceFix(context.ctx, input);
+    try {
+      revalidateAttendanceSurfaces({ includeOperationalReadiness: true });
+      invalidateCrmWorkspace(context.ctx.branchId);
+      scheduleBranchOptimizationReevaluation({
+        branchId: context.ctx.branchId,
+        actorStaffId: context.ctx.actorStaffId,
+        reason: "attendance_evidence_correction_committed",
       });
-    } else if (input.mode === "confirm_clock_out" && input.staffId) {
-      const { data: openCheckin } = await admin
-        .from("staff_shift_checkins")
-        .select("id")
-        .eq("branch_id", context.ctx.branchId)
-        .eq("staff_id", input.staffId)
-        .is("checked_out_at", null)
-        .order("checked_in_at", { ascending: false })
-        .limit(1)
-        .maybeSingle();
-
-      const targetCheckinId = input.checkinId ?? openCheckin?.id ?? null;
-      if (targetCheckinId) {
-        await admin
-          .from("staff_shift_checkins")
-          .update({
-            checked_out_at: effectiveTime,
-            status: "checked_out",
-          })
-          .eq("id", targetCheckinId);
-      }
-    } else if (input.mode === "sync_and_close" && input.staffId) {
-      await applyAttendanceCorrection({
-        ctx: context.ctx,
-        input: {
-          branchId: context.ctx.branchId,
-          actionType: "rebuild_from_scans",
-          exceptionId: input.exceptionId,
-          checkinId: input.checkinId,
-          staffId: input.staffId,
-          reason: "Synced attendance record from saved scans by Front Desk",
-        },
-      }).catch(() => undefined);
+    } catch {
+      return {
+        ok: true,
+        commitState: "committed",
+        message:
+          result.message +
+          " Correction saved, but refresh failed. Reload Attendance before retrying.",
+      };
     }
-
-    await admin
-      .from("attendance_exceptions")
-      .update({
-        status: "resolved",
-        resolution_status: "resolved",
-        resolved_at: now,
-        resolved_by: context.ctx.actorStaffId,
-        resolution_note:
-          input.mode === "confirm_clock_in"
-            ? "Confirmed as Clock-In by Front Desk"
-            : input.mode === "confirm_clock_out"
-              ? "Confirmed as Clock-Out by Front Desk"
-              : input.mode === "sync_and_close"
-                ? "Attendance record synced & approved by Front Desk"
-                : "Dismissed as duplicate/invalid scan by Front Desk",
-      })
-      .eq("id", input.exceptionId);
-
-    revalidateAttendanceSurfaces();
-    return {
-      ok: true,
-      message:
-        input.mode === "confirm_clock_in"
-          ? "Clock-in time confirmed and issue resolved."
-          : input.mode === "confirm_clock_out"
-            ? "Shift clocked out and issue resolved."
-            : input.mode === "sync_and_close"
-              ? "Attendance record synced and issue resolved."
-              : "Scan dismissed and removed from review.",
-    };
+    return { ok: true, commitState: "committed", message: result.message };
   } catch (error) {
-    return { ok: false, message: safeError(error, "Could not complete quick fix.") };
+    return {
+      ok: false,
+      message: safeError(error, "Could not complete quick fix."),
+      commitState: attendanceFailureState(error),
+    };
   }
 }
 
@@ -1030,8 +1027,26 @@ export async function resetStaffPhoneAndNotifyAction(input: {
 }): Promise<{ ok: boolean; activationUrl?: string; message: string }> {
   const context = await getContextOrResult("devices");
   if ("result" in context) return { ok: false, message: context.result.message };
-
+  let recoveryPrepared = false;
+  let preparedActivationUrl: string | undefined;
   try {
+    const settings = await getAttendanceSettingsReadOnly(context.ctx.branchId);
+    if (input.exceptionId) {
+      const issue = await createAdminClient()
+        .from("attendance_exceptions")
+        .select("id")
+        .eq("id", input.exceptionId)
+        .eq("branch_id", context.ctx.branchId)
+        .eq("staff_id", input.staffId)
+        .eq("is_test", settings.test_mode_enabled)
+        .eq("status", "open")
+        .maybeSingle();
+      if (issue.error || !issue.data)
+        return {
+          ok: false,
+          message: "The phone issue does not match this staff member and branch.",
+        };
+    }
     const origin = await getOrigin();
     const recovery = await generateAttendanceDeviceRecoveryOperation({
       ctx: context.ctx,
@@ -1046,10 +1061,12 @@ export async function resetStaffPhoneAndNotifyAction(input: {
     });
 
     const activationUrl = recovery.recoveryUrl ?? undefined;
+    recoveryPrepared = true;
+    preparedActivationUrl = activationUrl;
     const actionHref =
       activationUrl && activationUrl.startsWith("http")
         ? new URL(activationUrl).pathname + new URL(activationUrl).search
-        : activationUrl ?? "/staff-portal/attendance";
+        : (activationUrl ?? "/staff-portal/attendance");
 
     await createOrUpdateNotification({
       branchId: context.ctx.branchId,
@@ -1069,25 +1086,43 @@ export async function resetStaffPhoneAndNotifyAction(input: {
 
     if (input.exceptionId) {
       const admin = createAdminClient();
-      await admin
+      const followup = await admin
         .from("attendance_exceptions")
         .update({
-          status: "resolved",
-          resolution_status: "resolved",
-          resolved_at: new Date().toISOString(),
-          resolved_by: context.ctx.actorStaffId,
-          resolution_note: "Phone reset and reconnect link sent to staff portal.",
+          resolution_status: "waiting_for_staff",
+          staff_response_required: true,
+          resolution_note:
+            "Reconnect request prepared; issue remains open until the registered phone is verified.",
         })
-        .eq("id", input.exceptionId);
+        .eq("id", input.exceptionId)
+        .eq("branch_id", context.ctx.branchId)
+        .eq("staff_id", input.staffId)
+        .eq("is_test", settings.test_mode_enabled)
+        .eq("status", "open");
+      if (followup.error)
+        return {
+          ok: true,
+          activationUrl,
+          message:
+            "Phone recovery was prepared, but follow-up state could not be saved. Reload before retrying.",
+        };
     }
 
     revalidateAttendanceSurfaces();
     return {
       ok: true,
       activationUrl,
-      message: "Old phone cleared and reconnect link sent to the staff member's portal!",
+      message:
+        "Reconnect request prepared. The Attendance issue stays open until the registered phone is verified.",
     };
   } catch (error) {
+    if (recoveryPrepared)
+      return {
+        ok: true,
+        activationUrl: preparedActivationUrl,
+        message:
+          "Phone recovery was prepared, but notification or follow-up refresh failed. Reload before retrying. The issue remains open until the phone is verified.",
+      };
     return {
       ok: false,
       message: safeError(error, "Could not reset phone connection."),
@@ -1132,12 +1167,11 @@ export async function sendScheduledClockInRemindersAction(input?: {
     let sentCount = 0;
     const dateLabel = formatStaffDateLabel(workspace.businessDate) ?? workspace.businessDate;
     for (const staffRow of unScannedScheduledStaff) {
-      const startText = staffRow.scheduledStart ? formatStaffTimeManila(staffRow.scheduledStart) : null;
+      const startText = staffRow.scheduledStart
+        ? formatStaffTimeManila(staffRow.scheduledStart)
+        : null;
       const endText = staffRow.scheduledEnd ? formatStaffTimeManila(staffRow.scheduledEnd) : null;
-      const scheduleLabel =
-        startText && endText
-          ? ` (${startText} – ${endText})`
-          : "";
+      const scheduleLabel = startText && endText ? ` (${startText} – ${endText})` : "";
       const ok = await createOrUpdateNotification({
         branchId: context.ctx.branchId,
         targetWorkspace: "staff",
@@ -1207,7 +1241,7 @@ export async function sendStaffConfigurationPromptAction(input: {
       actionHref =
         activationUrl && activationUrl.startsWith("http")
           ? new URL(activationUrl).pathname + new URL(activationUrl).search
-          : activationUrl ?? "/staff-portal/attendance";
+          : (activationUrl ?? "/staff-portal/attendance");
       title = "Connect Your Phone for QR Attendance";
       body = `Hi ${input.staffName}, tap this alert to link your phone for instant QR attendance scanning at ${context.ctx.branchName}.`;
     } else if (input.issueKind === "incomplete_profile") {
@@ -1307,6 +1341,7 @@ export async function loadOpenCheckinContextAction(input: {
   checkin?: {
     id: string;
     shift_date: string;
+    shift_type: string;
     checked_in_at: string;
     checked_out_at: string | null;
     scheduled_start_at: string | null;
@@ -1317,22 +1352,20 @@ export async function loadOpenCheckinContextAction(input: {
 }> {
   const context = await getContextOrResult("exceptions");
   if ("result" in context) return { ok: false, checkin: null };
+  if (!input.checkinId || !input.staffId) return { ok: false, checkin: null };
+  const settings = await getAttendanceSettingsReadOnly(context.ctx.branchId);
   const admin = createAdminClient();
-  let query = admin
+  const query = admin
     .from("staff_shift_checkins")
     .select(
-      "id, shift_date, checked_in_at, checked_out_at, scheduled_start_at, scheduled_end_at, status, attendance_status"
+      "id, shift_date, shift_type, checked_in_at, checked_out_at, scheduled_start_at, scheduled_end_at, status, attendance_status"
     )
     .eq("branch_id", context.ctx.branchId)
-    .eq("is_test", false);
-
-  if (input.checkinId) {
-    query = query.eq("id", input.checkinId);
-  } else {
-    query = query.eq("staff_id", input.staffId).is("checked_out_at", null).order("checked_in_at", { ascending: false }).limit(1);
-  }
+    .eq("is_test", settings.test_mode_enabled)
+    .eq("staff_id", input.staffId)
+    .eq("id", input.checkinId);
 
   const { data, error } = await query.maybeSingle();
-  if (error || !data) return { ok: true, checkin: null };
+  if (error || !data) return { ok: false, checkin: null };
   return { ok: true, checkin: data };
 }

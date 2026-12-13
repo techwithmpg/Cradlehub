@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import {
   Camera,
   CameraOff,
-
   Flashlight,
   Loader2,
   QrCode,
@@ -68,9 +67,7 @@ function IdleOverlay({ state }: { state: ScannerState }) {
         <div className="flex h-16 w-16 items-center justify-center rounded-2xl border border-[#C8A96B]/40 bg-white/10">
           <Camera size={30} className="text-[#EEE3CA]" aria-hidden="true" />
         </div>
-        <span className="px-4 text-center text-xs font-medium text-white/85">
-          Starting camera…
-        </span>
+        <span className="px-4 text-center text-xs font-medium text-white/85">Starting camera…</span>
       </div>
     );
   }
@@ -180,9 +177,7 @@ function Viewfinder({
       <div
         aria-hidden="true"
         className={`pointer-events-none relative h-[66%] w-[70%] rounded-2xl border transition-colors duration-200 ${
-          isLocked
-            ? "border-emerald-400/80 bg-emerald-400/10"
-            : "border-white/15 bg-transparent"
+          isLocked ? "border-emerald-400/80 bg-emerald-400/10" : "border-white/15 bg-transparent"
         }`}
       >
         <CornerReticle vertical="top" horizontal="left" locked={isLocked} error={isError} />
@@ -204,9 +199,7 @@ function Viewfinder({
         <div className="absolute inset-x-3.5 bottom-3 z-10 flex items-center justify-between gap-2">
           <div className="inline-flex items-center gap-1.5 rounded-full bg-black/55 px-3 py-1 text-[11px] font-semibold text-white backdrop-blur-sm">
             <span
-              className={`h-2 w-2 rounded-full ${
-                isLocked ? "bg-emerald-400" : "bg-[#C8A96B]"
-              }`}
+              className={`h-2 w-2 rounded-full ${isLocked ? "bg-emerald-400" : "bg-[#C8A96B]"}`}
             />
             {isLocked ? "QR locked" : "Scanning"}
           </div>
@@ -325,9 +318,8 @@ function StatusMessage({ state }: { state: ScannerState }) {
           <div>
             <p className="text-sm font-bold text-[#1B2821]">Secure HTTPS connection required</p>
             <p className="mt-1 text-xs leading-relaxed text-[#6C746D]">
-              Mobile browsers allow camera scanning only over a verified{" "}
-              <strong>https://</strong> address (or localhost). Open CradleHub from your secure
-              app link to scan QR codes.
+              Mobile browsers allow camera scanning only over a verified <strong>https://</strong>{" "}
+              address (or localhost). Open CradleHub from your secure app link to scan QR codes.
             </p>
           </div>
         </div>
@@ -361,7 +353,8 @@ function StatusMessage({ state }: { state: ScannerState }) {
       <div className="rounded-[17px] bg-[#F1E8D6] p-4 text-[#785925]" role="alert">
         <p className="text-sm font-bold">Connection interrupted</p>
         <p className="mt-1 text-xs leading-relaxed">
-          The network outcome is uncertain. Refresh your attendance record or check Wi-Fi before tapping <strong>Scan again</strong>.
+          The network outcome is uncertain. Refresh your attendance record or check Wi-Fi before
+          tapping <strong>Scan again</strong>.
         </p>
       </div>
     );
@@ -380,8 +373,7 @@ function Actions({
   onScanAgain: () => void;
   returnHref: string;
 }) {
-  const inProgress =
-    state === "scanning" || state === "code_detected" || state === "processing";
+  const inProgress = state === "scanning" || state === "code_detected" || state === "processing";
 
   if (inProgress) {
     return (
@@ -443,7 +435,12 @@ export function StaffQrScanner({ returnHref, locationRequired = false }: StaffQr
 
   useEffect(() => {
     mountedRef.current = true;
+    const cancelPendingNavigation = () => {
+      if (document.hidden || document.visibilityState !== "visible") requestRef.current = null;
+    };
+    document.addEventListener("visibilitychange", cancelPendingNavigation);
     return () => {
+      document.removeEventListener("visibilitychange", cancelPendingNavigation);
       mountedRef.current = false;
       requestRef.current = null;
     };
@@ -457,7 +454,7 @@ export function StaffQrScanner({ returnHref, locationRequired = false }: StaffQr
       setState("processing");
       try {
         const result = await resolveStaffScanTargetAction(raw);
-        if (!mountedRef.current || requestRef.current !== attemptId) return;
+        if (!mountedRef.current || requestRef.current !== attemptId || document.hidden) return;
         if (!result.ok) {
           setState("invalid");
           return;

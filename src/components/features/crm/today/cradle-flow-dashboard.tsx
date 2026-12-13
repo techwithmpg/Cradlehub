@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
   crmStartServiceAction,
-  markBookingArrivedAction,
 } from "@/app/(dashboard)/crm/bookings/actions";
 import { RoomAssignmentModal } from "@/components/features/bookings/room-assignment-modal";
 import { notifyBookingsChanged } from "@/lib/bookings/bookings-client-events";
@@ -45,6 +44,7 @@ import {
 import { CradleFlowWorkflow } from "./cradle-flow-workflow";
 import { collectBookingConflictsMap } from "@/components/features/optimization/crm-operations-assistant-bar";
 import { FloatingOperationsAssistant } from "@/components/features/optimization/floating-operations-assistant";
+import { AttendanceScanFeedCard } from "@/components/features/attendance/attendance-scan-feed-card";
 import type { TieredCrmOperationsSummary } from "@/lib/optimization/crm-operations-assistant";
 
 type MutationAction = (input: unknown) => Promise<{ success: boolean; error?: string }>;
@@ -183,6 +183,11 @@ export function CradleFlowDashboard(props: CradleFlowDashboardProps) {
       router.push(`/crm/dispatch?bookingId=${encodeURIComponent(booking.id)}`);
       return;
     }
+    if (booking.status === "confirmed" && !booking.resource_id) {
+      openRoomAssignment(booking);
+      return;
+    }
+
     activeBookingRef.current = booking.id;
     setActiveBookingId(booking.id);
     const operation = ["pending", "pending_payment", "pending_crm_confirmation"].includes(
@@ -194,19 +199,11 @@ export function CradleFlowDashboard(props: CradleFlowDashboardProps) {
           description:
             "Booking confirmation recorded. Review the assigned staff and room before proceeding.",
         }
-      : booking.booking_progress_status === "checked_in"
-        ? {
-            success: "Service started successfully",
-            failure: "Service start unsuccessful",
-            description:
-              "Service start recorded. Review the live booking status and service timer.",
-          }
-        : {
-            success: "Customer arrival recorded",
-            failure: "Customer arrival could not be recorded",
-            description:
-              "Customer arrival recorded. Confirm the therapist assignment and room readiness before starting service.",
-          };
+      : {
+          success: "Service started successfully",
+          failure: "Service start unsuccessful",
+          description: "Service started. The countdown is running.",
+        };
 
     startAction(async () => {
       try {
@@ -215,11 +212,8 @@ export function CradleFlowDashboard(props: CradleFlowDashboardProps) {
           result = props.statusAction
             ? await props.statusAction({ bookingId: booking.id, status: "confirmed" })
             : { success: false, error: "Confirmation action is unavailable." };
-        } else if (booking.booking_progress_status === "checked_in") {
-          result = await crmStartServiceAction({ bookingId: booking.id });
         } else {
-          result = await markBookingArrivedAction({ bookingId: booking.id });
-          if (result.success && !booking.resource_id) openRoomAssignment(booking);
+          result = await crmStartServiceAction({ bookingId: booking.id });
         }
         if (!result.success) {
           toast.error(operation.failure, {
@@ -327,6 +321,15 @@ export function CradleFlowDashboard(props: CradleFlowDashboardProps) {
           onFilterChange={setFilter}
         />
       </main>
+      <AttendanceScanFeedCard
+        workspace="crm"
+        selectedDate={props.attendanceScanDate}
+        branchId={props.attendanceScanFeed.branchId}
+        branchName={props.branchName}
+        feed={props.attendanceScanFeed}
+        maxItems={4}
+        onScanSelect={setAttendance}
+      />
       <CradleFlowDialogs
         selected={selectedBooking}
         businessDate={props.attendanceScanDate}

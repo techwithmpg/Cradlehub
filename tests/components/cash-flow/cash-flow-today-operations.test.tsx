@@ -270,7 +270,7 @@ describe("CashFlowTodayOperations — Outstanding Bookings & KPI Integrity", () 
     );
 
     // Select Dawn Navarro
-    fireEvent.click(screen.getByLabelText("Select payment for DAWN NAVARRO"));
+    fireEvent.click(screen.getByRole("button", { name: "Pay now for DAWN NAVARRO" }));
 
     // Quick Payment card updates with Dawn Navarro
     expect(screen.getAllByText("DAWN NAVARRO").length).toBeGreaterThan(1);

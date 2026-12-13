@@ -88,16 +88,30 @@ export function getAttendanceOperationalFeedback(
 
   const clockIn = attendance.action === "clock_in";
 
+  const lateMinutes =
+    clockIn &&
+    typeof attendance.lateMinutes === "number" &&
+    Number.isInteger(attendance.lateMinutes) &&
+    attendance.lateMinutes > 0
+      ? attendance.lateMinutes
+      : 0;
+
   const operationKey = scan.rootOperationId ?? scan.operationId ?? scan.eventId;
 
   return {
     id: ["attendance-feedback", branchId, operationKey, attendance.action].join(":"),
-    title: name + (clockIn ? " has clocked in" : " has clocked out"),
+    title: lateMinutes > 0
+      ? `${name} clocked in ${lateMinutes} minutes late`
+      : name + (clockIn ? " has clocked in" : " has clocked out"),
     description: [
       branch,
-      clockIn
-        ? "Attendance recorded. Check live availability for assignments."
-        : "Attendance recorded. Staff availability is being refreshed.",
+      lateMinutes >= 40
+        ? "Extremely late. Attendance recorded."
+        : lateMinutes > 0
+          ? "Late arrival. Attendance recorded."
+          : clockIn
+            ? "Attendance recorded. Check live availability for assignments."
+            : "Attendance recorded. Staff availability is being refreshed.",
     ]
       .filter(Boolean)
       .join(" · "),

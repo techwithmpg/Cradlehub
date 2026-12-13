@@ -44,3 +44,88 @@ export function isOperationalFeedbackToast(
     notification.dedupe_key.startsWith("utility-room-ready:")
   );
 }
+
+export type WorkspaceToastTone =
+  | "success"
+  | "info"
+  | "warning"
+  | "error";
+
+export const WORKSPACE_TOAST_DURATION_MS = {
+  success: 5000,
+  info: 7000,
+  warning: 12000,
+  error: 15000,
+} as const;
+
+type WorkspaceToastInput = Pick<
+  WorkspaceNotification,
+  | "status"
+  | "requires_action"
+  | "priority"
+  | "type"
+  | "dedupe_key"
+  | "entity_type"
+  | "target_workspace"
+>;
+
+// Explicitly allow meaningful booking updates.
+// Generic status changes require their own verified
+// operational event contract before becoming toasts.
+const BOOKING_UPDATE_TYPES = new Set([
+  "booking_assigned",
+  "home_service_assigned",
+  "booking_rescheduled",
+  "booking_cancelled",
+  "booking_reassigned",
+]);
+
+const OPERATIONAL_WORKSPACES = new Set([
+  "crm",
+  "staff",
+  "driver",
+  "utility",
+]);
+
+export function getWorkspaceToastPresentation(
+  notification: WorkspaceToastInput
+): {
+  tone: WorkspaceToastTone;
+  duration: number;
+} | null {
+  if (notification.status !== "unread") return null;
+
+  let tone: WorkspaceToastTone;
+
+  if (shouldPresentActionPopup(notification)) {
+    tone = notification.priority === "critical"
+      ? "error"
+      : "warning";
+  } else if (notification.requires_action) {
+    // Keep lower-priority actionable requests in
+    // their authorized inbox until explicitly classified.
+    return null;
+  } else if (
+    !notification.requires_action &&
+    notification.target_workspace === "crm" &&
+    notification.type === "booking_status_changed" &&
+    notification.entity_type === "booking" &&
+    notification.dedupe_key?.startsWith("driver_arrival:")
+  ) {
+    tone = "info";
+  } else if (isOperationalFeedbackToast(notification)) {
+    tone = "success";
+  } else if (
+    OPERATIONAL_WORKSPACES.has(notification.target_workspace) &&
+    BOOKING_UPDATE_TYPES.has(notification.type)
+  ) {
+    tone = "info";
+  } else {
+    return null;
+  }
+
+  return {
+    tone,
+    duration: WORKSPACE_TOAST_DURATION_MS[tone],
+  };
+}

@@ -1,19 +1,29 @@
 import type { AttendanceException, AttendanceRecord } from "@/lib/attendance/types";
 
-const TIMING_ONLY_EXCEPTION_TYPES = [
+const TIMING_ONLY_EXCEPTION_TYPES = new Set([
   "late",
+  "late_clock_in",
   "early_leave",
-  "early_clock",
+  "early_clock_in",
+  "early_clock_out",
   "overtime",
-  "late_clock",
-];
+  "overtime_clock_out",
+]);
 
-function metadataString(metadata: Record<string, unknown>, key: string): string | null {
-  const value = metadata[key];
+type ExceptionClassificationInput = {
+  exception_type: string;
+  metadata: unknown;
+};
+
+function metadataString(metadata: unknown, key: string): string | null {
+  if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) {
+    return null;
+  }
+  const value = (metadata as Record<string, unknown>)[key];
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
-export function effectiveAttendanceExceptionType(exception: Pick<AttendanceException, "exception_type" | "metadata">): string {
+export function effectiveAttendanceExceptionType(exception: ExceptionClassificationInput): string {
   return (
     metadataString(exception.metadata, "internalExceptionType") ??
     metadataString(exception.metadata, "internal_exception_type") ??
@@ -21,9 +31,38 @@ export function effectiveAttendanceExceptionType(exception: Pick<AttendanceExcep
   );
 }
 
-export function isTimingOnlyAttendanceException(exception: Pick<AttendanceException, "exception_type" | "metadata">): boolean {
+export function isTimingOnlyAttendanceException(
+  exception: ExceptionClassificationInput
+): boolean {
   const type = effectiveAttendanceExceptionType(exception).toLowerCase();
-  return TIMING_ONLY_EXCEPTION_TYPES.some((value) => type.includes(value));
+  const dbType = exception.exception_type.toLowerCase();
+
+  if (!TIMING_ONLY_EXCEPTION_TYPES.has(type)) return false;
+
+  // Do not suppress device, security or integrity exceptions
+  // merely because metadata also mentions attendance timing.
+  if (
+    dbType !== "manual" &&
+    !TIMING_ONLY_EXCEPTION_TYPES.has(dbType)
+  ) return false;
+
+  const metadata =
+    exception.metadata &&
+    typeof exception.metadata === "object" &&
+    !Array.isArray(exception.metadata)
+      ? exception.metadata as Record<string, unknown>
+      : {};
+
+  // A timing deviation may coexist with a real problem.
+  // Preserve intervention whenever additional evidence requires it.
+  if (Array.isArray(metadata.anomalyCodes)) {
+    if (metadata.anomalyCodes.some((code) =>
+      typeof code !== "string" ||
+      !TIMING_ONLY_EXCEPTION_TYPES.has(code.toLowerCase())
+    )) return false;
+  }
+
+  return true;
 }
 
 export function isActionableAttendanceException(exception: AttendanceException): boolean {

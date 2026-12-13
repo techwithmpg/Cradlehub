@@ -1,4 +1,5 @@
 import "server-only";
+import { serviceStartError } from "@/lib/bookings/service-start-errors";
 
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createOrReuseBranchAssignmentIssueForAttendance } from "@/lib/staff/branch-assignment-resolver";
@@ -2190,10 +2191,7 @@ async function reconcileProvisionalClockOut(params: {
   const operationId = normalizeAttendanceOperationId(params.ctx.requestId);
   const metrics = computeAttendanceMetrics({
     checkedInAt: params.checkin.checked_in_at,
-    credit:
-      readAttendanceCredit(
-        params.checkin.attendance_policy_snapshot
-      ) ?? undefined,
+    credit: readAttendanceCredit(params.checkin.attendance_policy_snapshot) ?? undefined,
     checkedOutAt: params.actualClockOutAt,
     scheduledStartAt: params.checkin.scheduled_start_at ?? null,
     scheduledEndAt: params.checkin.scheduled_end_at ?? null,
@@ -2619,13 +2617,13 @@ async function processAttendanceScan(
 
   if (
     !(ctx.intentionalEarlyDeparture && ctx.expectedCheckinId) &&
-    await findRecentDuplicate(admin, {
+    (await findRecentDuplicate(admin, {
       pointId: point.id,
       deviceId: device.id,
       seconds: settings.duplicate_scan_window_seconds,
       isTest,
       excludeScanEventId: options.excludeDuplicateScanEventId,
-    })
+    }))
   ) {
     const result = success("Already recorded", "A recent attendance scan was already accepted.", {
       outcome: "noop",
@@ -2809,17 +2807,11 @@ async function processAttendanceScan(
   // A stale departure confirmation must never open a new shift.
   if (
     ctx.intentionalEarlyDeparture &&
-    (
-      !activeCheckin ||
-      (ctx.expectedCheckinId &&
-        ctx.expectedCheckinId !== activeCheckin.id) ||
+    (!activeCheckin ||
+      (ctx.expectedCheckinId && ctx.expectedCheckinId !== activeCheckin.id) ||
       activeCheckin.branch_id !== point.branch_id ||
-      (!activeCheckinMatchesSchedule &&
-        !openShiftIsCurrentBusinessDay) ||
-      (ctx.emergencyDeparture &&
-        (!attendanceV2 ||
-          ctx.expectedCheckinId !== activeCheckin.id))
-    )
+      (!activeCheckinMatchesSchedule && !openShiftIsCurrentBusinessDay) ||
+      (ctx.emergencyDeparture && (!attendanceV2 || ctx.expectedCheckinId !== activeCheckin.id)))
   ) {
     return withOperationId(
       blocked(
@@ -2877,11 +2869,7 @@ async function processAttendanceScan(
     activeCheckin.attendance_policy_source = dynamicPolicy.source;
     activeCheckin.attendance_policy_snapshot = {
       ...dynamicPolicy.snapshot,
-      ...(
-        !readAttendanceCredit(dynamicPolicy.snapshot) && priorCredit
-          ? { v2: priorCredit }
-          : {}
-      ),
+      ...(!readAttendanceCredit(dynamicPolicy.snapshot) && priorCredit ? { v2: priorCredit } : {}),
     };
 
     // After midnight, an open same-business-day shift must clock OUT.
@@ -2965,9 +2953,7 @@ async function processAttendanceScan(
       });
       const needsCurrentClockInReview =
         scanIntent.requiresRecovery ||
-        (scanIntent.type !== "clock_in" &&
-          !(attendanceV2 && scanIntent.type === "early_clock_in")) ||
-        currentMetrics.lateMinutes > 0;
+        !["clock_in", "early_clock_in", "late_clock_in"].includes(scanIntent.type);
       const earlyArrival = attendanceV2 && scanIntent.type === "early_clock_in";
       const greeting = buildAttendanceGreeting({
         staffId: device.staff_id,
@@ -2993,6 +2979,7 @@ async function processAttendanceScan(
             shiftLabel: attendanceSchedule.shiftType,
             occurredAt: nowIso,
             sessionStartedAt: nowIso,
+            lateMinutes: currentMetrics.lateMinutes,
             scheduledStartAt: attendanceSchedule.scheduledStartAt,
             scheduledEndAt: attendanceSchedule.scheduledEndAt,
             earlyArrival,
@@ -3176,10 +3163,7 @@ async function processAttendanceScan(
 
     const departureReason = ctx.earlyDepartureReason?.trim() ?? "";
 
-    if (
-      ctx.intentionalEarlyDeparture &&
-      (!departureReason || departureReason.length > 300)
-    ) {
+    if (ctx.intentionalEarlyDeparture && (!departureReason || departureReason.length > 300)) {
       return withOperationId(
         blocked(
           "Departure reason required",
@@ -3210,9 +3194,8 @@ async function processAttendanceScan(
               scheduledStartAt: activeCheckin.scheduled_start_at ?? null,
               scheduledEndAt: activeCheckin.scheduled_end_at ?? null,
               creditedStartAt:
-                readAttendanceCredit(
-                  activeCheckin.attendance_policy_snapshot
-                )?.creditedStartAt ?? null,
+                readAttendanceCredit(activeCheckin.attendance_policy_snapshot)?.creditedStartAt ??
+                null,
               earliestNormalClockOutAt: earliestClockOutIso,
               branchTimezone: settings.timezone,
               earlyDepartureAllowed: false,
@@ -3226,10 +3209,8 @@ async function processAttendanceScan(
     const discipline = attendanceV2
       ? clockOutDiscipline({
           actualAt: nowIso,
-          earliestAt:
-            activeCheckin.earliest_normal_clock_out_at ?? null,
-          latestAt:
-            activeCheckin.latest_normal_clock_out_at ?? null,
+          earliestAt: activeCheckin.earliest_normal_clock_out_at ?? null,
+          latestAt: activeCheckin.latest_normal_clock_out_at ?? null,
         })
       : null;
 
@@ -3245,17 +3226,16 @@ async function processAttendanceScan(
       earlyLeaveGraceMinutes: settings.early_leave_threshold_minutes,
     });
     const timingReasonCode =
-      metrics.earlyLeaveMinutes > 0 ||
-      discipline?.kind === "early"
+      metrics.earlyLeaveMinutes > 0 || discipline?.kind === "early"
         ? "early_clock_out"
         : !attendanceV2 &&
-          metrics.overtimeMinutes > 0 &&
-          metrics.overtimeMinutes >=
-            policySnapshotNumber(
-              activeCheckin,
-              "overtimeThresholdMinutes",
-              settings.overtime_threshold_minutes
-            )
+            metrics.overtimeMinutes > 0 &&
+            metrics.overtimeMinutes >=
+              policySnapshotNumber(
+                activeCheckin,
+                "overtimeThresholdMinutes",
+                settings.overtime_threshold_minutes
+              )
           ? "overtime_clock_out"
           : "clock_out";
     const clockOutMatchesCurrentAttendanceDay =
@@ -3270,12 +3250,11 @@ async function processAttendanceScan(
       ...(clockOutMatchesCurrentAttendanceDay ? [] : ["stale_open_checkin"]),
       ...(timingReasonCode === "clock_out" ? [] : [timingReasonCode]),
     ];
-    const needsClockOutReview = anomalyCodes.length > 0;
-    const clockOutReviewReason = emergencyDeparture
-      ? "emergency_departure"
-      : timingReasonCode !== "clock_out"
-        ? timingReasonCode
-        : clockOutReasonCode;
+    // Departure punctuality is recorded independently of
+    // genuine unresolved attendance or handover problems.
+    const needsClockOutReview =
+      emergencyDeparture || !clockOutMatchesCurrentAttendanceDay;
+    const clockOutReviewReason = clockOutReasonCode;
     const greeting = buildAttendanceGreeting({
       staffId: device.staff_id,
       nickname: staffNickname,
@@ -3292,33 +3271,29 @@ async function processAttendanceScan(
         ? "Your departure was recorded. CRM has been alerted to arrange or verify handover of your remaining duties."
         : greeting.message,
       {
-      reasonCode: clockOutReasonCode,
-      severity: needsClockOutReview ? "warning" : "success",
-      reviewLabel:
-        attendanceReviewLabel(
-          clockOutReviewReason,
-          needsClockOutReview
-        ) ??
-        (discipline?.kind === "late"
-          ? "Recorded - Late clock-out"
-          : undefined),
-      securityNote: "This device is recognized and ready for future scans.",
-      attendance: {
-        action: "clock_out",
-        staffName,
-        branchName,
-        branchTimezone: settings.timezone,
-        shiftLabel: activeCheckin.shift_type,
-        occurredAt: nowIso,
-        sessionStartedAt: activeCheckin.checked_in_at,
-        workedMinutes: metrics.workedMinutes,
-        scheduledStartAt: activeCheckin.scheduled_start_at ?? null,
-        scheduledEndAt: activeCheckin.scheduled_end_at ?? null,
-      },
-    });
+        reasonCode: clockOutReasonCode,
+        severity: needsClockOutReview ? "warning" : "success",
+        reviewLabel:
+          attendanceReviewLabel(clockOutReviewReason, needsClockOutReview) ??
+          (discipline?.kind === "late" ? "Recorded - Late clock-out" : undefined),
+        securityNote: "This device is recognized and ready for future scans.",
+        attendance: {
+          action: "clock_out",
+          staffName,
+          branchName,
+          branchTimezone: settings.timezone,
+          shiftLabel: activeCheckin.shift_type,
+          occurredAt: nowIso,
+          sessionStartedAt: activeCheckin.checked_in_at,
+          workedMinutes: metrics.workedMinutes,
+          scheduledStartAt: activeCheckin.scheduled_start_at ?? null,
+          scheduledEndAt: activeCheckin.scheduled_end_at ?? null,
+        },
+      }
+    );
 
     const exception =
-      anomalyCodes.length > 0
+      needsClockOutReview
         ? {
             exceptionType: emergencyDeparture
               ? "emergency_departure"
@@ -3328,18 +3303,17 @@ async function processAttendanceScan(
             message: emergencyDeparture
               ? "Emergency departure recorded. CRM must verify or arrange handover."
               : !clockOutMatchesCurrentAttendanceDay
-              ? `${staffName}'s sole open attendance record was closed even though it did not match the current schedule.`
-              : metrics.earlyLeaveMinutes > 0
-                ? `${staffName} clocked out ${formatMinutesCompact(metrics.earlyLeaveMinutes)} early.`
-                : `${staffName} worked ${formatMinutesCompact(metrics.overtimeMinutes)} overtime.`,
+                ? `${staffName}'s sole open attendance record was closed even though it did not match the current schedule.`
+                : metrics.earlyLeaveMinutes > 0
+                  ? `${staffName} clocked out ${formatMinutesCompact(metrics.earlyLeaveMinutes)} early.`
+                  : `${staffName} worked ${formatMinutesCompact(metrics.overtimeMinutes)} overtime.`,
             metadata: {
               anomalyCodes,
               metrics,
               ...(ctx.intentionalEarlyDeparture
                 ? {
                     intentionalEarlyDeparture: true,
-                    earlyDepartureReason:
-                      ctx.earlyDepartureReason?.trim() ?? null,
+                    earlyDepartureReason: ctx.earlyDepartureReason?.trim() ?? null,
                   }
                 : {}),
               currentSchedule: shiftInstance,
@@ -3421,15 +3395,14 @@ async function processAttendanceScan(
         early_leave_minutes: metrics.earlyLeaveMinutes,
         overtime_minutes: metrics.overtimeMinutes,
         attendance_status: metrics.attendanceStatus,
-        exception_state: exception ? "open" : metrics.exceptionState,
+        ...(exception ? { exception_state: "open" as const } : {}),
       },
       exception,
       deviceScanType: "attendance",
     });
 
     const clockOutCommitted =
-      committed.result.ok &&
-      committed.result.attendance?.action === "clock_out";
+      committed.result.ok && committed.result.attendance?.action === "clock_out";
 
     if (clockOutCommitted) {
       await resolveClosingInterventionSignals(admin, activeCheckin.id);
@@ -3726,8 +3699,7 @@ async function processAttendanceScan(
 
   const needsClockInRecovery =
     scanIntent.requiresRecovery ||
-    (scanIntent.type !== "clock_in" && !(attendanceV2 && scanIntent.type === "early_clock_in")) ||
-    metrics.lateMinutes > 0;
+    !["clock_in", "early_clock_in", "late_clock_in"].includes(scanIntent.type);
   const greeting = buildAttendanceGreeting({
     staffId: device.staff_id,
     nickname: staffNickname,
@@ -3764,6 +3736,7 @@ async function processAttendanceScan(
         shiftLabel: attendanceSchedule.shiftType,
         occurredAt: nowIso,
         sessionStartedAt: nowIso,
+        lateMinutes: metrics.lateMinutes,
         scheduledStartAt: attendanceSchedule.scheduledStartAt,
         scheduledEndAt: attendanceSchedule.scheduledEndAt,
         earlyArrival,
@@ -4445,6 +4418,7 @@ async function processRoomScan(
 
   if (update.error || !update.data) {
     const isTurnoverBlocked = Boolean(update.error?.message?.includes("ROOM_IN_TURNOVER"));
+    const startFailure = serviceStartError(update.error);
     const eventId = await recordScanEvent(admin, {
       branchId: point.branch_id,
       qrPointId: point.id,
@@ -4456,17 +4430,17 @@ async function processRoomScan(
       action: "start_session",
       outcome: isTurnoverBlocked ? "blocked" : "error",
       reasonCode: isTurnoverBlocked ? "room_in_turnover" : "db_error",
-      message: update.error?.message ?? "Booking could not be updated.",
+      message: startFailure.message,
       requestId: ctx.requestId,
       userAgent: ctx.userAgent,
       ipAddress: ctx.ipAddress,
       isTest,
     });
     return blocked(
-      isTurnoverBlocked ? "Room awaiting turnover" : "Session start failed",
+      isTurnoverBlocked ? "Room awaiting turnover" : "Session start blocked",
       isTurnoverBlocked
         ? "This room is awaiting or undergoing cleaning turnover. Complete room turnover in Utility before starting service."
-        : "The booking could not be moved into session.",
+        : startFailure.message,
       {
         outcome: isTurnoverBlocked ? "blocked" : "error",
         reasonCode: isTurnoverBlocked ? "room_in_turnover" : "db_error",

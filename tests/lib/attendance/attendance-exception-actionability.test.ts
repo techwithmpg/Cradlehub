@@ -94,3 +94,55 @@ describe("Attendance exception actionability", () => {
     expect(rows.map((row) => row.id)).toEqual(["today-checkin", "today-scan", "today-unlinked"]);
   });
 });
+
+describe("Timing versus genuine attendance intervention", () => {
+  it.each([
+    "late",
+    "late_clock_in",
+    "early_leave",
+    "early_clock_in",
+    "early_clock_out",
+    "overtime",
+    "overtime_clock_out",
+  ])("does not require intervention for ordinary %s", (type) => {
+    expect(isActionableAttendanceException(exception({
+      exception_type: "manual",
+      metadata: { internalExceptionType: type },
+    }))).toBe(false);
+  });
+
+  it.each([
+    "unverified_overtime",
+    "attendance_work_time_review",
+    "stale_open_checkin",
+    "missing_schedule",
+    "schedule_conflict",
+    "unknown_device",
+    "wrong_branch",
+    "emergency_departure",
+    "conflicting_open_checkin",
+    "likely_closing_scan_without_clock_in",
+  ])("preserves genuine intervention for %s", (type) => {
+    expect(isActionableAttendanceException(exception({
+      exception_type: "manual",
+      metadata: { internalExceptionType: type },
+    }))).toBe(true);
+  });
+
+  it("preserves a stale record even when an early departure is present", () => {
+    expect(isActionableAttendanceException(exception({
+      exception_type: "early_leave",
+      metadata: {
+        internalExceptionType: "early_clock_out",
+        anomalyCodes: ["early_clock_out", "stale_open_checkin"],
+      },
+    }))).toBe(true);
+  });
+
+  it("never hides an unauthorized device behind timing metadata", () => {
+    expect(isActionableAttendanceException(exception({
+      exception_type: "unknown_device",
+      metadata: { internalExceptionType: "late_clock_in" },
+    }))).toBe(true);
+  });
+});
