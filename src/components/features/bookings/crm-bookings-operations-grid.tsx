@@ -12,6 +12,13 @@ import {
   Plus,
   Search,
   Zap,
+  SlidersHorizontal,
+  Sparkles,
+  UserRound,
+  MapPin,
+  MoreHorizontal,
+  Leaf,
+  Flower2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { firstBookingRelation, getBookingDurationMinutes } from "@/lib/bookings/booking-display";
@@ -206,24 +213,30 @@ function ServiceActions({
 
   return (
     <>
-      <aside
-        className="w-full min-w-0 rounded-xl border border-neutral-200 bg-white p-3 shadow-sm"
-        aria-label="Service Actions"
-      >
-        <div className="flex items-start gap-3 border-b border-neutral-100 px-2 pb-4 pt-1">
-          <span className="grid size-10 shrink-0 place-items-center rounded-full bg-emerald-50 text-emerald-800">
-            <Zap className="size-5" />
-          </span>
-          <div className="min-w-0 flex-1">
-            <h2 className="text-lg font-bold text-neutral-950">Service Actions</h2>
-            <p className="text-xs text-neutral-500">Services that need your action now.</p>
+
+      <details className="relative shrink-0">
+        <summary className="flex h-10 cursor-pointer list-none items-center gap-2 rounded-lg border border-amber-300 bg-white px-3.5 text-sm font-semibold text-neutral-900 transition hover:bg-amber-50 focus-visible:outline-2 focus-visible:outline-emerald-700 [&::-webkit-details-marker]:hidden">
+          <Zap className="size-4 text-amber-600" />
+          Service actions ({count})
+          <ChevronDown className="size-4" />
+        </summary>
+
+        <aside
+          aria-label="Service Actions"
+          className="absolute right-0 top-full z-40 mt-2 max-h-[60dvh] w-[min(360px,calc(100vw-32px))] overflow-y-auto rounded-xl border border-neutral-200 bg-white p-3 shadow-xl"
+        >
+          <div className="flex items-center gap-3 border-b border-neutral-100 px-2 pb-3">
+            <Zap className="size-5 text-amber-600" />
+            <div className="min-w-0 flex-1">
+              <h2 className="text-sm font-bold text-neutral-950">
+                Service Actions
+              </h2>
+              <p className="text-xs text-neutral-500">
+                Services requiring your attention
+              </p>
+            </div>
+            <span className="text-sm font-semibold">{count}</span>
           </div>
-          {count > 0 && (
-            <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-900">
-              {count}
-            </span>
-          )}
-        </div>
         <div className="mt-3 space-y-3">
           {categories
             .filter((category) => category.rows.length > 0)
@@ -302,7 +315,8 @@ function ServiceActions({
             <p className="px-2 py-5 text-sm text-neutral-600">No service actions for this date.</p>
           )}
         </div>
-      </aside>
+        </aside>
+      </details>
 
       <ServiceStartActionDialog
         action={dialogAction}
@@ -488,10 +502,20 @@ export function CrmBookingsOperationsGrid({
     >
       <header className="mb-4 flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0 flex-1">
-          <h1 className="text-3xl font-bold tracking-tight text-neutral-950">Bookings</h1>
-          <p className="mt-1 text-sm text-neutral-600">
-            Manage today&apos;s bookings, check-ins and service flow.
-          </p>
+
+          <div className="flex items-center gap-4">
+            <span className="grid size-14 shrink-0 place-items-center rounded-xl border border-[#DDE5D8] bg-[#F3F6EE] text-[#174B36]">
+              <CalendarDays className="size-7" />
+            </span>
+            <div>
+              <h1 className="text-3xl font-bold tracking-tight text-neutral-950">
+                Bookings
+              </h1>
+              <p className="mt-0.5 text-sm text-neutral-600">
+                Manage today&apos;s bookings, appointments, and service flow.
+              </p>
+            </div>
+          </div>
           {hasSheetReferences && (
             <div className="mt-3">
               <BookingSourceSwitch source="cradlehub" />
@@ -499,17 +523,6 @@ export function CrmBookingsOperationsGrid({
           )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <label className="mb-1 flex items-center gap-2 text-xs font-medium text-neutral-700">
-            <CalendarDays className="size-4" />
-            Date
-            <input
-              aria-label="Bookings date"
-              type="date"
-              value={date}
-              onChange={(event) => changeDate(event.target.value)}
-              className="h-9 rounded-lg border border-neutral-200 bg-white px-2 text-xs focus-visible:outline-2 focus-visible:outline-emerald-700"
-            />
-          </label>
           <button
             type="button"
             onClick={onNewBooking}
@@ -529,15 +542,47 @@ export function CrmBookingsOperationsGrid({
               role="tab"
               aria-selected={tab === item}
               onClick={() => chooseTab(item)}
-              className={`min-h-11 border-b-[3px] px-4 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-emerald-700 ${tab === item ? "border-emerald-700 bg-emerald-50 text-neutral-950" : "border-transparent text-neutral-700 hover:bg-neutral-50"}`}
+              className={`min-h-11 border-b-[3px] px-4 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-emerald-700 ${tab === item ? "border-[#174B36] text-[#174B36]" : "border-transparent text-neutral-700 hover:bg-neutral-50"}`}
             >
               {item === "in_service" ? "In Service" : item[0]!.toUpperCase() + item.slice(1)}
             </button>
           ))}
         </div>
       </div>
-      <div className="grid w-full min-w-0 gap-5 xl:grid-cols-[minmax(0,1fr)_310px] xl:items-start">
-        <section className="min-w-0" aria-label="Booking schedule">
+      <div className="w-full min-w-0 max-w-none">
+        <section className="w-full min-w-0" aria-label="Booking schedule">
+          <div className="mb-4 flex w-full flex-wrap items-center gap-3">
+          <label className="flex h-10 shrink-0 items-center gap-2 rounded-lg border border-neutral-200 bg-white px-3 text-sm font-medium">
+            <CalendarDays className="size-4" />
+            Date
+            <input
+              aria-label="Bookings date"
+              type="date"
+              value={date}
+              onChange={(event) => changeDate(event.target.value)}
+              className="h-8 min-w-0 border-0 bg-transparent px-1 text-sm focus-visible:outline-2 focus-visible:outline-emerald-700"
+            />
+          </label>
+
+            <label className="relative min-w-[200px] flex-1">
+              <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-500" />
+              <span className="sr-only">Search bookings</span>
+              <input
+                type="search"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Search customer, service, or booking no."
+                className="h-10 w-full rounded-lg border border-neutral-200 bg-white pl-9 pr-3 text-sm placeholder:text-neutral-500 focus-visible:outline-2 focus-visible:outline-emerald-700"
+              />
+            </label>
+
+            <details className="relative shrink-0">
+              <summary className="flex h-10 cursor-pointer list-none items-center gap-2 rounded-lg border border-neutral-200 bg-white px-4 text-sm font-semibold hover:bg-neutral-50 focus-visible:outline-2 focus-visible:outline-emerald-700 [&::-webkit-details-marker]:hidden">
+                <SlidersHorizontal className="size-4" />
+                Filters
+                <ChevronDown className="size-4" />
+              </summary>
+              <div className="absolute right-0 top-full z-40 mt-2 max-h-[65dvh] w-[min(360px,calc(100vw-32px))] space-y-3 overflow-y-auto rounded-xl border border-neutral-200 bg-white p-4 shadow-xl">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
             <div
               className="flex flex-wrap items-center gap-2"
@@ -562,18 +607,8 @@ export function CrmBookingsOperationsGrid({
             </div>
           </div>
 
-          <div className="mb-3 flex flex-wrap items-center gap-2">
-            <label className="relative w-full min-w-0 flex-1 sm:min-w-[260px] lg:min-w-[300px]">
-              <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-500" />
-              <span className="sr-only">Search bookings</span>
-              <input
-                type="search"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder="Search customer, service, or booking no."
-                className="h-10 w-full rounded-lg border border-neutral-200 bg-white pl-9 pr-3 text-sm placeholder:text-neutral-500 focus-visible:outline-2 focus-visible:outline-emerald-700"
-              />
-            </label>
+
+                <div className="grid gap-2">
             <select
               aria-label="Status"
               value={statusFilter}
@@ -635,6 +670,16 @@ export function CrmBookingsOperationsGrid({
               <option value="asc">Time (earliest)</option>
               <option value="desc">Time (latest)</option>
             </select>
+                </div>
+              </div>
+            </details>
+
+            <ServiceActions
+              groups={groups}
+              businessDate={businessDate || date}
+              onOpen={(group, line) => openDetails(group, line)}
+              onRefresh={onChanged}
+            />
           </div>
           <div className="mb-2 flex items-center justify-between gap-2 text-xs text-neutral-600">
             <span role="status">
@@ -680,23 +725,23 @@ export function CrmBookingsOperationsGrid({
           </div>
           <div className="overflow-hidden rounded-xl border border-neutral-200 bg-white shadow-sm">
             <div className="hidden overflow-x-auto md:block">
-              <table className="w-full min-w-[960px] table-fixed border-collapse text-left text-sm">
+              <table className="w-full min-w-[800px] table-fixed border-collapse text-left text-sm">
                 <colgroup>
                   <col className="w-[10%]" />
-                  <col className="w-[24%]" />
-                  <col className="w-[21%]" />
+                  <col className="w-[23%]" />
+                  <col className="w-[22%]" />
                   <col className="w-[17%]" />
                   <col className="w-[10%]" />
-                  <col className="w-[14%]" />
-                  <col className="w-[4%]" />
+                  <col className="w-[12%]" />
+                  <col className="w-[6%]" />
                 </colgroup>
-                <thead className="bg-neutral-100 text-xs font-bold text-neutral-900">
+                <thead className="bg-[#EFF2EB] text-xs font-semibold text-neutral-900">
                   <tr>
                     <th scope="col" className="px-4 py-3">
                       Time
                     </th>
                     <th scope="col" className="px-4 py-3">
-                      Service for / Booked by
+                      Customer
                     </th>
                     <th scope="col" className="px-4 py-3">
                       Service
@@ -871,14 +916,6 @@ export function CrmBookingsOperationsGrid({
             )}
           </div>
         </section>
-        <div className="min-w-0 xl:sticky xl:top-20">
-          <ServiceActions
-            groups={groups}
-            businessDate={businessDate || date}
-            onOpen={(group, line) => openDetails(group, line)}
-            onRefresh={onChanged}
-          />
-        </div>
       </div>
       <BookingsModalStack
         state={reconciledModal}
@@ -932,10 +969,18 @@ function FragmentRow({
         }}
         className={`border-t border-neutral-100 ${open || selected ? "bg-amber-50/50" : "hover:bg-neutral-50"}`}
       >
-        <td className="whitespace-nowrap px-4 py-3 font-medium">
+        <td className="whitespace-nowrap px-3 py-3 font-medium">
           {formatTime12h(line.start_time)}
         </td>
-        <td className="min-w-0 px-4 py-3">
+        <td className="min-w-0 px-3 py-3">
+          <div className="flex items-center gap-2.5">
+            <span
+              aria-hidden="true"
+              className="grid size-9 shrink-0 place-items-center rounded-full bg-[#E6EFE0] text-xs font-semibold text-[#174B36]"
+            >
+              {customer.trim().split(/\s+/).slice(0, 2).map(p => p[0]?.toUpperCase()).join("")}
+            </span>
+            <div className="min-w-0 flex-1">
           <button
             type="button"
             onClick={onDetails}
@@ -968,26 +1013,52 @@ function FragmentRow({
               Order {entry.group.orderNumber}
             </p>
           )}
+            </div>
+          </div>
         </td>
         <td
-          className="whitespace-normal break-words px-4 py-3 text-sm leading-relaxed text-neutral-700"
+          className="whitespace-normal break-words px-3 py-3 text-sm leading-relaxed text-neutral-700"
           title={service}
         >
-          {service}
+          <div className="flex items-center gap-2.5">
+            {service.toLowerCase().includes("facial") ? (
+              <Flower2 className="size-5 shrink-0 text-[#27844F]" />
+            ) : service.toLowerCase().includes("massage") ? (
+              <Leaf className="size-5 shrink-0 text-[#27844F]" />
+            ) : (
+              <Sparkles className="size-5 shrink-0 text-[#27844F]" />
+            )}
+            <div className="min-w-0">
+              <p className="font-semibold text-neutral-950">
+                {grouped ? service : service.replace(/\s*\(\d+ min\)$/, "")}
+              </p>
+              {!grouped && (
+                <p className="text-xs text-neutral-500">
+                  {getBookingDurationMinutes(line)} min
+                </p>
+              )}
+            </div>
+          </div>
         </td>
         <td
-          className="whitespace-normal break-words px-4 py-3 text-sm leading-relaxed text-neutral-700"
+          className="whitespace-normal break-words px-3 py-3 text-sm leading-relaxed text-neutral-700"
           title={therapist}
         >
-          {therapist}
+          <div className="flex items-center gap-2">
+            <UserRound className="size-4 shrink-0 text-neutral-600" />
+            <span>{therapist}</span>
+          </div>
         </td>
         <td
-          className="whitespace-normal break-words px-4 py-3 text-sm leading-relaxed text-neutral-700"
+          className="whitespace-normal break-words px-3 py-3 text-sm leading-relaxed text-neutral-700"
           title={room}
         >
-          {room}
+          <div className="flex items-center gap-2">
+            <MapPin className="size-4 shrink-0 text-neutral-600" />
+            <span>{room}</span>
+          </div>
         </td>
-        <td className="whitespace-nowrap px-4 py-3">
+        <td className="px-3 py-3">
           <Status line={line} />
         </td>
         <td className="pr-3">
@@ -998,7 +1069,7 @@ function FragmentRow({
             aria-label={open ? `Collapse ${customer} preview` : `Expand ${customer} preview`}
             className="grid size-9 place-items-center rounded-lg hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-emerald-700"
           >
-            <ChevronDown className={`size-4 transition-transform ${open ? "rotate-180" : ""}`} />
+            <MoreHorizontal className="size-5" />
           </button>
         </td>
       </tr>
