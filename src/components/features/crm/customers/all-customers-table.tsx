@@ -4,7 +4,7 @@ import { CrmTableShell } from "@/components/features/crm/premium/crm-table-shell
 import { CrmTableRow } from "@/components/features/crm/premium/crm-table-row";
 import { CrmEmptyState } from "@/components/features/crm/premium/crm-empty-state";
 import { CrmStatusBadge } from "@/components/features/crm/premium/crm-status-badge";
-import { OpenAdministrativeBookingButton } from "@/components/features/bookings/administrative-booking-modal-provider";
+import { OpenAdministrativeBookingButton } from "@/components/features/bookings/booking-modal/booking-modal-provider";
 import type { CrmStatusVariant } from "@/components/features/crm/premium/crm-status-badge";
 import { computeSegment, daysSinceDate, initials } from "./lib/customer-segments";
 import type { CustomerListItem, Segment } from "./lib/customer-segments";

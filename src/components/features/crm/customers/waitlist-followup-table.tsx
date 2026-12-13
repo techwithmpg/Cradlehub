@@ -4,7 +4,7 @@ import { useTransition } from "react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { EmptyState } from "@/components/features/dashboard/empty-state";
-import { OpenAdministrativeBookingButton } from "@/components/features/bookings/administrative-booking-modal-provider";
+import { OpenAdministrativeBookingButton } from "@/components/features/bookings/booking-modal/booking-modal-provider";
 import { updateWaitlistStatusAction } from "@/app/(dashboard)/crm/waitlist/actions";
 import { firstRelation, daysSinceDate } from "./lib/customer-segments";
 import { CalendarPlus } from "lucide-react";

@@ -34,7 +34,7 @@ import type {
 import { Button } from "@/components/ui/button";
 import type { DailyCashSummaryData } from "@/components/features/dashboard/daily-cash-summary";
 import type { WaitlistRow } from "@/components/features/crm/customers/waitlist-followup-table";
-import { OpenAdministrativeBookingButton } from "@/components/features/bookings/administrative-booking-modal-provider";
+import { OpenAdministrativeBookingButton } from "@/components/features/bookings/booking-modal/booking-modal-provider";
 import {
   ContextChip,
   CrmTabPanel,

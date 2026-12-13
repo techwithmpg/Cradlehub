@@ -13,7 +13,7 @@ import {
   type CradleFlowGroup,
   type CradleFlowFilter,
 } from "./cradle-flow-display";
-import { useAdministrativeBookingModal } from "@/components/features/bookings/administrative-booking-modal-provider";
+import { useAdministrativeBookingModal } from "@/components/features/bookings/booking-modal/booking-modal-provider";
 import { type CradleFlowBooking } from "@/lib/crm/cradle-flow";
 import type { PredictiveConflictItem } from "@/lib/optimization/types";
 import { cn } from "@/lib/utils";

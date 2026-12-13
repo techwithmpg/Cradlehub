@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import { Building2, Calendar, Home, Mail, Phone, Sparkles } from "lucide-react";
 import { toast } from "sonner";
-import { OpenAdministrativeBookingButton } from "@/components/features/bookings/administrative-booking-modal-provider";
+import { OpenAdministrativeBookingButton } from "@/components/features/bookings/booking-modal/booking-modal-provider";
 import { CrmInfoCard, type CrmCardTone } from "@/components/features/crm/shared/crm-cards";
 import { updateWaitlistStatusAction } from "./actions";
 

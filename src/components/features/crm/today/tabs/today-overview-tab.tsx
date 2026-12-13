@@ -5,7 +5,7 @@ import { CalendarDays, ChevronDown } from "lucide-react";
 import { CrmPanel } from "../crm-panel";
 import { CrmEmptyState } from "../crm-empty-state";
 import { CrmBookingFlowRow, CrmBookingFlowRowMobile } from "../crm-booking-flow-row";
-import { OpenAdministrativeBookingButton } from "@/components/features/bookings/administrative-booking-modal-provider";
+import { OpenAdministrativeBookingButton } from "@/components/features/bookings/booking-modal/booking-modal-provider";
 import type { BookingListItemData } from "../crm-booking-list-item";
 import { isCrmPendingBookingStatus } from "@/lib/bookings/crm-booking-status";
 

@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { CrmSectionCard, CrmStatCard } from "@/components/features/crm/shared/crm-cards";
 import { CrmPageHeader } from "@/components/features/crm/shared/crm-page-header";
-import { OpenAdministrativeBookingButton } from "@/components/features/bookings/administrative-booking-modal-provider";
+import { OpenAdministrativeBookingButton } from "@/components/features/bookings/booking-modal/booking-modal-provider";
 import { BookingStatusBadge } from "@/components/features/dashboard/booking-status-badge";
 import { BookingTypeBadge } from "@/components/features/dashboard/booking-type-badge";
 import { CustomerNotesForm } from "@/components/features/dashboard/customer-notes-form";

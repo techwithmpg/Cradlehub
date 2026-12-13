@@ -27,7 +27,7 @@ vi.mock("@/lib/supabase/client", () => ({
   }),
 }));
 
-import { QuickBookingForm } from "@/components/features/bookings/quick-booking-form";
+import { CrmBookingWorkspace as QuickBookingForm } from "@/components/features/bookings/booking-modal/crm-booking-workspace";
 
 describe("C-03: Mobile New Booking Wizard Responsive Layout", () => {
   afterEach(cleanup);

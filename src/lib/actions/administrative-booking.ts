@@ -6,7 +6,7 @@ import {
   getQuickBookingContext,
   getQuickBookingCustomerPrefill,
 } from "@/lib/queries/quick-booking-options";
-import type { QuickBookingCustomerOption } from "@/components/features/bookings/quick-booking-form";
+import type { BookingCustomerOption } from "@/components/features/bookings/booking-modal/booking-modal-types";
 
 const customerPrefillSchema = z.object({
   customerId: z.guid("Invalid customer ID."),
@@ -19,7 +19,7 @@ export async function getAdministrativeBookingOptionsAction() {
 }
 
 export type AdministrativeBookingCustomerPrefillResult =
-  | { ok: true; customer: QuickBookingCustomerOption | null }
+  | { ok: true; customer: BookingCustomerOption | null }
   | { ok: false; message: string };
 
 export async function getAdministrativeBookingCustomerPrefillAction(

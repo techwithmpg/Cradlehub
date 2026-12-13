@@ -12,8 +12,8 @@ vi.mock("@/lib/actions/administrative-booking", () => ({
   getAdministrativeBookingOptionsAction: mocks.loadOptions,
   getAdministrativeBookingCustomerPrefillAction: mocks.loadCustomer,
 }));
-vi.mock("@/components/features/bookings/quick-booking-form", () => ({
-  QuickBookingForm: ({ branchId }: { branchId: string }) => <div>Booking form for {branchId}</div>,
+vi.mock("@/components/features/bookings/booking-modal/crm-booking-workspace", () => ({
+  CrmBookingWorkspace: ({ branchId }: { branchId: string }) => <div>Booking form for {branchId}</div>,
 }));
 vi.mock("@/components/shared/overlays", () => ({
   AdminDialog: ({ children, open }: { children: React.ReactNode; open: boolean }) =>
@@ -25,7 +25,7 @@ vi.mock("@/components/shared/overlays", () => ({
 import {
   AdministrativeBookingModalProvider,
   useAdministrativeBookingModal,
-} from "@/components/features/bookings/administrative-booking-modal-provider";
+} from "@/components/features/bookings/booking-modal/booking-modal-provider";
 
 function Entry() {
   const { openBookingModal } = useAdministrativeBookingModal();

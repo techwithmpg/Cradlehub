@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import type { WorkspaceBookingRow } from "./booking-workspace-types";
 import type { CrmBookingGroup } from "@/lib/bookings/crm-booking-groups";
-import { useAdministrativeBookingModal } from "./administrative-booking-modal-provider";
+import { useAdministrativeBookingModal } from "./booking-modal/booking-modal-provider";
 import {
   rescheduleBookingAction,
   assignBookingRoomAction,

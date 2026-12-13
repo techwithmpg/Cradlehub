@@ -16,7 +16,7 @@ import Link from "next/link";
 import {
   type AdministrativeBookingMode,
   OpenAdministrativeBookingButton,
-} from "@/components/features/bookings/administrative-booking-modal-provider";
+} from "@/components/features/bookings/booking-modal/booking-modal-provider";
 
 type FlowLink = { label: string; href?: string; bookingMode?: AdministrativeBookingMode };
 

@@ -11,7 +11,7 @@ vi.mock("@/components/features/bookings/bookings-table", () => ({ BookingsTable:
 vi.mock("@/components/features/bookings/bookings-desktop-workspace", () => ({
   BookingsDesktopWorkspace: () => <div>Compact canonical workspace</div>,
 }));
-vi.mock("@/components/features/bookings/administrative-booking-modal-provider", () => ({
+vi.mock("@/components/features/bookings/booking-modal/booking-modal-provider", () => ({
   OpenAdministrativeBookingButton: () => null,
 }));
 import { BookingsWorkspace } from "@/components/features/bookings/bookings-workspace";

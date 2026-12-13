@@ -54,7 +54,7 @@ vi.mock("@/components/public/places-autocomplete", () => ({
   ),
 }));
 
-import { QuickBookingForm } from "@/components/features/bookings/quick-booking-form";
+import { CrmBookingWorkspace as QuickBookingForm } from "@/components/features/bookings/booking-modal/crm-booking-workspace";
 
 const service = {
   id: "22222222-2222-4222-8222-222222222222",

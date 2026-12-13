@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 import { ArrowLeftRight, Banknote, Plus, ReceiptText } from "lucide-react";
-import { useAdministrativeBookingModal } from "@/components/features/bookings/administrative-booking-modal-provider";
+import { useAdministrativeBookingModal } from "@/components/features/bookings/booking-modal/booking-modal-provider";
 import { CrmActionCard, type CrmCardTone } from "@/components/features/crm/shared/crm-cards";
 import type { FinancialEntryMode } from "@/components/features/cash-flow/record-financial-entry-modal";
 import type { CradleFlowBooking } from "@/lib/crm/cradle-flow";

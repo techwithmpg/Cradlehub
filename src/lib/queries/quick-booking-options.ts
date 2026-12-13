@@ -10,11 +10,11 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { calculateServiceLineQuote } from "@/lib/services/service-line-quote";
 import { quoteVersionFor } from "@/lib/services/resolve-service-line-quote";
 import type {
-  QuickBookingCustomerOption,
-  QuickBookingResourceOption,
-  QuickBookingServiceOption,
-  QuickBookingStaffOption,
-} from "@/components/features/bookings/quick-booking-form";
+  BookingCustomerOption,
+  BookingResourceOption,
+  BookingServiceOption,
+  BookingStaffOption,
+} from "@/components/features/bookings/booking-modal/booking-modal-types";
 
 type ServiceRelation =
   | {
@@ -85,7 +85,7 @@ function firstRelation<T>(value: T | T[] | null | undefined): T | null {
 
 export async function getQuickBookingCustomerPrefill(
   customerId: string | undefined
-): Promise<QuickBookingCustomerOption | null> {
+): Promise<BookingCustomerOption | null> {
   if (!customerId) return null;
 
   const admin = createAdminClient();
@@ -106,9 +106,9 @@ export async function getQuickBookingCustomerPrefill(
 }
 
 export async function getQuickBookingOptions(branchId: string): Promise<{
-  services: QuickBookingServiceOption[];
-  staff: QuickBookingStaffOption[];
-  resources: QuickBookingResourceOption[];
+  services: BookingServiceOption[];
+  staff: BookingStaffOption[];
+  resources: BookingResourceOption[];
 }> {
   const admin = createAdminClient();
   const today = getBranchBusinessDate();
@@ -144,7 +144,7 @@ export async function getQuickBookingOptions(branchId: string): Promise<{
   if (eligibilityResult?.error) throw eligibilityResult.error;
 
   const services = (branchServices as BranchServiceRow[])
-    .map((row): QuickBookingServiceOption | null => {
+    .map((row): BookingServiceOption | null => {
       const service = firstRelation(row.services);
       if (!service?.id || !service.name || service.is_active === false) return null;
       let quoteVersion: string | undefined;
@@ -188,7 +188,7 @@ export async function getQuickBookingOptions(branchId: string): Promise<{
         categoryName: categoryRel?.name || null,
       };
     })
-    .filter((service): service is QuickBookingServiceOption => service !== null);
+    .filter((service): service is BookingServiceOption => service !== null);
 
   const homeStaffRows = (staffResult.data ?? []) as unknown as StaffRow[];
   const homeStaffIds = new Set(homeStaffRows.map((member) => member.id));

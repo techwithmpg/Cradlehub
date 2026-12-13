@@ -21,9 +21,9 @@ vi.mock("@/lib/actions/attendance-queue", () => ({
   getAttendanceQueueSuggestionAction: async () => ({ success: true, suggestion: null }),
 }));
 
-import { QuickBookingForm } from "@/components/features/bookings/quick-booking-form";
-import { InlineServiceDurationButtons } from "@/components/features/bookings/inline-service-duration-dropdown";
-import type { QuickBookingServiceOption } from "@/components/features/bookings/quick-booking-form";
+import { CrmBookingWorkspace as QuickBookingForm } from "@/components/features/bookings/booking-modal/crm-booking-workspace";
+import { BookingDurationPicker as InlineServiceDurationButtons } from "@/components/features/bookings/booking-modal/booking-duration-picker";
+import type { BookingServiceOption as QuickBookingServiceOption } from "@/components/features/bookings/booking-modal/booking-modal-types";
 import type { ServiceLineQuote } from "@/lib/services/service-line-quote";
 
 const branchId = "11111111-1111-4111-8111-111111111111";
