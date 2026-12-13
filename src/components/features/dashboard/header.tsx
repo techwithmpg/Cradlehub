@@ -8,7 +8,6 @@ import { WorkspaceSwitchLink } from "@/components/shared/workspace-switch-link";
 import { UserAvatar } from "@/components/shared/user-avatar";
 import { NotificationBell } from "@/components/features/notifications/notification-bell";
 import { WorkspaceBreadcrumb } from "./workspace-breadcrumb";
-import { WorkspaceReadinessIndicator } from "./workspace-readiness-indicator";
 import type { WorkspaceAccess } from "@/lib/auth/workspace-access";
 import type { ReadinessResult } from "@/types/readiness";
 
@@ -108,13 +107,6 @@ export function Header({
           style={{ width: 1, height: 16, background: "var(--cs-border)", margin: "0 2px" }}
         />
 
-        <WorkspaceReadinessIndicator
-          readiness={readiness ?? null}
-          canOpenAdminSetup={settingsDestination === "/crm/setup"}
-        />
-
-        <div style={{ width: 1, height: 16, background: "var(--cs-border)", margin: "0 2px" }} />
-
         <NotificationBell
           role={role}
           userId={userId}
@@ -208,3 +200,4 @@ export function Header({
     </header>
   );
 }
+
