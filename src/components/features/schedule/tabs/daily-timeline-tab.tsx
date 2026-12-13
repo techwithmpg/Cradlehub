@@ -31,8 +31,10 @@ import { runDailyTimelineConflictAction } from "./daily-timeline-conflict-action
 import { DailyTimelineBoard } from "./daily-timeline-board";
 import {
   buildStaffTypeMap,
-  filterTimelineRows,
+  getShiftGroup,
   getStaffGroupKey,
+  getTimelineStatus,
+  rowMatchesShiftFilter,
   STAFF_GROUPS,
   type StaffGroupKey,
   type TimelineFilters,
@@ -40,7 +42,6 @@ import {
 import { DailyTimelineCoverageCard } from "./daily-timeline-coverage-card";
 import { DailyTimelineSelectionCard } from "./daily-timeline-selection-card";
 import type { DailyTimelineStaffAction } from "./daily-timeline-staff-row";
-
 import {
   Sheet,
   SheetContent,
@@ -48,7 +49,6 @@ import {
   SheetTitle,
   SheetDescription,
 } from "@/components/ui/sheet";
-
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { DailyTimelineSummary } from "./daily-timeline-summary";
 import { DailyTimelineToolbar } from "./daily-timeline-toolbar";
@@ -66,6 +66,7 @@ type Props = {
   branchId: string;
   branchName: string;
   date: string;
+  onDateChange?: (nextDate: string) => void;
   staffRows: DailyScheduleStaffRow[];
   availabilityItems: StaffScheduleItem[];
   schedulingRules: SchedulingRules | null;
@@ -89,6 +90,7 @@ export function DailyTimelineTab({
   branchId,
   branchName,
   date,
+  onDateChange,
   staffRows,
   availabilityItems,
   schedulingRules,
@@ -125,11 +127,8 @@ export function DailyTimelineTab({
     initialMode: AdjustScheduleMode;
   } | null>(null);
   const [checkAvailabilityOpen, setCheckAvailabilityOpen] = useState(false);
-
   const [detailStaffId, setDetailStaffId] = useState<string | null>(null);
-
   const [coverageOpen, setCoverageOpen] = useState(false);
-
   const [availabilityTarget, setAvailabilityTarget] = useState<{
     staffId: string;
     time: string | null;
@@ -209,18 +208,27 @@ export function DailyTimelineTab({
     })).filter((group) => group.key === "all" || group.count > 0);
   }, [staffRows, staffTypeById]);
 
-  const visibleRows = useMemo(
-    () =>
-      filterTimelineRows({
-        rows: staffRows,
-        staffTypeById,
-        group: activeGroup,
-        filters,
-        date,
-        now,
-      }),
-    [activeGroup, date, filters, now, staffRows, staffTypeById]
-  );
+  // Enhanced search: matches staff name, client name, service name, or booking ID prefix
+  const visibleRows = useMemo(() => {
+    const query = filters.query.trim().toLowerCase();
+    return staffRows.filter((row) => {
+      const staffType = staffTypeById.get(row.staff_id) ?? null;
+      const groupMatches = activeGroup === "all" || getStaffGroupKey(staffType) === activeGroup;
+      const shiftMatches = rowMatchesShiftFilter(row, filters.shift);
+      const status = getTimelineStatus(row, date, now);
+      const statusMatches = filters.status === "all" || status === filters.status;
+      if (!groupMatches || !shiftMatches || !statusMatches) return false;
+      if (!query) return true;
+      if (row.staff_name.toLowerCase().includes(query)) return true;
+      return row.bookings.some(
+        (b) =>
+          b.customer.toLowerCase().includes(query) ||
+          b.service.toLowerCase().includes(query) ||
+          b.id.toLowerCase().includes(query)
+      );
+    });
+  }, [activeGroup, date, filters, now, staffRows, staffTypeById]);
+
   const conflicts = useMemo(() => {
     const unfilteredAllStaffView =
       activeGroup === "all" &&
@@ -234,6 +242,7 @@ export function DailyTimelineTab({
       includeCoverageGap: unfilteredAllStaffView,
     });
   }, [activeGroup, date, filters, schedulingRules, visibleRows]);
+
   const selectedStaff = selectedStaffId
     ? (visibleRows.find((row) => row.staff_id === selectedStaffId) ?? null)
     : null;
@@ -268,6 +277,19 @@ export function DailyTimelineTab({
     onSelectedStaffChange(null);
     onSelectedBookingChange(null);
   }, [onSelectedBookingChange, onSelectedStaffChange, selectedStaffId, visibleRows]);
+
+  const handleDateChangeInternal = useCallback(
+    (nextDate: string) => {
+      if (onDateChange) {
+        onDateChange(nextDate);
+        return;
+      }
+      const params = new URLSearchParams(searchParams.toString());
+      params.set("date", nextDate);
+      router.replace(`?${params.toString()}`, { scroll: false });
+    },
+    [onDateChange, router, searchParams]
+  );
 
   const handleGroupChange = useCallback(
     (group: StaffGroupKey) => {
@@ -482,7 +504,6 @@ export function DailyTimelineTab({
     }
 
     const booking = bookingId ? target.bookings.find((item) => item.id === bookingId) : undefined;
-
     const time = booking?.start_time.slice(0, 5);
 
     setDetailStaffId(null);
@@ -493,30 +514,24 @@ export function DailyTimelineTab({
       case "profile":
         handleEditStaffProfile(staffId);
         break;
-
       case "capabilities":
         handleEditStaffCapabilities(staffId);
         break;
-
       case "schedule":
         handleViewFullSchedule(staffId);
         break;
-
       case "adjust":
         handleAdjustStaff(staffId);
         break;
-
       case "block":
         handleBlockStaffTime(staffId);
         break;
-
       case "availability":
         handleCheckAvailability({
           staffId,
           time: time ?? null,
         });
         break;
-
       case "booking":
         handleAddBooking({ staffId, time });
         break;
@@ -538,6 +553,10 @@ export function DailyTimelineTab({
   return (
     <section className="space-y-3" aria-label="Daily Timeline operations board">
       <DailyTimelineToolbar
+        date={date}
+        initialNow={initialNow}
+        onDateChange={handleDateChangeInternal}
+        onAddBooking={() => handleAddBooking()}
         groups={groupOptions}
         activeGroup={activeGroup}
         filters={filters}
@@ -546,41 +565,36 @@ export function DailyTimelineTab({
         onCheckAvailability={() => handleCheckAvailability()}
         onBlockStaffTime={() => handleBlockStaffTime()}
         extraActions={
-          <Popover open={coverageOpen} onOpenChange={setCoverageOpen}>
-            <PopoverTrigger
-              type="button"
-              className="inline-flex h-9 items-center gap-2 rounded-lg border border-[var(--cs-border)] bg-white px-3 text-xs font-semibold text-stone-700 hover:bg-stone-50"
-            >
-              <Settings2 className="size-3.5 text-emerald-700" />
-              Coverage &amp; Conflicts
-              <span
-                className={
-                  "rounded-full px-2 py-0.5 tabular-nums " +
-                  (conflicts.length > 0
-                    ? "bg-amber-100 text-amber-900"
-                    : "bg-emerald-50 text-emerald-800")
-                }
+          conflicts.length > 0 ? (
+            <Popover open={coverageOpen} onOpenChange={setCoverageOpen}>
+              <PopoverTrigger
+                type="button"
+                className="inline-flex h-10 items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 text-xs font-bold text-amber-900 hover:bg-amber-100"
               >
-                {conflicts.length}
-              </span>
-            </PopoverTrigger>
+                <AlertTriangle className="size-3.5 text-amber-600" />
+                <span>Conflicts</span>
+                <span className="rounded-full bg-amber-600 px-1.5 py-0.5 text-[10px] text-white tabular-nums">
+                  {conflicts.length}
+                </span>
+              </PopoverTrigger>
 
-            <PopoverContent
-              align="end"
-              aria-label="Coverage and conflicts"
-              className="w-[min(360px,calc(100vw-32px))] max-h-[75dvh] overflow-y-auto p-0"
-            >
-              <DailyTimelineCoverageCard
-                rows={visibleRows}
-                conflicts={conflicts}
-                groupLabel={activeGroupLabel}
-                onViewConflictDetails={() => {
-                  setCoverageOpen(false);
-                  setConflictCenterOpen(true);
-                }}
-              />
-            </PopoverContent>
-          </Popover>
+              <PopoverContent
+                align="end"
+                aria-label="Coverage and conflicts"
+                className="w-[min(360px,calc(100vw-32px))] max-h-[75dvh] overflow-y-auto rounded-2xl p-0 shadow-2xl"
+              >
+                <DailyTimelineCoverageCard
+                  rows={visibleRows}
+                  conflicts={conflicts}
+                  groupLabel={activeGroupLabel}
+                  onViewConflictDetails={() => {
+                    setCoverageOpen(false);
+                    setConflictCenterOpen(true);
+                  }}
+                />
+              </PopoverContent>
+            </Popover>
+          ) : null
         }
       />
 
@@ -588,17 +602,17 @@ export function DailyTimelineTab({
         <div
           className={
             liveErrorMessage
-              ? "flex items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900"
-              : "flex items-center gap-2 rounded-lg border border-[var(--cs-border-soft)] bg-white px-3 py-2 text-xs font-semibold text-[var(--cs-text-muted)]"
+              ? "flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs font-semibold text-amber-900"
+              : "flex items-center gap-2 rounded-xl border border-stone-200 bg-white px-3.5 py-2 text-xs font-medium text-stone-500"
           }
         >
           <span className="inline-flex items-center gap-2">
             {liveErrorMessage ? (
               <AlertTriangle className="size-3.5" />
             ) : (
-              <Loader2 className="size-3.5 animate-spin" />
+              <Loader2 className="size-3.5 animate-spin text-[#006044]" />
             )}
-            {liveErrorMessage ?? "Refreshing schedule..."}
+            {liveErrorMessage ?? "Refreshing schedule…"}
           </span>
           {liveErrorMessage ? (
             <button
@@ -606,7 +620,7 @@ export function DailyTimelineTab({
               onClick={() => {
                 void onRetryLiveData();
               }}
-              className="inline-flex h-7 items-center gap-1.5 rounded-md border border-amber-200 bg-white px-2 text-[11px] font-bold text-amber-900"
+              className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-amber-200 bg-white px-2.5 text-[11px] font-bold text-amber-900"
             >
               <RefreshCw className="size-3" /> Retry
             </button>
@@ -617,10 +631,12 @@ export function DailyTimelineTab({
       <div data-cradle-timeline-v2 className="grid w-full min-w-0 gap-3">
         <DailyTimelineSummary
           rows={visibleRows}
+          staffTypeById={staffTypeById}
           date={date}
           now={now}
           groupLabel={activeGroupLabel}
           conflicts={conflicts}
+          onOpenConflicts={() => setConflictCenterOpen(true)}
         />
 
         <DailyTimelineBoard
@@ -648,6 +664,9 @@ export function DailyTimelineTab({
             onSelectedBookingChange(bookingId);
             setDetailStaffId(staffId);
           }}
+          onSlotClick={(staffId, startTime) => {
+            handleAddBooking({ staffId, time: startTime });
+          }}
         />
       </div>
 
@@ -659,16 +678,18 @@ export function DailyTimelineTab({
       >
         <SheetContent
           side="right"
-          className="gap-0 overflow-y-auto bg-[var(--cs-surface-warm)]"
+          className="gap-0 overflow-y-auto bg-[#FAF9F6]"
           style={{
             width: "min(440px, 100vw)",
             maxWidth: "none",
           }}
         >
-          <SheetHeader className="border-b bg-white pr-12">
-            <SheetTitle>{selectedBooking ? "Booking Details" : "Staff Details"}</SheetTitle>
+          <SheetHeader className="border-b border-stone-200/80 bg-white pr-12">
+            <SheetTitle className="font-display text-lg font-bold text-stone-900">
+              {selectedBooking ? "Booking Details" : "Staff Details"}
+            </SheetTitle>
 
-            <SheetDescription>
+            <SheetDescription className="text-xs text-stone-500">
               {branchName} · {date}
             </SheetDescription>
           </SheetHeader>
@@ -695,15 +716,17 @@ export function DailyTimelineTab({
                 }
               />
 
-              <section className="grid gap-2 rounded-xl border border-[var(--cs-border-soft)] bg-white p-4">
-                <h3 className="mb-1 text-xs font-semibold text-stone-500">Scheduling actions</h3>
+              <section className="grid gap-2 rounded-2xl border border-stone-200/80 bg-white p-4">
+                <h3 className="mb-1 text-xs font-bold uppercase tracking-wider text-stone-400">
+                  Scheduling Actions
+                </h3>
 
                 <button
                   type="button"
                   onClick={() =>
                     runStaffAction(selectedStaff.staff_id, "availability", selectedBookingId)
                   }
-                  className="min-h-10 rounded-lg bg-emerald-800 px-3 text-sm font-semibold text-white hover:bg-emerald-900"
+                  className="h-10 rounded-xl bg-[#006044] px-3 text-xs font-bold text-white transition hover:bg-[#004d37]"
                 >
                   Check Availability
                 </button>
@@ -711,7 +734,7 @@ export function DailyTimelineTab({
                 <button
                   type="button"
                   onClick={() => runStaffAction(selectedStaff.staff_id, "block", selectedBookingId)}
-                  className="min-h-10 rounded-lg border px-3 text-sm font-medium hover:bg-stone-50"
+                  className="h-10 rounded-xl border border-stone-200 bg-white px-3 text-xs font-semibold text-stone-700 transition hover:bg-stone-50"
                 >
                   Block Staff Time
                 </button>
@@ -721,7 +744,7 @@ export function DailyTimelineTab({
                   onClick={() =>
                     runStaffAction(selectedStaff.staff_id, "booking", selectedBookingId)
                   }
-                  className="min-h-10 rounded-lg border px-3 text-sm font-medium hover:bg-stone-50"
+                  className="h-10 rounded-xl border border-stone-200 bg-white px-3 text-xs font-semibold text-stone-700 transition hover:bg-stone-50"
                 >
                   New Booking
                 </button>
@@ -832,7 +855,7 @@ function DailyTimelineErrorState({
   onOpenScheduleSetup: () => void;
 }) {
   return (
-    <div className="rounded-lg border border-red-200 bg-red-50 p-6 text-center">
+    <div className="rounded-2xl border border-red-200 bg-red-50 p-6 text-center">
       <AlertTriangle className="mx-auto size-6 text-red-700" />
       <h2 className="mt-3 text-sm font-bold text-red-950">We could not load the daily schedule.</h2>
       <p className="mt-1 text-xs text-red-800">{message}</p>
@@ -840,14 +863,14 @@ function DailyTimelineErrorState({
         <button
           type="button"
           onClick={onRetry}
-          className="inline-flex h-9 items-center gap-2 rounded-md bg-red-800 px-3 text-xs font-semibold text-white"
+          className="inline-flex h-9 items-center gap-2 rounded-xl bg-red-800 px-3.5 text-xs font-semibold text-white"
         >
           <RefreshCw className="size-3.5" /> Refresh timeline
         </button>
         <button
           type="button"
           onClick={onOpenScheduleSetup}
-          className="inline-flex h-9 items-center gap-2 rounded-md border border-red-200 bg-white px-3 text-xs font-semibold text-red-900"
+          className="inline-flex h-9 items-center gap-2 rounded-xl border border-red-200 bg-white px-3.5 text-xs font-semibold text-red-900"
         >
           <Settings2 className="size-3.5" /> Open Schedule Setup
         </button>
@@ -884,12 +907,12 @@ function StaffProfileLoadingDialog({
         title={error ? errorTitle : loadingTitle}
         description={error ?? loadingDescription}
       />
-      <AdminOverlayBody className="bg-[var(--cs-surface-warm)]">
-        <div className="flex min-h-28 items-center justify-center rounded-xl border border-[var(--cs-border-soft)] bg-[var(--cs-surface)] px-4 py-6 text-sm font-semibold text-[var(--cs-text-muted)]">
+      <AdminOverlayBody>
+        <div className="flex min-h-28 items-center justify-center rounded-xl border border-stone-200 bg-stone-50 px-4 py-6 text-xs font-semibold text-stone-500">
           {loading ? (
             <>
-              <Loader2 className="mr-2 size-4 animate-spin" />
-              Loading profile...
+              <Loader2 className="mr-2 size-4 animate-spin text-[#006044]" />
+              Loading profile…
             </>
           ) : (
             (error ?? "Staff profile could not be loaded.")
@@ -899,3 +922,4 @@ function StaffProfileLoadingDialog({
     </AdminDialog>
   );
 }
+
