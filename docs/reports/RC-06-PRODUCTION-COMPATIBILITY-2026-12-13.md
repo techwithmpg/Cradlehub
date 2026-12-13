@@ -1,5 +1,7 @@
 # RC-06 production compatibility — 2026-12-13
 
+**Final RC-06 verdict: CORRECTION REQUIRED.** RC-06-C01 remains independently accepted; final release acceptance is blocked by the owner-approved read-policy gaps and remaining configuration/build/operational gates below.
+
 **RC-06-C01 verdict: PASS FOR INDEPENDENT REVIEW — application/database alignment.** The previously reported three P1 database contract gaps are repaired in production and independently reverified here. Web alignment, repository reconciliation and final local quality gates are complete. Implementation candidate ca8bc68cc26a5484316e13761dc22372c9cdc710 passed exact-head CI; this following documentation-only checkpoint records that evidence. Final publication references are verified in the completion response. Full production release/operational certification remains conditional on the stated acceptance requirements.
 
 ## Authority, baseline and protected boundaries
@@ -106,7 +108,7 @@ Production/preview Supabase URL, anon, service-role and project-ref setting name
 
 1. Verify deployment configuration/credentials consistently target the intended backend through trusted owner-side access; obtain a separately authorized candidate release-build/deployment path without deploying the fixture or overriding the ignore rule here.
 2. Complete controlled authenticated operational/role acceptance in an authorized isolated Supabase environment and physical/browser workflows. Local exact-SQL tests narrow the outstanding gap but do not replace full Auth/RLS or canonical clock-out concurrency acceptance.
-3. Obtain business decisions on existing cross-branch CRM booking reads and same-branch cash-session/handover role visibility. No arbitrary RLS restructuring. Strict resource mapping requires its own approved dependencies if training needs that feature.
+3. Owner read-policy decisions are now recorded as RC06-READ-001–003. The separate production correction, delegated-scope review and final acceptance gates are detailed below. Strict resource mapping remains disabled.
 
 No known unresolved P0/P1 from the initial three repaired contracts remains at the inspected SQL/application boundary. This is readiness for independent RC-06-C01 review, not unconditional production release certification.
 
@@ -115,3 +117,70 @@ No known unresolved P0/P1 from the initial three repaired contracts remains at t
 Repository rollback would be an independently reviewed revert of this Web/evidence checkpoint; it would not undo the already-installed database repair. Do not replay or revert migration history to align code. Any database rollback/forward recovery needs separately reviewed authoritative definitions and owner authorization, preserving current financial/attendance records.
 
 Stop for independent acceptance. **RC-07 is not started; main remains unchanged.**
+
+## RC-06 final acceptance — owner decisions and remaining release gates
+
+**Verdict: CORRECTION REQUIRED; not ready for RC-07.** Independently accepted RC-06-C01 remains intact. Verified starting candidate `63fd12fcbcd25a698ab41e4e206b249689aa445d`, accepted main `1037909c15b1e0bc802982cb4163c67a2a007157`, existing branch and draft PR #119 all match. This checkpoint changes evidence, isolated tests and a review-only SQL proposal; application source remains identical to the accepted candidate. Its passing [exact-head build CI](https://github.com/techwithmpg/Cradlehub/actions/runs/49048366031), [SMS QA](https://github.com/techwithmpg/Cradlehub/actions/runs/49048365946), 4,574 application passes, two skips, 36 previous SQL assertions, zero TypeScript/lint errors, 40 existing warnings and 169-page fixture build are retained. The full application suite was not repeated.
+
+### Deployment target and controlled build path
+
+Authenticated inspection on 2026-12-13 verified healthy Supabase project `lsrbwqhvzjfpiabeolkv` and Vercel project `prj_JaT7GRruja7vxJ9IvO1wrdYuVHXh`, Next.js/Node24. Vercel's documented decrypt request returned **decrypted=false and no value** for URL, project ref, anon, publishable and service-role entries. They target both production and preview; no branch-specific override was present in the returned entries, and hiddenProductionEnvCount=0. Presence and shared scope do not prove equal/valid values or the active deployment's credential snapshot.
+
+**Exact owner-side verification required:** in trusted Vercel/Supabase account access, compare both Production and the candidate's effective Preview settings, including overrides and the active deployment snapshot. Confirm URL is `https://lsrbwqhvzjfpiabeolkv.supabase.co` (or an independently verified custom domain for this project), project ref is `lsrbwqhvzjfpiabeolkv`, and the actual anon/publishable and server credentials match the intended key types issued by that same project. Application clients currently use NEXT_PUBLIC_SUPABASE_ANON_KEY; verify it, not merely the separate publishable-key entry. Record only match/mismatch and target scope; do not send key values. Also confirm Preview development bypass is off and review effective feature flags. No secret values were printed or changed.
+
+Real candidate release-build evidence remains **unavailable**, rather than failed: the accepted candidate's Vercel Git preview is intentionally ignored for a non-main branch. The verified LOCAL fixture proves compilation only and must never be deployed.
+
+**Reviewable build-only plan, not executed:**
+
+1. Pin the exact approved candidate in an ephemeral Linux build runner, using Node24, the locked pnpm/Next versions and this existing Vercel team/project. No additional local repository/worktree or main change.
+2. Owner verifies effective Preview credentials and build settings first. Prefer an authorized isolated Supabase TEST environment with real catalog/schema/Auth/RLS, rather than synthetic HTTP data. If Preview points to production, obtain explicit authorization for production catalog reads and a reviewed build-child guard allowing only the six existing catalog GET/HEAD endpoints, required font reads and compiler IPC; deny RPCs, writes, notifications and direct database sockets. Do not blindly inherit production service credentials.
+3. With a reviewed pinned Vercel CLI, verify flags through --help, privately pull the approved Preview settings for this branch, then run **vercel build --environment=preview** only. This follows the documented [pull](https://vercel.com/docs/cli/pull) and [local build](https://vercel.com/docs/cli/build) path, independent of Git-triggered skipping. Preserve exact SHA, effective target/configuration checks, full build/prerender logs and denied-egress accounting. Private env files remain ephemeral and uncommitted.
+4. A build is not a deployment. Do not run deploy/promote, change the ignore rule or publish .vercel/output under this assignment. Any subsequent non-production preview requires separate owner approval and verified isolated runtime credentials. A Preview build with differing flags/targets must record those differences; it does not silently certify Production.
+
+### Focused authenticated-role and canonical SQL acceptance
+
+Production inspection was limited to READ ONLY catalog transactions (10s statement/1s lock timeout), beginning at **2026-12-13 09:09 SGT / 01:09 UTC**. It captured the applicable RLS, grants, exact clock-out/policy/audit/identity functions and bed contracts; no operational production RPC ran. Migration 20261213001625 was neither replayed nor modified.
+
+**New LOCAL result: 94 assertions passed, exit 0, 7.83s.** The restored PostgreSQL 17.6 runtime ran `tests/database/rc06-role-acceptance-local.mjs` at 127.0.0.1:55470. All 21 captured function fingerprints were checked; 14 installed policies, actual role grants/BYPASSRLS properties and synthetic identities were exercised. No migration replay was needed. The standalone fixture preserves its external data directory and stops the server.
+
+Actual SQL coverage includes installed CRM cross-branch reads versus branch-limited mutations; owner/manager/assigned-provider scope; anonymous/inactive denial; existing non-financial cash exposure; handover role/branch rejection; canonical clock-out and real policy/audit calls racing with handover in both orders; NOWAIT failure, committed clock-out denial of custody transfer, and committed transfer blocking clock-out through open_cash_session. Staff Portal source executes under an authenticated assigned provider; an outstanding checked-in assignment correctly prevents canonical clock-out, concurrent start fails fast while staff is locked, and committed start blocks later clock-out as active_assignment. Bed trigger/RPC tests cover two distinct slots, overcapacity/overlap denial, service-only access, branch consistency, precise optimistic timestamps and preservation after rejected reassignment.
+
+The same disposable database then applies the **uninstalled proposal locally** and verifies branch-only CRM reads; owner scope; manager/assistant/store-manager and all CRM/CSR aliases retaining branch cash reads; therapist/driver/utility denial; inactive denial; assigned-provider booking access; retained service-role server access and unchanged mutation grants.
+
+These are PostgreSQL SET ROLE tests with synthetic JWT GUCs, not real token issuance or browser login. Auth, PostgREST and a complete Supabase stack were not established: the configured LOCAL API port 54321 has no listener and no working Docker server version was available. Captured column types supplement a synthetic schema; full production constraints/triggers/extensions are not claimed. The complete Supabase transport/role integration and physical workflow gates remain open.
+
+### Approved policy, affected consumers and proposal
+
+Owner decisions are recorded in **RC06-READ-001–003** in `docs/11-DECISION-LOG.md`: default CRM reads must be branch-scoped; owner retains all branches; managers and explicitly approved cross-branch responsibilities retain their authorized scope. Cash balances/discrepancies/handover history are limited to Owner and authorized branch management/CRM/CSR. Own earnings, commissions, payroll and authorized payment collection remain through dedicated workflows. Read visibility does not grant mutation/custody authority.
+
+The installed policies conflict with that decision: bookings_crm_read_all grants CRM all-branch SELECT; cash_sessions_select_unified and cash_session_handovers_branch_read grant same-branch cash reads without a financial-role restriction. LOCAL execution reproduces both gaps.
+
+Consumer inventory covers **93 files with literal reads across these tables (88 booking consumers, 10 cash consumers, with overlap)** plus the optional cash-session lookup in handover actions and Realtime dependencies. Boundary review includes:
+
+| Consumer group                                                       | Relevant behavior to preserve                                                                                                                                                                                  |
+| -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CRM Today/Bookings/availability, Cash Flow, Cradle Live and Boutique | Existing front-desk role/branch context; branch-filtered cookie-client reads. Owner-only getAllBookings retains cross-branch owner policy.                                                                     |
+| Browser Quick Booking and station controls                           | Branch-filtered history/bookings/cash reads; financial roles retain access.                                                                                                                                    |
+| Notification Island payment action                                   | Booking-ID lookup plus returned-branch check; new RLS supplies the missing database boundary. Preserve unavailable/error feedback and normal same-branch payment action.                                       |
+| front-desk-duty, station-duty API and operational-alerts             | Role/branch-checked cash-session and handover reads, station confirmation and alerts; unchanged mutation/success signaling.                                                                                    |
+| Availability engine, assistance and Staff Portal                     | Server-side availability uses admin clients behind branch authorization; active receiving assistance and assigned staff use dedicated checks. Assigned-provider/driver booking-read policies remain unchanged. |
+| Payroll/commissions and notification writers                         | Dedicated authorized server paths and other tables/policies remain unchanged; no broad financial table access is substituted for own earnings access.                                                          |
+
+The smallest default-scope correction is prepared in `supabase/operations/rc06-access-policy-proposal.sql`, **NOT APPLIED**. It replaces only unrestricted CRM SELECT with a branch predicate and adds financial-role predicates to the two cash SELECT policies. It preserves owner policies, assigned-staff booking access, all writers and grants. It has an accidental-run guard and exact baseline policy fingerprints; the guard is not owner approval. No production RLS was changed.
+
+**Before separately authorizing installation**, review explicit multi-branch delegation paths. Existing general front-desk context selects the staff home branch (owner may select another); no general CRM/financial per-branch delegation registry was established. The proposal implements that existing home-branch default and preserves already-authorized server paths. It must not be installed if a legitimate direct cross-branch responsibility would be lost: identify its authoritative scope source and test it first. Neither attendance-assistance approval nor an unrestricted cross-branch flag is automatically financial read authority. Strict treatment-resource mapping remains disabled.
+
+### Supervised acceptance checklist and stopping gate
+
+After target verification, safe build approval and separately authorized policy alignment, use an isolated Supabase environment first. For any later owner-supervised production acceptance, observe genuine scheduled work only; do not create test staff, bookings, attendance, money movements or notifications.
+
+- Real CRM/manager/owner sessions: permitted branch reads and denied other-branch reads; separately approved coordination/assistance scope still works.
+- Non-financial sessions: balances, discrepancies and cashier history unavailable through direct authenticated reads; own earnings/payroll/authorized collections remain.
+- Genuine drawer handover: eligible incoming staff only, physical count/variance and one audit, preserved input on failure, retained key for an uncertain retry, correct station/Cash Flow feedback.
+- Genuine Staff Portal/room start: attendance block shows actionable guidance and no countdown/status/success notification; successful authorized start preserves room/bed and refreshes the correct surfaces.
+- Clock-out: open custody, pending/active work and conflicting operations fail safely; legitimate completion records one canonical audit. Race cases belong in TEST, not manufactured production transactions.
+- Record redacted outcome evidence, real environment/SHA/role and observed timestamp; distinguish SQL, Auth/PostgREST and physical-device results.
+
+**Actionable blockers:** owner-side Vercel target/key verification; explicit approval and successful execution of the real configuration build path; separately reviewed/authorized production read-policy correction including delegated-scope compatibility; complete authenticated Supabase/browser operational acceptance. Existing C01 repairs remain accepted. The review proposal and local tests are ready; RC-07 is **not ready and not started**.
+
+For future policy recovery, preserve the captured old predicates and restore only the reviewed affected policies if separately authorized; that rollback would restore the known broad-read behavior and is not automatically safe. Do not revert or replay the accepted cash/service migration. No new production rollback is required because this assignment performed no production mutation.

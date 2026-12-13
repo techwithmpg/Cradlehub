@@ -1,5 +1,15 @@
 # Decision Log
 
+## RC-06 final acceptance — read authorization policy (2026-12-13)
+
+| ID | Status | Owner-approved business decision and execution boundary |
+| --- | --- | --- |
+| RC06-READ-001 | ACTIVE / OWNER APPROVED BUSINESS POLICY | CRM booking access is branch-scoped by default: assigned or explicitly authorized operational branches only. Owners retain all-branch access; managers retain their authorized branch scope. Approved cross-branch responsibilities, assistance, availability and coordination must continue through properly authorized server operations. Frontend filtering is not a security boundary. |
+| RC06-READ-002 | ACTIVE / OWNER APPROVED BUSINESS POLICY | Cash-session balances and handover history are visible to Owner across branches; Manager, Assistant Manager, Store Manager and CRM/CSR within authorized branches. Therapists, Drivers, Utility and other non-financial roles have no direct access to these balances, discrepancies, handover history or unrelated financial records. Dedicated own earnings/commission/payroll and authorized collection workflows remain. Visibility does not grant financial mutation or custody authority. |
+| RC06-READ-003 | SEPARATE PRODUCTION AUTHORIZATION REQUIRED | Inspect consumers and test the smallest read-policy proposal locally. Do not install production RLS changes under RC-06 final acceptance. Preserve owner access, assigned-staff reads, role/branch/attendance/idempotency/audit controls, and authorized cross-branch server workflows. Do not turn attendance assistance or an unrestricted cross-branch flag into a financial grant. The home-branch default proposal requires explicit delegation-path review before production authorization. Strict treatment-resource mapping stays disabled. |
+
+Source: explicit owner responses during RC-06 final acceptance. These decisions supersede the unresolved read-policy questions in the RC-06-C01 report; they do not authorize a production SQL execution, deployment or main merge.
+
 ## Attendance Operational Integrity (WEB-ATT-02) — 2026-12-10
 
 | ID | Date | Status | Decision | Rationale, impact and supersession |

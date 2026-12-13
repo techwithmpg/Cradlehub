@@ -1,0 +1,2080 @@
+{
+  "target": "LOCAL only",
+  "observedAt": "2026-12-13T01:09:03.711396+00:00",
+  "source": "Authenticated read-only production catalog; repaired cash/service definitions retained from accepted RC-06-C01.",
+  "acls": {
+    "roles": [
+      {
+        "name": "authenticated",
+        "bypass": false
+      },
+      {
+        "name": "anon",
+        "bypass": false
+      },
+      {
+        "name": "service_role",
+        "bypass": true
+      }
+    ],
+    "functions": [
+      {
+        "anon": false,
+        "args": "p_staff_id uuid, p_shift_date date, p_at timestamp with time zone",
+        "name": "cash_handover_effective_shift",
+        "schema": "public",
+        "service_role": false,
+        "authenticated": false
+      },
+      {
+        "anon": false,
+        "args": "p_staff_id uuid, p_branch_id uuid, p_at timestamp with time zone",
+        "name": "cash_handover_staff_eligible",
+        "schema": "public",
+        "service_role": false,
+        "authenticated": false
+      },
+      {
+        "anon": false,
+        "args": "p_branch_id uuid",
+        "name": "list_cash_handover_candidates",
+        "schema": "public",
+        "service_role": false,
+        "authenticated": true
+      },
+      {
+        "anon": false,
+        "args": "p_booking_id uuid, p_source text, p_actor_staff_id uuid, p_resource_id uuid",
+        "name": "start_booking_service_session",
+        "schema": "public",
+        "service_role": true,
+        "authenticated": true
+      },
+      {
+        "anon": false,
+        "args": "p_staff staff",
+        "name": "resolve_attendance_staff_category",
+        "schema": "public",
+        "service_role": false,
+        "authenticated": false
+      },
+      {
+        "anon": false,
+        "args": "p_checkin_id uuid, p_calculated_at timestamp with time zone",
+        "name": "recalculate_attendance_clock_out_policy",
+        "schema": "public",
+        "service_role": true,
+        "authenticated": false
+      },
+      {
+        "anon": false,
+        "args": "p_branch_id uuid, p_staff_id uuid, p_device_id uuid, p_checkin_id uuid, p_request_id text, p_outcome text, p_reason_code text, p_message text, p_result jsonb, p_is_test boolean",
+        "name": "write_attendance_portal_audit",
+        "schema": "public",
+        "service_role": false,
+        "authenticated": false
+      },
+      {
+        "anon": false,
+        "args": "p_auth_user_id uuid, p_device_fingerprint_hash text, p_request_id text",
+        "name": "commit_attendance_portal_clock_out",
+        "schema": "public",
+        "service_role": true,
+        "authenticated": false
+      },
+      {
+        "anon": true,
+        "args": "",
+        "name": "get_auth_role",
+        "schema": "public",
+        "service_role": true,
+        "authenticated": true
+      },
+      {
+        "anon": true,
+        "args": "",
+        "name": "get_auth_branch_id",
+        "schema": "public",
+        "service_role": true,
+        "authenticated": true
+      },
+      {
+        "anon": true,
+        "args": "",
+        "name": "get_auth_staff_id",
+        "schema": "public",
+        "service_role": true,
+        "authenticated": true
+      },
+      {
+        "anon": false,
+        "args": "p_booking_staff_id uuid, p_booking_branch_id uuid, p_actor_staff_id uuid",
+        "name": "service_session_actor_allowed",
+        "schema": "public",
+        "service_role": true,
+        "authenticated": false
+      },
+      {
+        "anon": true,
+        "args": "p_status text, p_hold_expires_at timestamp with time zone",
+        "name": "crm_booking_row_blocks_availability",
+        "schema": "public",
+        "service_role": true,
+        "authenticated": true
+      },
+      {
+        "anon": false,
+        "args": "p_staff_id uuid, p_qr_branch_id uuid, p_attendance_date date, p_is_test boolean",
+        "name": "resolve_effective_attendance_branch",
+        "schema": "public",
+        "service_role": true,
+        "authenticated": false
+      },
+      {
+        "anon": false,
+        "args": "p_staff_id uuid, p_qr_branch_id uuid, p_attendance_date date",
+        "name": "resolve_effective_attendance_branch",
+        "schema": "public",
+        "service_role": true,
+        "authenticated": false
+      },
+      {
+        "anon": false,
+        "args": "p_actor_staff_id uuid",
+        "name": "resolve_service_session_actor",
+        "schema": "public",
+        "service_role": true,
+        "authenticated": true
+      },
+      {
+        "anon": false,
+        "args": "p_session_id uuid, p_incoming_custodian_id uuid, p_counted_cash numeric, p_notes text, p_idempotency_key text",
+        "name": "handover_cash_session_atomic",
+        "schema": "public",
+        "service_role": true,
+        "authenticated": true
+      },
+      {
+        "anon": false,
+        "args": "p_booking bookings, p_resource_id uuid, p_bed_id uuid",
+        "name": "bed_block_reason",
+        "schema": "cradle_bed_private",
+        "service_role": true,
+        "authenticated": false
+      },
+      {
+        "anon": false,
+        "args": "",
+        "name": "guard_booking_bed_assignment",
+        "schema": "cradle_bed_private",
+        "service_role": false,
+        "authenticated": false
+      },
+      {
+        "anon": false,
+        "args": "p_booking_id uuid",
+        "name": "get_booking_bed_options",
+        "schema": "public",
+        "service_role": true,
+        "authenticated": false
+      },
+      {
+        "anon": false,
+        "args": "p_booking_id uuid, p_branch_id uuid, p_resource_id uuid, p_bed_id uuid, p_expected_updated_at timestamp with time zone",
+        "name": "assign_booking_bed",
+        "schema": "public",
+        "service_role": true,
+        "authenticated": false
+      }
+    ]
+  },
+  "columns": [
+    {
+      "table_name": "attendance_rule_versions",
+      "name": "id",
+      "type": "uuid",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_rule_versions",
+      "name": "branch_id",
+      "type": "uuid",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_rule_versions",
+      "name": "effective_from",
+      "type": "timestamp with time zone",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_rule_versions",
+      "name": "rule_values",
+      "type": "jsonb",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_rule_versions",
+      "name": "previous_values",
+      "type": "jsonb",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_rule_versions",
+      "name": "reason",
+      "type": "text",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_rule_versions",
+      "name": "changed_by",
+      "type": "uuid",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_rule_versions",
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_settings",
+      "name": "branch_id",
+      "type": "uuid",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_settings",
+      "name": "duplicate_scan_window_seconds",
+      "type": "integer",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_settings",
+      "name": "clock_in_early_grace_minutes",
+      "type": "integer",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_settings",
+      "name": "clock_in_late_grace_minutes",
+      "type": "integer",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_settings",
+      "name": "clock_out_early_grace_minutes",
+      "type": "integer",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_settings",
+      "name": "clock_out_late_grace_minutes",
+      "type": "integer",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_settings",
+      "name": "overnight_shift_cutoff_time",
+      "type": "time without time zone",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_settings",
+      "name": "active_service_blocks_clock_out",
+      "type": "boolean",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_settings",
+      "name": "require_registered_device_for_attendance",
+      "type": "boolean",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_settings",
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_settings",
+      "name": "updated_at",
+      "type": "timestamp with time zone",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_settings",
+      "name": "timezone",
+      "type": "text",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_settings",
+      "name": "attendance_day_boundary",
+      "type": "time without time zone",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_settings",
+      "name": "early_clock_in_allowed_minutes",
+      "type": "integer",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_settings",
+      "name": "late_grace_minutes",
+      "type": "integer",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_settings",
+      "name": "clock_in_window_before_shift_minutes",
+      "type": "integer",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_settings",
+      "name": "clock_in_window_after_shift_start_minutes",
+      "type": "integer",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_settings",
+      "name": "clock_out_window_before_shift_end_minutes",
+      "type": "integer",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_settings",
+      "name": "clock_out_window_after_shift_end_minutes",
+      "type": "integer",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_settings",
+      "name": "early_leave_threshold_minutes",
+      "type": "integer",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_settings",
+      "name": "overtime_threshold_minutes",
+      "type": "integer",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_settings",
+      "name": "duplicate_scan_debounce_minutes",
+      "type": "integer",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_settings",
+      "name": "first_scan_closing_behavior",
+      "type": "text",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_settings",
+      "name": "missing_schedule_behavior",
+      "type": "text",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_settings",
+      "name": "off_day_scan_behavior",
+      "type": "text",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_settings",
+      "name": "ambiguous_scan_behavior",
+      "type": "text",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_settings",
+      "name": "launch_recovery_enabled",
+      "type": "boolean",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_settings",
+      "name": "launch_recovery_start_date",
+      "type": "date",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_settings",
+      "name": "launch_recovery_end_date",
+      "type": "date",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_settings",
+      "name": "launch_recovery_closing_start_time",
+      "type": "time without time zone",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_settings",
+      "name": "launch_recovery_closing_end_time",
+      "type": "time without time zone",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_settings",
+      "name": "launch_recovery_reason",
+      "type": "text",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_settings",
+      "name": "updated_by",
+      "type": "uuid",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_settings",
+      "name": "test_mode_enabled",
+      "type": "boolean",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_settings",
+      "name": "test_mode_reason",
+      "type": "text",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_settings",
+      "name": "test_mode_enabled_at",
+      "type": "timestamp with time zone",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_settings",
+      "name": "test_mode_enabled_by",
+      "type": "uuid",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_settings",
+      "name": "test_mode_disabled_at",
+      "type": "timestamp with time zone",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_settings",
+      "name": "test_mode_disabled_by",
+      "type": "uuid",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_settings",
+      "name": "branch_operating_close_time",
+      "type": "time without time zone",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_settings",
+      "name": "crm_closing_policy_enabled",
+      "type": "boolean",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_settings",
+      "name": "crm_closing_buffer_minutes",
+      "type": "integer",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_settings",
+      "name": "crm_manager_escalation_delay_minutes",
+      "type": "integer",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_settings",
+      "name": "crm_hard_cutoff_delay_minutes",
+      "type": "integer",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_settings",
+      "name": "closing_intervention_last_run_at",
+      "type": "timestamp with time zone",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_settings",
+      "name": "closing_intervention_last_error",
+      "type": "text",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_staff_category_rules",
+      "name": "id",
+      "type": "uuid",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_staff_category_rules",
+      "name": "branch_id",
+      "type": "uuid",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_staff_category_rules",
+      "name": "staff_category",
+      "type": "text",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_staff_category_rules",
+      "name": "effective_from",
+      "type": "timestamp with time zone",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_staff_category_rules",
+      "name": "effective_until",
+      "type": "timestamp with time zone",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_staff_category_rules",
+      "name": "late_grace_minutes",
+      "type": "integer",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_staff_category_rules",
+      "name": "early_leave_threshold_minutes",
+      "type": "integer",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_staff_category_rules",
+      "name": "overtime_threshold_minutes",
+      "type": "integer",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_staff_category_rules",
+      "name": "active_service_blocks_clock_out",
+      "type": "boolean",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_staff_category_rules",
+      "name": "crm_closing_policy_enabled",
+      "type": "boolean",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_staff_category_rules",
+      "name": "reason",
+      "type": "text",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_staff_category_rules",
+      "name": "changed_by",
+      "type": "uuid",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_staff_category_rules",
+      "name": "previous_values",
+      "type": "jsonb",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_staff_category_rules",
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_staff_category_rules",
+      "name": "service_cleanup_buffer_minutes",
+      "type": "integer",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_staff_category_rules",
+      "name": "home_service_wrap_up_buffer_minutes",
+      "type": "integer",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_staff_category_rules",
+      "name": "driver_return_buffer_minutes",
+      "type": "integer",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_staff_category_rules",
+      "name": "final_client_release_enabled",
+      "type": "boolean",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "attendance_staff_category_rules",
+      "name": "portal_closing_shift_enabled",
+      "type": "boolean",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "bookings",
+      "name": "id",
+      "type": "uuid",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "bookings",
+      "name": "branch_id",
+      "type": "uuid",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "bookings",
+      "name": "service_id",
+      "type": "uuid",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "bookings",
+      "name": "staff_id",
+      "type": "uuid",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "bookings",
+      "name": "customer_id",
+      "type": "uuid",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "bookings",
+      "name": "booking_date",
+      "type": "date",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "bookings",
+      "name": "start_time",
+      "type": "time without time zone",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "bookings",
+      "name": "end_time",
+      "type": "time without time zone",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "bookings",
+      "name": "type",
+      "type": "text",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "bookings",
+      "name": "status",
+      "type": "text",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "bookings",
+      "name": "travel_buffer_mins",
+      "type": "integer",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "bookings",
+      "name": "metadata",
+      "type": "jsonb",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "bookings",
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "bookings",
+      "name": "updated_at",
+      "type": "timestamp with time zone",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "bookings",
+      "name": "travel_started_at",
+      "type": "timestamp with time zone",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "bookings",
+      "name": "arrived_at",
+      "type": "timestamp with time zone",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "bookings",
+      "name": "session_started_at",
+      "type": "timestamp with time zone",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "bookings",
+      "name": "completed_at",
+      "type": "timestamp with time zone",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "bookings",
+      "name": "home_service_tracking_status",
+      "type": "text",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "bookings",
+      "name": "booking_progress_status",
+      "type": "text",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "bookings",
+      "name": "checked_in_at",
+      "type": "timestamp with time zone",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "bookings",
+      "name": "session_completed_at",
+      "type": "timestamp with time zone",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "bookings",
+      "name": "no_show_at",
+      "type": "timestamp with time zone",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "bookings",
+      "name": "payment_method",
+      "type": "text",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "bookings",
+      "name": "payment_status",
+      "type": "text",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "bookings",
+      "name": "payment_reference",
+      "type": "text",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "bookings",
+      "name": "amount_paid",
+      "type": "numeric(10,2)",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "bookings",
+      "name": "resource_id",
+      "type": "uuid",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "bookings",
+      "name": "delivery_type",
+      "type": "text",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "bookings",
+      "name": "driver_id",
+      "type": "uuid",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "bookings",
+      "name": "hold_expires_at",
+      "type": "timestamp with time zone",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "bookings",
+      "name": "session_duration_minutes_snapshot",
+      "type": "integer",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "bookings",
+      "name": "session_due_at",
+      "type": "timestamp with time zone",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "bookings",
+      "name": "session_start_scan_event_id",
+      "type": "uuid",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "bookings",
+      "name": "session_started_from_resource_id",
+      "type": "uuid",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "bookings",
+      "name": "session_auto_completed_at",
+      "type": "timestamp with time zone",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "bookings",
+      "name": "session_completion_source",
+      "type": "text",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "bookings",
+      "name": "session_extension_reason",
+      "type": "text",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "bookings",
+      "name": "session_extended_by",
+      "type": "uuid",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "bookings",
+      "name": "session_extended_at",
+      "type": "timestamp with time zone",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "bookings",
+      "name": "booking_buffer_before_minutes_snapshot",
+      "type": "integer",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "bookings",
+      "name": "booking_buffer_after_minutes_snapshot",
+      "type": "integer",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "bookings",
+      "name": "session_extension_minutes_total",
+      "type": "integer",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "bookings",
+      "name": "session_start_source",
+      "type": "text",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "bookings",
+      "name": "session_started_by",
+      "type": "uuid",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "bookings",
+      "name": "session_completed_by",
+      "type": "uuid",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "bookings",
+      "name": "order_id",
+      "type": "uuid",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "bookings",
+      "name": "attendee_id",
+      "type": "uuid",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "bookings",
+      "name": "line_sequence",
+      "type": "integer",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "bookings",
+      "name": "requested_staff_id",
+      "type": "uuid",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "bookings",
+      "name": "therapist_selection_source",
+      "type": "text",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "bookings",
+      "name": "resource_bed_id",
+      "type": "uuid",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff",
+      "name": "id",
+      "type": "uuid",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff",
+      "name": "branch_id",
+      "type": "uuid",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff",
+      "name": "auth_user_id",
+      "type": "uuid",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff",
+      "name": "full_name",
+      "type": "text",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff",
+      "name": "phone",
+      "type": "text",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff",
+      "name": "tier",
+      "type": "text",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff",
+      "name": "system_role",
+      "type": "text",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff",
+      "name": "is_active",
+      "type": "boolean",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff",
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff",
+      "name": "updated_at",
+      "type": "timestamp with time zone",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff",
+      "name": "staff_type",
+      "type": "text",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff",
+      "name": "is_head",
+      "type": "boolean",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff",
+      "name": "metadata",
+      "type": "jsonb",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff",
+      "name": "avatar_url",
+      "type": "text",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff",
+      "name": "avatar_path",
+      "type": "text",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff",
+      "name": "workspace_access",
+      "type": "text[]",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff",
+      "name": "temporary_access_expires_at",
+      "type": "timestamp with time zone",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff",
+      "name": "access_notes",
+      "type": "text",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff",
+      "name": "nickname",
+      "type": "text",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff",
+      "name": "merged_into_staff_id",
+      "type": "uuid",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff",
+      "name": "archived_at",
+      "type": "timestamp with time zone",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff",
+      "name": "archive_reason",
+      "type": "text",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff",
+      "name": "identity_verified_at",
+      "type": "timestamp with time zone",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff",
+      "name": "is_cross_branch",
+      "type": "boolean",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_assistance_assignments",
+      "name": "id",
+      "type": "uuid",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_assistance_assignments",
+      "name": "request_id",
+      "type": "uuid",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_assistance_assignments",
+      "name": "staff_id",
+      "type": "uuid",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_assistance_assignments",
+      "name": "home_branch_id",
+      "type": "uuid",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_assistance_assignments",
+      "name": "receiving_branch_id",
+      "type": "uuid",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_assistance_assignments",
+      "name": "requested_role",
+      "type": "text",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_assistance_assignments",
+      "name": "visit_type",
+      "type": "text",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_assistance_assignments",
+      "name": "start_at",
+      "type": "timestamp with time zone",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_assistance_assignments",
+      "name": "end_at",
+      "type": "timestamp with time zone",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_assistance_assignments",
+      "name": "assistance_date",
+      "type": "date",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_assistance_assignments",
+      "name": "status",
+      "type": "text",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_assistance_assignments",
+      "name": "home_clocked_out_at",
+      "type": "timestamp with time zone",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_assistance_assignments",
+      "name": "receiving_checkin_id",
+      "type": "uuid",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_assistance_assignments",
+      "name": "arrived_clocked_in_at",
+      "type": "timestamp with time zone",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_assistance_assignments",
+      "name": "completed_at",
+      "type": "timestamp with time zone",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_assistance_assignments",
+      "name": "cancelled_at",
+      "type": "timestamp with time zone",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_assistance_assignments",
+      "name": "cancelled_by_auth_user_id",
+      "type": "uuid",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_assistance_assignments",
+      "name": "cancellation_reason",
+      "type": "text",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_assistance_assignments",
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_assistance_assignments",
+      "name": "updated_at",
+      "type": "timestamp with time zone",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_devices",
+      "name": "id",
+      "type": "uuid",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_devices",
+      "name": "staff_id",
+      "type": "uuid",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_devices",
+      "name": "branch_id",
+      "type": "uuid",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_devices",
+      "name": "device_fingerprint_hash",
+      "type": "text",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_devices",
+      "name": "device_label",
+      "type": "text",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_devices",
+      "name": "status",
+      "type": "text",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_devices",
+      "name": "trusted_after",
+      "type": "timestamp with time zone",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_devices",
+      "name": "last_seen_at",
+      "type": "timestamp with time zone",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_devices",
+      "name": "revoked_at",
+      "type": "timestamp with time zone",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_devices",
+      "name": "revoked_by",
+      "type": "uuid",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_devices",
+      "name": "metadata",
+      "type": "jsonb",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_devices",
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_devices",
+      "name": "updated_at",
+      "type": "timestamp with time zone",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_devices",
+      "name": "registration_source",
+      "type": "text",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_devices",
+      "name": "browser_name",
+      "type": "text",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_devices",
+      "name": "browser_version",
+      "type": "text",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_devices",
+      "name": "platform_name",
+      "type": "text",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_devices",
+      "name": "last_attendance_scan_at",
+      "type": "timestamp with time zone",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_devices",
+      "name": "last_service_scan_at",
+      "type": "timestamp with time zone",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_devices",
+      "name": "revocation_reason",
+      "type": "text",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_devices",
+      "name": "device_role",
+      "type": "text",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_devices",
+      "name": "superseded_by_device_id",
+      "type": "uuid",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_devices",
+      "name": "security_state",
+      "type": "text",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_devices",
+      "name": "replacement_confirmed_at",
+      "type": "timestamp with time zone",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_devices",
+      "name": "replacement_confirmed_by",
+      "type": "uuid",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_shift_checkins",
+      "name": "id",
+      "type": "uuid",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_shift_checkins",
+      "name": "staff_id",
+      "type": "uuid",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_shift_checkins",
+      "name": "branch_id",
+      "type": "uuid",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_shift_checkins",
+      "name": "shift_date",
+      "type": "date",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_shift_checkins",
+      "name": "shift_type",
+      "type": "text",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_shift_checkins",
+      "name": "checked_in_at",
+      "type": "timestamp with time zone",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_shift_checkins",
+      "name": "checked_out_at",
+      "type": "timestamp with time zone",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_shift_checkins",
+      "name": "status",
+      "type": "text",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_shift_checkins",
+      "name": "recorded_by",
+      "type": "uuid",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_shift_checkins",
+      "name": "notes",
+      "type": "text",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_shift_checkins",
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_shift_checkins",
+      "name": "updated_at",
+      "type": "timestamp with time zone",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_shift_checkins",
+      "name": "scheduled_start_at",
+      "type": "timestamp with time zone",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_shift_checkins",
+      "name": "scheduled_end_at",
+      "type": "timestamp with time zone",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_shift_checkins",
+      "name": "source_qr_point_id",
+      "type": "uuid",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_shift_checkins",
+      "name": "clock_in_scan_event_id",
+      "type": "uuid",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_shift_checkins",
+      "name": "clock_out_scan_event_id",
+      "type": "uuid",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_shift_checkins",
+      "name": "clock_in_method",
+      "type": "text",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_shift_checkins",
+      "name": "clock_out_method",
+      "type": "text",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_shift_checkins",
+      "name": "late_minutes",
+      "type": "integer",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_shift_checkins",
+      "name": "early_leave_minutes",
+      "type": "integer",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_shift_checkins",
+      "name": "overtime_minutes",
+      "type": "integer",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_shift_checkins",
+      "name": "worked_minutes",
+      "type": "integer",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_shift_checkins",
+      "name": "attendance_status",
+      "type": "text",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_shift_checkins",
+      "name": "exception_state",
+      "type": "text",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_shift_checkins",
+      "name": "is_test",
+      "type": "boolean",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_shift_checkins",
+      "name": "shift_instance_key",
+      "type": "text",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_shift_checkins",
+      "name": "schedule_source",
+      "type": "text",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_shift_checkins",
+      "name": "schedule_source_id",
+      "type": "text",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_shift_checkins",
+      "name": "branch_timezone",
+      "type": "text",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_shift_checkins",
+      "name": "attendance_business_date",
+      "type": "date",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_shift_checkins",
+      "name": "attendance_expected_end_at",
+      "type": "timestamp with time zone",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_shift_checkins",
+      "name": "earliest_normal_clock_out_at",
+      "type": "timestamp with time zone",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_shift_checkins",
+      "name": "latest_normal_clock_out_at",
+      "type": "timestamp with time zone",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_shift_checkins",
+      "name": "clock_out_reminder_at",
+      "type": "timestamp with time zone",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_shift_checkins",
+      "name": "manager_escalation_at",
+      "type": "timestamp with time zone",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_shift_checkins",
+      "name": "hard_cutoff_at",
+      "type": "timestamp with time zone",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_shift_checkins",
+      "name": "provisional_clock_out_at",
+      "type": "timestamp with time zone",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_shift_checkins",
+      "name": "attendance_policy_source",
+      "type": "text",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_shift_checkins",
+      "name": "attendance_policy_snapshot",
+      "type": "jsonb",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_shift_checkins",
+      "name": "provisional_auto_closed_at",
+      "type": "timestamp with time zone",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_shift_checkins",
+      "name": "clock_out_confirmation_required",
+      "type": "boolean",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_shift_checkins",
+      "name": "actual_clock_out_reconciled_at",
+      "type": "timestamp with time zone",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_shift_checkins",
+      "name": "home_branch_id",
+      "type": "uuid",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_shift_checkins",
+      "name": "branch_authorization_id",
+      "type": "uuid",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_shift_checkins",
+      "name": "branch_correction_request_id",
+      "type": "uuid",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_shift_checkins",
+      "name": "branch_resolution_decision_type",
+      "type": "text",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_shift_checkins",
+      "name": "branch_approved_by",
+      "type": "uuid",
+      "type_schema": "pg_catalog"
+    },
+    {
+      "table_name": "staff_shift_checkins",
+      "name": "branch_approved_at",
+      "type": "timestamp with time zone",
+      "type_schema": "pg_catalog"
+    }
+  ],
+  "policies": [
+    {
+      "cmd": "INSERT",
+      "qual": null,
+      "roles": ["authenticated"],
+      "tablename": "bookings",
+      "policyname": "bookings_branch_operational_insert",
+      "schemaname": "public",
+      "with_check": "((( SELECT get_auth_role() AS get_auth_role) = ANY (ARRAY['crm'::text, 'csr'::text, 'csr_head'::text, 'csr_staff'::text, 'manager'::text])) AND (branch_id = ( SELECT get_auth_branch_id() AS get_auth_branch_id)))"
+    },
+    {
+      "cmd": "UPDATE",
+      "qual": "((( SELECT get_auth_role() AS get_auth_role) = ANY (ARRAY['crm'::text, 'csr'::text, 'csr_head'::text, 'csr_staff'::text, 'manager'::text])) AND (branch_id = ( SELECT get_auth_branch_id() AS get_auth_branch_id)))",
+      "roles": ["authenticated"],
+      "tablename": "bookings",
+      "policyname": "bookings_branch_operational_update",
+      "schemaname": "public",
+      "with_check": "((( SELECT get_auth_role() AS get_auth_role) = ANY (ARRAY['crm'::text, 'csr'::text, 'csr_head'::text, 'csr_staff'::text, 'manager'::text])) AND (branch_id = ( SELECT get_auth_branch_id() AS get_auth_branch_id)))"
+    },
+    {
+      "cmd": "SELECT",
+      "qual": "(((( SELECT get_auth_role() AS get_auth_role) = ANY (ARRAY['csr'::text, 'csr_head'::text, 'csr_staff'::text, 'manager'::text, 'assistant_manager'::text, 'store_manager'::text])) AND (branch_id = ( SELECT get_auth_branch_id() AS get_auth_branch_id))) OR ((( SELECT get_auth_role() AS get_auth_role) = ANY (ARRAY['staff'::text, 'service_head'::text, 'service_staff'::text])) AND (staff_id = ( SELECT get_auth_staff_id() AS get_auth_staff_id))) OR ((( SELECT get_auth_role() AS get_auth_role) = ANY (ARRAY['driver'::text, 'staff'::text, 'service_head'::text, 'service_staff'::text])) AND (driver_id = ( SELECT get_auth_staff_id() AS get_auth_staff_id))))",
+      "roles": ["authenticated"],
+      "tablename": "bookings",
+      "policyname": "bookings_branch_staff_read",
+      "schemaname": "public",
+      "with_check": null
+    },
+    {
+      "cmd": "SELECT",
+      "qual": "(( SELECT get_auth_role() AS get_auth_role) = 'crm'::text)",
+      "roles": ["authenticated"],
+      "tablename": "bookings",
+      "policyname": "bookings_crm_read_all",
+      "schemaname": "public",
+      "with_check": null
+    },
+    {
+      "cmd": "ALL",
+      "qual": "(( SELECT get_auth_role() AS get_auth_role) = 'owner'::text)",
+      "roles": ["authenticated"],
+      "tablename": "bookings",
+      "policyname": "bookings_owner_all",
+      "schemaname": "public",
+      "with_check": "(( SELECT get_auth_role() AS get_auth_role) = 'owner'::text)"
+    },
+    {
+      "cmd": "SELECT",
+      "qual": "((branch_id = get_auth_branch_id()) OR (branch_id IN ( SELECT staff.branch_id\n   FROM staff\n  WHERE ((staff.auth_user_id = ( SELECT auth.uid() AS uid)) AND (staff.is_active = true)))))",
+      "roles": ["authenticated"],
+      "tablename": "cash_session_handovers",
+      "policyname": "cash_session_handovers_branch_read",
+      "schemaname": "public",
+      "with_check": null
+    },
+    {
+      "cmd": "SELECT",
+      "qual": "((get_auth_role() = 'owner'::text) OR (EXISTS ( SELECT 1\n   FROM staff\n  WHERE ((staff.auth_user_id = ( SELECT auth.uid() AS uid)) AND (staff.is_active = true) AND (staff.system_role = 'owner'::text)))))",
+      "roles": ["authenticated"],
+      "tablename": "cash_session_handovers",
+      "policyname": "cash_session_handovers_owner_all",
+      "schemaname": "public",
+      "with_check": null
+    },
+    {
+      "cmd": "ALL",
+      "qual": "true",
+      "roles": ["service_role"],
+      "tablename": "cash_session_handovers",
+      "policyname": "cash_session_handovers_service_role_all",
+      "schemaname": "public",
+      "with_check": "true"
+    },
+    {
+      "cmd": "SELECT",
+      "qual": "((( SELECT get_auth_role() AS get_auth_role) = 'owner'::text) OR (branch_id = ( SELECT get_auth_branch_id() AS get_auth_branch_id)))",
+      "roles": ["authenticated"],
+      "tablename": "cash_sessions",
+      "policyname": "cash_sessions_select_unified",
+      "schemaname": "public",
+      "with_check": null
+    },
+    {
+      "cmd": "ALL",
+      "qual": "true",
+      "roles": ["service_role"],
+      "tablename": "cash_sessions",
+      "policyname": "cash_sessions_service_role_all",
+      "schemaname": "public",
+      "with_check": "true"
+    },
+    {
+      "cmd": "SELECT",
+      "qual": "((( SELECT get_auth_role() AS get_auth_role) = ANY (ARRAY['manager'::text, 'assistant_manager'::text, 'store_manager'::text, 'crm'::text, 'csr_head'::text, 'csr_staff'::text, 'csr'::text, 'driver'::text])) AND (branch_id = ( SELECT get_auth_branch_id() AS get_auth_branch_id)))",
+      "roles": ["authenticated"],
+      "policyname": "staff_operational_read_branch",
+      "with_check": null,
+      "tablename": "staff"
+    },
+    {
+      "cmd": "UPDATE",
+      "qual": "((( SELECT get_auth_role() AS get_auth_role) = ANY (ARRAY['manager'::text, 'assistant_manager'::text, 'store_manager'::text, 'crm'::text, 'csr'::text, 'csr_head'::text, 'csr_staff'::text])) AND (branch_id = ( SELECT get_auth_branch_id() AS get_auth_branch_id)) AND (system_role <> ALL (ARRAY['owner'::text, 'manager'::text, 'assistant_manager'::text, 'store_manager'::text])))",
+      "roles": ["authenticated"],
+      "policyname": "staff_operational_update_branch",
+      "with_check": "((( SELECT get_auth_role() AS get_auth_role) = ANY (ARRAY['manager'::text, 'assistant_manager'::text, 'store_manager'::text, 'crm'::text, 'csr'::text, 'csr_head'::text, 'csr_staff'::text])) AND (branch_id = ( SELECT get_auth_branch_id() AS get_auth_branch_id)) AND (system_role <> ALL (ARRAY['owner'::text, 'manager'::text, 'assistant_manager'::text, 'store_manager'::text])))",
+      "tablename": "staff"
+    },
+    {
+      "cmd": "ALL",
+      "qual": "(( SELECT get_auth_role() AS get_auth_role) = 'owner'::text)",
+      "roles": ["authenticated"],
+      "policyname": "staff_owner_all",
+      "with_check": "(( SELECT get_auth_role() AS get_auth_role) = 'owner'::text)",
+      "tablename": "staff"
+    },
+    {
+      "cmd": "SELECT",
+      "qual": "(auth_user_id = ( SELECT auth.uid() AS uid))",
+      "roles": ["authenticated"],
+      "policyname": "staff_read_own",
+      "with_check": null,
+      "tablename": "staff"
+    }
+  ],
+  "grants": [
+    {
+      "grantee": "anon",
+      "table_name": "bookings",
+      "privilege_type": "INSERT"
+    },
+    {
+      "grantee": "anon",
+      "table_name": "bookings",
+      "privilege_type": "SELECT"
+    },
+    {
+      "grantee": "anon",
+      "table_name": "bookings",
+      "privilege_type": "UPDATE"
+    },
+    {
+      "grantee": "anon",
+      "table_name": "bookings",
+      "privilege_type": "DELETE"
+    },
+    {
+      "grantee": "anon",
+      "table_name": "bookings",
+      "privilege_type": "TRUNCATE"
+    },
+    {
+      "grantee": "anon",
+      "table_name": "bookings",
+      "privilege_type": "REFERENCES"
+    },
+    {
+      "grantee": "anon",
+      "table_name": "bookings",
+      "privilege_type": "TRIGGER"
+    },
+    {
+      "grantee": "authenticated",
+      "table_name": "bookings",
+      "privilege_type": "INSERT"
+    },
+    {
+      "grantee": "authenticated",
+      "table_name": "bookings",
+      "privilege_type": "SELECT"
+    },
+    {
+      "grantee": "authenticated",
+      "table_name": "bookings",
+      "privilege_type": "UPDATE"
+    },
+    {
+      "grantee": "authenticated",
+      "table_name": "bookings",
+      "privilege_type": "DELETE"
+    },
+    {
+      "grantee": "authenticated",
+      "table_name": "bookings",
+      "privilege_type": "TRUNCATE"
+    },
+    {
+      "grantee": "authenticated",
+      "table_name": "bookings",
+      "privilege_type": "REFERENCES"
+    },
+    {
+      "grantee": "authenticated",
+      "table_name": "bookings",
+      "privilege_type": "TRIGGER"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "bookings",
+      "privilege_type": "INSERT"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "bookings",
+      "privilege_type": "SELECT"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "bookings",
+      "privilege_type": "UPDATE"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "bookings",
+      "privilege_type": "DELETE"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "bookings",
+      "privilege_type": "TRUNCATE"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "bookings",
+      "privilege_type": "REFERENCES"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "bookings",
+      "privilege_type": "TRIGGER"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "cash_session_handovers",
+      "privilege_type": "INSERT"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "cash_session_handovers",
+      "privilege_type": "SELECT"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "cash_session_handovers",
+      "privilege_type": "UPDATE"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "cash_session_handovers",
+      "privilege_type": "DELETE"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "cash_session_handovers",
+      "privilege_type": "TRUNCATE"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "cash_session_handovers",
+      "privilege_type": "REFERENCES"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "cash_session_handovers",
+      "privilege_type": "TRIGGER"
+    },
+    {
+      "grantee": "authenticated",
+      "table_name": "cash_session_handovers",
+      "privilege_type": "SELECT"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "cash_sessions",
+      "privilege_type": "INSERT"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "cash_sessions",
+      "privilege_type": "SELECT"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "cash_sessions",
+      "privilege_type": "UPDATE"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "cash_sessions",
+      "privilege_type": "DELETE"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "cash_sessions",
+      "privilege_type": "TRUNCATE"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "cash_sessions",
+      "privilege_type": "REFERENCES"
+    },
+    {
+      "grantee": "service_role",
+      "table_name": "cash_sessions",
+      "privilege_type": "TRIGGER"
+    },
+    {
+      "grantee": "authenticated",
+      "table_name": "cash_sessions",
+      "privilege_type": "SELECT"
+    }
+  ],
+  "functions": [
+    {
+      "md5": "a284a414b91f678d3d264c6eb02c2a12",
+      "name": "commit_attendance_portal_clock_out",
+      "definition": "CREATE OR REPLACE FUNCTION public.commit_attendance_portal_clock_out(p_auth_user_id uuid, p_device_fingerprint_hash text, p_request_id text)\n RETURNS jsonb\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'public', 'extensions'\nAS $function$\nDECLARE\n  v_now timestamptz := now();\n  v_staff public.staff%rowtype;\n  v_device public.staff_devices%rowtype;\n  v_checkin public.staff_shift_checkins%rowtype;\n  v_settings public.attendance_settings%rowtype;\n  v_policy jsonb;\n  v_existing jsonb;\n  v_result jsonb;\n  v_event_id uuid;\n  v_open_count integer := 0;\n  v_method text;\n  v_reason text;\n  v_eligible boolean := false;\n  v_earliest timestamptz;\n  v_latest timestamptz;\n  v_expected timestamptz;\n  v_credited_start timestamptz;\n  v_early_minutes integer := 0;\n  v_overtime_minutes integer := 0;\n  v_late_checkout_minutes integer := 0;\n  v_worked_minutes integer := 0;\n  v_classification text := 'normal';\n  v_attendance_status text;\n  v_exception_type text;\n  v_exception_message text;\n  v_dedupe_key text;\n  v_nickname text;\n  v_local_time text;\nBEGIN\n  IF p_auth_user_id IS NULL\n     OR nullif(trim(coalesce(p_device_fingerprint_hash, '')), '') IS NULL\n     OR nullif(trim(coalesce(p_request_id, '')), '') IS NULL THEN\n    RETURN jsonb_build_object(\n      'ok', false, 'code', 'invalid_request',\n      'title', 'Clock-out unavailable',\n      'message', 'Sign in again and retry from your registered device.'\n    );\n  END IF;\n\n  PERFORM pg_advisory_xact_lock(hashtext('attendance_scan_request'), hashtext(p_request_id));\n  SELECT event.operation_result INTO v_existing\n  FROM public.qr_scan_events AS event\n  WHERE event.request_id = p_request_id AND event.operation_result IS NOT NULL\n  ORDER BY event.created_at LIMIT 1;\n  IF v_existing IS NOT NULL THEN RETURN v_existing || jsonb_build_object('replayed', true); END IF;\n\n  SELECT staff.* INTO v_staff\n  FROM public.staff AS staff\n  WHERE staff.auth_user_id = p_auth_user_id\n    AND staff.is_active = true AND staff.archived_at IS NULL AND staff.merged_into_staff_id IS NULL\n  LIMIT 1 FOR UPDATE;\n\n  IF v_staff.id IS NULL THEN\n    RETURN jsonb_build_object('ok', false, 'code', 'unauthorized', 'title', 'Clock-out unavailable', 'message', 'Your active staff profile could not be verified.');\n  END IF;\n\n  SELECT settings.* INTO v_settings FROM public.attendance_settings AS settings WHERE settings.branch_id = v_staff.branch_id;\n\n  SELECT count(*)::integer INTO v_open_count\n  FROM public.staff_shift_checkins AS checkin\n  LEFT JOIN public.attendance_settings AS s2 ON s2.branch_id = checkin.branch_id\n  WHERE checkin.staff_id = v_staff.id\n    AND checkin.status = 'checked_in'\n    AND checkin.checked_out_at IS NULL\n    AND checkin.is_test = coalesce(s2.test_mode_enabled, v_settings.test_mode_enabled, false);\n\n  SELECT checkin.* INTO v_checkin\n  FROM public.staff_shift_checkins AS checkin\n  LEFT JOIN public.attendance_settings AS s2 ON s2.branch_id = checkin.branch_id\n  WHERE checkin.staff_id = v_staff.id\n    AND checkin.status = 'checked_in'\n    AND checkin.checked_out_at IS NULL\n    AND checkin.is_test = coalesce(s2.test_mode_enabled, v_settings.test_mode_enabled, false)\n  ORDER BY checkin.checked_in_at DESC LIMIT 1 FOR UPDATE OF checkin;\n\n  IF v_open_count <> 1 OR v_checkin.id IS NULL THEN\n    v_reason := CASE WHEN v_open_count > 1 THEN 'conflicting_open_attendance' ELSE 'no_open_attendance' END;\n    v_result := jsonb_build_object(\n      'ok', false, 'code', v_reason,\n      'title', CASE WHEN v_open_count > 1 THEN 'Attendance needs CRM review' ELSE 'No open shift' END,\n      'message', CASE WHEN v_open_count > 1 THEN 'Ask CRM to resolve the open Attendance records before clocking out.' ELSE 'There is no open Attendance shift to clock out.' END\n    );\n    RETURN public.write_attendance_portal_audit(\n      v_staff.branch_id, v_staff.id, NULL, NULL, p_request_id,\n      'blocked', v_reason, 'Portal clock-out was rejected.', v_result,\n      coalesce(v_settings.test_mode_enabled, false)\n    );\n  END IF;\n\n  PERFORM pg_advisory_xact_lock(hashtext('attendance_scan_staff'),\n    hashtext(concat_ws(':', v_checkin.branch_id::text, v_staff.id::text, v_checkin.is_test::text)));\n\n  SELECT checkin.* INTO v_checkin\n  FROM public.staff_shift_checkins AS checkin\n  WHERE checkin.id = v_checkin.id AND checkin.staff_id = v_staff.id\n    AND checkin.status = 'checked_in' AND checkin.checked_out_at IS NULL\n  FOR UPDATE;\n  IF v_checkin.id IS NULL THEN\n    v_result := jsonb_build_object('ok', false, 'code', 'already_clocked_out', 'title', 'Already clocked out', 'message', 'This Attendance shift is already complete.');\n    RETURN public.write_attendance_portal_audit(v_staff.branch_id, v_staff.id, NULL, NULL, p_request_id, 'noop', 'already_clocked_out', 'Portal clock-out was already complete.', v_result, coalesce(v_settings.test_mode_enabled, false));\n  END IF;\n\n  SELECT device.* INTO v_device\n  FROM public.staff_devices AS device\n  WHERE device.device_fingerprint_hash = p_device_fingerprint_hash\n    AND device.staff_id = v_staff.id\n    AND device.status = 'active'\n    AND device.trusted_after <= v_now\n    AND device.revoked_at IS NULL\n    AND (\n      device.branch_id = v_checkin.branch_id\n      OR (\n        device.branch_id = v_staff.branch_id\n        AND EXISTS (\n          SELECT 1 FROM public.resolve_effective_attendance_branch(\n            v_staff.id, v_checkin.branch_id, coalesce(v_checkin.attendance_business_date, v_checkin.shift_date), v_checkin.is_test\n          ) auth WHERE auth.allowed AND auth.effective_branch_id = v_checkin.branch_id\n        )\n      )\n    )\n  ORDER BY (device.branch_id = v_checkin.branch_id) DESC\n  LIMIT 1 FOR UPDATE;\n\n  IF v_device.id IS NULL THEN\n    v_result := jsonb_build_object('ok', false, 'code', 'unregistered_device', 'title', 'Registered device required', 'message', 'Use your registered Attendance device or ask CRM for help.');\n    RETURN public.write_attendance_portal_audit(v_checkin.branch_id, v_staff.id, NULL, v_checkin.id, p_request_id, 'blocked', 'unregistered_device', 'Portal clock-out requires a registered device.', v_result, v_checkin.is_test);\n  END IF;\n\n  v_policy := public.recalculate_attendance_clock_out_policy(v_checkin.id, v_now);\n  v_eligible := coalesce((v_policy->>'portal_clock_out_eligible')::boolean, false);\n  v_reason := coalesce(v_policy->>'portal_eligibility_reason', 'use_branch_qr');\n  v_method := nullif(v_policy->>'portal_clock_out_method', '');\n\n  IF NOT v_eligible OR v_method IS NULL THEN\n    v_result := jsonb_build_object(\n      'ok', false, 'code', v_reason,\n      'title', CASE\n        WHEN v_reason = 'stale_attendance_recovery_required' THEN 'Previous shift requires recovery'\n        WHEN v_reason = 'active_assignment' THEN 'Complete your current assignment'\n        WHEN v_reason = 'upcoming_assignment' THEN 'Another assignment is still scheduled'\n        WHEN v_reason = 'open_cash_session' THEN 'Open cash session remains'\n        WHEN v_reason = 'closing_duties_remain' THEN 'Closing duties remain'\n        ELSE 'Use the branch QR' END,\n      'message', CASE\n        WHEN v_reason = 'stale_attendance_recovery_required' THEN 'This open attendance record is from a previous business day. Ask CRM to recover it before clocking out.'\n        WHEN v_reason = 'active_assignment' THEN 'Complete the active service or dispatch before clocking out.'\n        WHEN v_reason = 'upcoming_assignment' THEN 'You can clock out after completing your final service.'\n        WHEN v_reason = 'open_cash_session' THEN 'Close or hand over your open cash session before clocking out.'\n        WHEN v_reason = 'closing_duties_remain' THEN 'Clock-out becomes available after the closing completion window.'\n        ELSE 'Branch QR remains the normal clock-out method for this shift.' END,\n      'next_assignment_at', v_policy->'next_assignment_at',\n      'expected_clock_out_at', v_policy->'attendance_expected_end_at'\n    );\n    RETURN public.write_attendance_portal_audit(v_checkin.branch_id, v_staff.id, v_device.id, v_checkin.id, p_request_id, 'blocked', v_reason, 'Portal clock-out was not eligible.', v_result, v_checkin.is_test);\n  END IF;\n\n  v_expected := nullif(v_policy->>'attendance_expected_end_at', '')::timestamptz;\n  v_earliest := nullif(v_policy->>'earliest_normal_clock_out_at', '')::timestamptz;\n  v_latest := nullif(v_policy->>'latest_normal_clock_out_at', '')::timestamptz;\n  v_credited_start := greatest(v_checkin.checked_in_at, coalesce(v_checkin.scheduled_start_at, v_checkin.checked_in_at));\n  v_worked_minutes := greatest(0, round(extract(epoch FROM (least(v_now, coalesce(v_expected, v_now)) - v_credited_start)) / 60.0)::integer);\n  IF v_earliest IS NOT NULL AND v_now < v_earliest THEN\n    v_classification := 'early'; v_early_minutes := round(extract(epoch FROM (v_earliest - v_now)) / 60.0)::integer;\n  ELSIF v_latest IS NOT NULL AND v_now > v_latest THEN\n    v_classification := 'normal'; v_late_checkout_minutes := ceil(extract(epoch FROM (v_now - v_latest)) / 60.0)::integer;\n  END IF;\n\n  v_attendance_status := CASE\n    WHEN v_checkin.late_minutes > 0 THEN 'late'\n    WHEN v_classification = 'early' THEN 'early_leave'\n    WHEN v_classification = 'overtime' THEN 'overtime'\n    ELSE 'present' END;\n  v_nickname := coalesce(nullif(v_staff.nickname, ''), split_part(v_staff.full_name, ' ', 1), 'there');\n  v_local_time := to_char(v_now AT TIME ZONE coalesce(v_checkin.branch_timezone, v_settings.timezone, 'Asia/Manila'), 'FMHH12:MI AM');\n\n  UPDATE public.staff_shift_checkins\n  SET checked_out_at = v_now, status = 'checked_out', clock_out_method = v_method,\n      worked_minutes = v_worked_minutes, early_leave_minutes = v_early_minutes, overtime_minutes = v_overtime_minutes,\n      attendance_status = v_attendance_status,\n      exception_state = CASE WHEN v_classification = 'normal' THEN exception_state ELSE 'open' END,\n      attendance_policy_snapshot = attendance_policy_snapshot || jsonb_build_object(\n        'clockOutMethod', v_method, 'portalEligibilityReason', v_reason,\n        'actualClockOutAt', v_now, 'classification', v_classification, 'lateClockOutMinutes', v_late_checkout_minutes\n      ),\n      updated_at = v_now\n  WHERE id = v_checkin.id AND status = 'checked_in' AND checked_out_at IS NULL;\n\n  IF NOT FOUND THEN RAISE EXCEPTION USING ERRCODE = '40001', MESSAGE = 'Attendance was completed concurrently.'; END IF;\n\n  UPDATE public.staff_assistance_assignments\n  SET status = 'completed', completed_at = v_now, updated_at = v_now\n  WHERE staff_id = v_staff.id AND status = 'arrived_clocked_in';\n\n  v_result := jsonb_build_object(\n    'ok', true, 'code', 'clocked_out',\n    'title', CASE\n      WHEN v_classification = 'early' THEN 'Clocked out · For review'\n      WHEN v_late_checkout_minutes > 0 THEN 'Clocked out · Late scan recorded'\n      ELSE format('All done, %s', v_nickname) END,\n    'message', CASE\n      WHEN v_classification = 'early' THEN 'Your clock-out was earlier than the expected completion window.'\n      WHEN v_late_checkout_minutes > 0 THEN 'Your clock-out is saved. Credited hours are limited to authorized work.'\n      WHEN v_method = 'staff_portal_home_service' THEN format('Your home-service shift ended at %s.', v_local_time)\n      ELSE format('Your shift ended at %s.', v_local_time) END,\n    'classification', v_classification, 'checkin_id', v_checkin.id, 'clock_out_method', v_method,\n    'checked_out_at', v_now, 'expected_clock_out_at', v_expected,\n    'early_leave_minutes', v_early_minutes, 'overtime_minutes', v_overtime_minutes, 'late_clock_out_minutes', v_late_checkout_minutes, 'is_test', v_checkin.is_test\n  );\n  v_result := public.write_attendance_portal_audit(\n    v_checkin.branch_id, v_staff.id, v_device.id, v_checkin.id, p_request_id,\n    'success', v_classification, 'Portal clock-out recorded.', v_result, v_checkin.is_test\n  );\n  v_event_id := (v_result->>'scan_event_id')::uuid;\n\n  UPDATE public.staff_shift_checkins SET clock_out_scan_event_id = v_event_id WHERE id = v_checkin.id;\n  UPDATE public.staff_devices SET last_seen_at = v_now, updated_at = v_now WHERE id = v_device.id;\n\n  IF v_classification <> 'normal' THEN\n    v_exception_type := CASE WHEN v_classification = 'early' THEN 'early_leave' ELSE 'overtime' END;\n    v_exception_message := CASE\n      WHEN v_classification = 'early' THEN format('%s clocked out %s minutes before the dynamic completion window.', v_staff.full_name, v_early_minutes)\n      ELSE format('%s clocked out %s minutes after the dynamic completion window.', v_staff.full_name, v_overtime_minutes)\n    END;\n    v_dedupe_key := concat_ws('|', v_staff.id, v_checkin.id, v_exception_type, CASE WHEN v_checkin.is_test THEN 'test' ELSE 'live' END);\n    INSERT INTO public.attendance_exceptions (\n      branch_id, staff_id, checkin_id, scan_event_id, latest_scan_event_id,\n      exception_type, severity, message, metadata, dedupe_key, recommended_action, priority, related_checkin_ids, is_test\n    ) VALUES (\n      v_checkin.branch_id, v_staff.id, v_checkin.id, v_event_id, v_event_id,\n      v_exception_type, 'warning', v_exception_message,\n      jsonb_build_object('internalExceptionType', v_exception_type || '_portal_clock_out', 'clockOutMethod', v_method, 'classification', v_classification, 'expectedClockOutAt', v_expected, 'actualClockOutAt', v_now, 'policySnapshot', v_policy->'attendance_policy_snapshot'),\n      v_dedupe_key, 'review_clock_out', 'normal', ARRAY[v_checkin.id], v_checkin.is_test\n    ) ON CONFLICT DO NOTHING;\n  END IF;\n\n  RETURN v_result;\nEND;\n$function$\n"
+    },
+    {
+      "md5": "a1513bfe0f9415a00da8265edbc54177",
+      "name": "get_auth_branch_id",
+      "definition": "CREATE OR REPLACE FUNCTION public.get_auth_branch_id()\n RETURNS uuid\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\n  SELECT branch_id\n  FROM staff\n  WHERE auth_user_id = (SELECT auth.uid())\n    AND is_active = TRUE\n  LIMIT 1;\n$function$\n"
+    },
+    {
+      "md5": "18c91989c4213df5cdb195bff2e21bbd",
+      "name": "get_auth_role",
+      "definition": "CREATE OR REPLACE FUNCTION public.get_auth_role()\n RETURNS text\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\n  SELECT system_role\n  FROM staff\n  WHERE auth_user_id = (SELECT auth.uid())\n    AND is_active = TRUE\n  LIMIT 1;\n$function$\n"
+    },
+    {
+      "md5": "c1e1497cdc4e7950bb78af268608f3d6",
+      "name": "get_auth_staff_id",
+      "definition": "CREATE OR REPLACE FUNCTION public.get_auth_staff_id()\n RETURNS uuid\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\n  SELECT id\n  FROM staff\n  WHERE auth_user_id = (SELECT auth.uid())\n    AND is_active = TRUE\n  LIMIT 1;\n$function$\n"
+    },
+    {
+      "md5": "a1274c36274a7a99daf7f5a8288f0b79",
+      "name": "resolve_service_session_actor",
+      "definition": "CREATE OR REPLACE FUNCTION public.resolve_service_session_actor(p_actor_staff_id uuid DEFAULT NULL::uuid)\n RETURNS TABLE(actor_staff_id uuid, actor_role text, actor_branch_id uuid, is_service_role boolean)\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public', 'auth', 'pg_temp'\nAS $function$\r\nDECLARE\r\n  -- Use Supabase's supported JWT role helper rather than\r\n  -- the legacy request.jwt.claim.role GUC.\r\n  v_claim_role text := COALESCE(auth.role(), '');\r\nBEGIN\r\n\r\n  -- ----------------------------------------------------------\r\n  -- Trusted server/service-role request\r\n  -- ----------------------------------------------------------\r\n  IF v_claim_role = 'service_role' THEN\r\n    RETURN QUERY\r\n    SELECT\r\n      CASE\r\n        WHEN EXISTS (\r\n          SELECT 1\r\n          FROM public.staff AS actor_staff\r\n          WHERE actor_staff.id = p_actor_staff_id\r\n        )\r\n        THEN p_actor_staff_id\r\n        ELSE NULL::uuid\r\n      END,\r\n      'service_role'::text,\r\n      NULL::uuid,\r\n      TRUE;\r\n\r\n    RETURN;\r\n  END IF;\r\n\r\n\r\n  -- ----------------------------------------------------------\r\n  -- Normal authenticated user\r\n  --\r\n  -- Identity remains derived from auth.uid().\r\n  -- Never trust a client-supplied staff ID here.\r\n  -- ----------------------------------------------------------\r\n  RETURN QUERY\r\n  SELECT\r\n    staff.id,\r\n    staff.system_role,\r\n    staff.branch_id,\r\n    FALSE\r\n  FROM public.staff AS staff\r\n  WHERE staff.auth_user_id = auth.uid()\r\n    AND staff.is_active = TRUE\r\n    AND staff.archived_at IS NULL\r\n    AND staff.merged_into_staff_id IS NULL\r\n  LIMIT 1;\r\n\r\nEND;\r\n$function$\n"
+    },
+    {
+      "md5": "2b21a6a6024615354a0fb2ffc981446b",
+      "name": "service_session_actor_allowed",
+      "definition": "CREATE OR REPLACE FUNCTION public.service_session_actor_allowed(p_booking_staff_id uuid, p_booking_branch_id uuid, p_actor_staff_id uuid)\n RETURNS TABLE(actor_staff_id uuid, allowed boolean)\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public', 'auth', 'pg_temp'\nAS $function$\r\ndeclare\r\n  v_actor record;\r\nbegin\r\n  select *\r\n  into v_actor\r\n  from public.resolve_service_session_actor(p_actor_staff_id);\r\n\r\n  if not found then\r\n    return query select null::uuid, false;\r\n    return;\r\n  end if;\r\n\r\n  return query\r\n  select\r\n    v_actor.actor_staff_id,\r\n    case\r\n      when v_actor.is_service_role then true\r\n      when v_actor.actor_staff_id = p_booking_staff_id then true\r\n      when v_actor.actor_role = 'owner' then true\r\n      when v_actor.actor_role in (\r\n        'manager',\r\n        'assistant_manager',\r\n        'store_manager',\r\n        'crm',\r\n        'csr',\r\n        'csr_head',\r\n        'csr_staff'\r\n      ) and v_actor.actor_branch_id = p_booking_branch_id then true\r\n      else false\r\n    end;\r\nend;\r\n$function$\n"
+    },
+    {
+      "md5": "aeaf0f1df0a76c7d2ec7eba487a8c563",
+      "name": "recalculate_attendance_clock_out_policy",
+      "definition": "CREATE OR REPLACE FUNCTION public.recalculate_attendance_clock_out_policy(p_checkin_id uuid, p_calculated_at timestamp with time zone DEFAULT now())\n RETURNS jsonb\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'public'\nAS $function$\ndeclare\n  v_now timestamptz := coalesce(p_calculated_at, now());\n  v_checkin public.staff_shift_checkins%rowtype;\n  v_staff public.staff%rowtype;\n  v_settings public.attendance_settings%rowtype;\n  v_rule public.attendance_staff_category_rules%rowtype;\n  v_rule_version public.attendance_rule_versions%rowtype;\n  v_values jsonb := '{}'::jsonb;\n  v_category text := 'other';\n  v_timezone text;\n  v_boundary time;\n  v_business_date date;\n  v_current_business_date date;\n  v_scope_start timestamptz;\n  v_scope_end timestamptz;\n  v_schedule_end timestamptz;\n  v_override_end timestamptz;\n  v_override_id uuid;\n  v_source text := 'schedule';\n  v_source_booking_id uuid;\n  v_source_dispatch_id uuid;\n  v_source_trip_id uuid;\n  v_source_completion timestamptz;\n  v_source_scheduled_start timestamptz;\n  v_source_delivery_type text;\n  v_source_progress text;\n  v_source_status text;\n  v_buffer integer := 0;\n  v_service_buffer integer;\n  v_home_buffer integer;\n  v_driver_buffer integer;\n  v_crm_buffer integer;\n  v_late_grace integer;\n  v_early_tolerance integer;\n  v_escalation_delay integer;\n  v_hard_delay integer;\n  v_final_release boolean;\n  v_portal_closing_enabled boolean;\n  v_is_service_provider boolean := false;\n  v_has_active boolean := false;\n  v_has_upcoming boolean := false;\n  v_has_open_cash boolean := false;\n  v_has_active_turnover boolean := false;\n  v_cash_end timestamptz;\n  v_next_assignment_at timestamptz;\n  v_expected timestamptz;\n  v_earliest timestamptz;\n  v_latest timestamptz;\n  v_reminder timestamptz;\n  v_escalation timestamptz;\n  v_hard timestamptz;\n  v_provisional timestamptz;\n  v_safety_enabled boolean := false;\n  v_is_stale_prior_day boolean := false;\n  v_portal_eligible boolean := false;\n  v_portal_reason text := 'use_branch_qr';\n  v_portal_method text;\n  v_candidate_snapshot jsonb;\n  v_snapshot jsonb;\n  v_changed boolean := false;\nbegin\n  if p_checkin_id is null then\n    raise exception using errcode = '22023', message = 'Attendance record is required.';\n  end if;\n\n  select checkin.* into v_checkin\n  from public.staff_shift_checkins as checkin\n  where checkin.id = p_checkin_id\n  for update;\n\n  if not found then\n    raise exception using errcode = 'P0002', message = 'Attendance record was not found.';\n  end if;\n\n  select staff.* into v_staff from public.staff as staff where staff.id = v_checkin.staff_id;\n  select settings.* into v_settings\n  from public.attendance_settings as settings\n  where settings.branch_id = v_checkin.branch_id;\n\n  if v_staff.id is null or v_settings.branch_id is null then\n    raise exception using errcode = 'P0002', message = 'Attendance policy context was not found.';\n  end if;\n\n  v_category := public.resolve_attendance_staff_category(v_staff);\n  v_business_date := coalesce(v_checkin.attendance_business_date, v_checkin.shift_date);\n  v_timezone := coalesce(v_settings.timezone, nullif(v_checkin.branch_timezone, ''), 'Asia/Manila');\n  v_boundary := coalesce(v_settings.attendance_day_boundary, '06:00:00'::time);\n  v_current_business_date := ((v_now at time zone v_timezone) - v_boundary)::date;\n  v_scope_start := (v_business_date::text || ' ' || v_boundary::text)::timestamp at time zone v_timezone;\n  v_scope_end := v_scope_start + interval '24 hours';\n  v_schedule_end := v_checkin.scheduled_end_at;\n\n  select version.* into v_rule_version\n  from public.attendance_rule_versions as version\n  where version.branch_id = v_checkin.branch_id\n    and version.effective_from <= v_now\n  order by version.effective_from desc\n  limit 1;\n  v_values := case when v_rule_version.id is null then '{}'::jsonb else v_rule_version.rule_values end;\n\n  select rule.* into v_rule\n  from public.attendance_staff_category_rules as rule\n  where rule.branch_id = v_checkin.branch_id\n    and rule.staff_category = v_category\n    and rule.effective_from <= v_now\n    and (rule.effective_until is null or rule.effective_until > v_now)\n  order by rule.effective_from desc\n  limit 1;\n\n  v_service_buffer := coalesce(\n    v_rule.service_cleanup_buffer_minutes,\n    nullif(v_values->>'service_cleanup_buffer_minutes', '')::integer,\n    15\n  );\n  v_home_buffer := coalesce(\n    v_rule.home_service_wrap_up_buffer_minutes,\n    nullif(v_values->>'home_service_wrap_up_buffer_minutes', '')::integer,\n    v_service_buffer\n  );\n  v_driver_buffer := coalesce(\n    v_rule.driver_return_buffer_minutes,\n    nullif(v_values->>'driver_return_buffer_minutes', '')::integer,\n    0\n  );\n  v_crm_buffer := coalesce(\n    nullif(v_values->>'crm_closing_buffer_minutes', '')::integer,\n    v_settings.crm_closing_buffer_minutes,\n    30\n  );\n  v_late_grace := coalesce(\n    v_rule.late_grace_minutes,\n    nullif(v_values->>'late_grace_minutes', '')::integer,\n    v_settings.late_grace_minutes,\n    10\n  );\n  v_early_tolerance := coalesce(\n    v_rule.early_leave_threshold_minutes,\n    nullif(v_values->>'early_leave_threshold_minutes', '')::integer,\n    v_settings.early_leave_threshold_minutes,\n    5\n  );\n  v_escalation_delay := coalesce(\n    nullif(v_values->>'crm_manager_escalation_delay_minutes', '')::integer,\n    v_settings.crm_manager_escalation_delay_minutes,\n    30\n  );\n  v_hard_delay := coalesce(\n    nullif(v_values->>'crm_hard_cutoff_delay_minutes', '')::integer,\n    v_settings.crm_hard_cutoff_delay_minutes,\n    60\n  );\n  v_final_release := coalesce(\n    v_rule.final_client_release_enabled,\n    nullif(v_values->>'final_client_release_enabled', '')::boolean,\n    false\n  );\n  v_portal_closing_enabled := coalesce(\n    v_rule.portal_closing_shift_enabled,\n    nullif(v_values->>'portal_closing_shift_enabled', '')::boolean,\n    v_category in ('crm_front_desk', 'therapists')\n  );\n\n  select\n    (override.override_date::text || ' ' || override.end_time::text)::timestamp\n      at time zone v_timezone\n      + case when override.ends_next_day then interval '1 day' else interval '0' end,\n    override.id\n  into v_override_end, v_override_id\n  from public.schedule_overrides as override\n  where override.staff_id = v_checkin.staff_id\n    and override.override_date = v_business_date\n    and override.is_day_off = false\n    and override.end_time is not null\n    and override.created_by is not null\n  order by override.created_at desc\n  limit 1;\n\n  if v_override_end is not null then\n    v_schedule_end := v_override_end;\n  elsif v_checkin.schedule_source = 'weekly' and v_checkin.schedule_source_id is not null then\n    select\n      (v_business_date::text || ' ' || schedule.end_time::text)::timestamp\n        at time zone v_timezone\n        + case when schedule.ends_next_day then interval '1 day' else interval '0' end\n    into v_override_end\n    from public.staff_schedules as schedule\n    where schedule.id::text = v_checkin.schedule_source_id\n      and schedule.staff_id = v_checkin.staff_id\n      and schedule.is_active = true;\n    v_schedule_end := coalesce(v_override_end, v_schedule_end);\n  end if;\n\n  if v_schedule_end is null then\n    v_schedule_end := v_scope_end;\n  end if;\n\n  v_is_service_provider := v_category in ('therapists', 'salon')\n    or exists (\n      select 1 from public.staff_services as capability\n      where capability.staff_id = v_checkin.staff_id\n    );\n\n  if v_category = 'crm_front_desk'\n     and lower(coalesce(v_checkin.shift_type, '')) = 'closing'\n     and coalesce(\n       v_rule.crm_closing_policy_enabled,\n       nullif(v_values->>'crm_closing_policy_enabled', '')::boolean,\n       v_settings.crm_closing_policy_enabled,\n       true\n     ) then\n    select candidate.id,\n           candidate.completion_at,\n           candidate.scheduled_start_at,\n           candidate.delivery_type,\n           candidate.booking_progress_status,\n           candidate.status\n    into v_source_booking_id, v_source_completion, v_source_scheduled_start,\n         v_source_delivery_type, v_source_progress, v_source_status\n    from (\n      select booking.id,\n             booking.delivery_type,\n             booking.booking_progress_status,\n             booking.status,\n             (booking.booking_date::text || ' ' || booking.start_time::text)::timestamp\n               at time zone v_timezone as scheduled_start_at,\n             coalesce(\n               booking.session_completed_at,\n               booking.completed_at,\n               booking.session_due_at,\n               case when booking.session_started_at is not null then\n                 booking.session_started_at + make_interval(\n                   mins => coalesce(booking.session_duration_minutes_snapshot, service.duration_minutes, 60)\n                 )\n               end,\n               (booking.booking_date::text || ' ' || booking.end_time::text)::timestamp\n                 at time zone v_timezone\n                 + case when booking.end_time <= booking.start_time then interval '1 day' else interval '0' end\n             ) as completion_at\n      from public.bookings as booking\n      left join public.services as service on service.id = booking.service_id\n      where booking.branch_id = v_checkin.branch_id\n        and booking.delivery_type = 'in_spa'\n        and booking.status not in ('cancelled', 'no_show')\n        and coalesce(booking.booking_progress_status, '') <> 'no_show'\n        and booking.booking_date between v_business_date and v_business_date + 1\n        and (\n          (v_checkin.is_test and lower(coalesce(\n            booking.metadata->>'isTest', booking.metadata->>'is_test',\n            booking.metadata->>'test_mode', 'false'\n          )) in ('true', '1', 'yes'))\n          or (not v_checkin.is_test and lower(coalesce(\n            booking.metadata->>'isTest', booking.metadata->>'is_test',\n            booking.metadata->>'test_mode', 'false'\n          )) not in ('true', '1', 'yes'))\n        )\n    ) as candidate\n    where candidate.scheduled_start_at >= v_scope_start\n      and candidate.scheduled_start_at < v_scope_end\n    order by candidate.completion_at desc, candidate.id\n    limit 1;\n\n    v_source := case when v_source_booking_id is null then 'schedule' else 'crm_closing' end;\n    v_buffer := case when v_source_booking_id is null then 0 else v_crm_buffer end;\n  elsif v_category = 'drivers' then\n    select candidate.id,\n           candidate.id,\n           candidate.completion_at,\n           candidate.scheduled_start_at,\n           candidate.delivery_type,\n           candidate.booking_progress_status,\n           candidate.status\n    into v_source_booking_id, v_source_trip_id, v_source_completion,\n         v_source_scheduled_start, v_source_delivery_type, v_source_progress, v_source_status\n    from (\n      select booking.id,\n             booking.delivery_type,\n             booking.booking_progress_status,\n             booking.status,\n             (booking.booking_date::text || ' ' || booking.start_time::text)::timestamp\n               at time zone v_timezone as scheduled_start_at,\n             coalesce(\n               booking.completed_at,\n               booking.session_completed_at,\n               booking.session_due_at,\n               (booking.booking_date::text || ' ' || booking.end_time::text)::timestamp\n                 at time zone v_timezone\n                 + case when booking.end_time <= booking.start_time then interval '1 day' else interval '0' end\n             ) as completion_at\n      from public.bookings as booking\n      where booking.branch_id = v_checkin.branch_id\n        and booking.driver_id = v_checkin.staff_id\n        and booking.delivery_type = 'home_service'\n        and booking.status not in ('cancelled', 'no_show')\n        and coalesce(booking.booking_progress_status, '') <> 'no_show'\n        and booking.booking_date between v_business_date and v_business_date + 1\n        and (\n          (v_checkin.is_test and lower(coalesce(\n            booking.metadata->>'isTest', booking.metadata->>'is_test',\n            booking.metadata->>'test_mode', 'false'\n          )) in ('true', '1', 'yes'))\n          or (not v_checkin.is_test and lower(coalesce(\n            booking.metadata->>'isTest', booking.metadata->>'is_test',\n            booking.metadata->>'test_mode', 'false'\n          )) not in ('true', '1', 'yes'))\n        )\n    ) as candidate\n    where candidate.scheduled_start_at >= v_scope_start\n      and candidate.scheduled_start_at < v_scope_end\n    order by candidate.completion_at desc, candidate.id\n    limit 1;\n\n    v_source := case when v_source_booking_id is null then 'schedule' else 'driver_trip' end;\n    v_buffer := case when v_source_booking_id is null then 0 else v_driver_buffer end;\n  elsif v_is_service_provider then\n    select candidate.id,\n           case when candidate.delivery_type = 'home_service' then candidate.id else null end,\n           candidate.completion_at,\n           candidate.scheduled_start_at,\n           candidate.delivery_type,\n           candidate.booking_progress_status,\n           candidate.status\n    into v_source_booking_id, v_source_dispatch_id, v_source_completion,\n         v_source_scheduled_start, v_source_delivery_type, v_source_progress, v_source_status\n    from (\n      select booking.id,\n             booking.delivery_type,\n             booking.booking_progress_status,\n             booking.status,\n             (booking.booking_date::text || ' ' || booking.start_time::text)::timestamp\n               at time zone v_timezone as scheduled_start_at,\n             coalesce(\n               booking.session_completed_at,\n               booking.completed_at,\n               booking.session_due_at,\n               case when booking.session_started_at is not null then\n                 booking.session_started_at + make_interval(\n                   mins => coalesce(booking.session_duration_minutes_snapshot, service.duration_minutes, 60)\n                 )\n               end,\n               (booking.booking_date::text || ' ' || booking.end_time::text)::timestamp\n                 at time zone v_timezone\n                 + case when booking.end_time <= booking.start_time then interval '1 day' else interval '0' end\n             ) as completion_at\n      from public.bookings as booking\n      left join public.services as service on service.id = booking.service_id\n      where booking.branch_id = v_checkin.branch_id\n        and booking.staff_id = v_checkin.staff_id\n        and booking.status not in ('cancelled', 'no_show')\n        and coalesce(booking.booking_progress_status, '') <> 'no_show'\n        and booking.booking_date between v_business_date and v_business_date + 1\n        and (\n          (v_checkin.is_test and lower(coalesce(\n            booking.metadata->>'isTest', booking.metadata->>'is_test',\n            booking.metadata->>'test_mode', 'false'\n          )) in ('true', '1', 'yes'))\n          or (not v_checkin.is_test and lower(coalesce(\n            booking.metadata->>'isTest', booking.metadata->>'is_test',\n            booking.metadata->>'test_mode', 'false'\n          )) not in ('true', '1', 'yes'))\n        )\n    ) as candidate\n    where candidate.scheduled_start_at >= v_scope_start\n      and candidate.scheduled_start_at < v_scope_end\n    order by candidate.completion_at desc, candidate.id\n    limit 1;\n\n    v_source := case\n      when v_source_booking_id is null then 'schedule'\n      when v_source_delivery_type = 'home_service' then 'home_service'\n      else 'service_completion'\n    end;\n    v_buffer := case\n      when v_source_booking_id is null then 0\n      when v_source_delivery_type = 'home_service' then v_home_buffer\n      else 0\n    end;\n  end if;\n\n  select coalesce(bool_or(candidate.is_active), false),\n         coalesce(bool_or(candidate.is_upcoming), false),\n         min(candidate.scheduled_start_at) filter (where candidate.is_upcoming)\n  into v_has_active, v_has_upcoming, v_next_assignment_at\n  from (\n    select\n      (booking.booking_date::text || ' ' || booking.start_time::text)::timestamp\n        at time zone v_timezone as scheduled_start_at,\n      (\n        booking.status = 'in_progress'\n        or booking.booking_progress_status in (\n          'checked_in', 'travel_started', 'arrived', 'session_started'\n        )\n      ) and coalesce(booking.booking_progress_status, '') <> 'completed'\n        and booking.session_completed_at is null\n        and booking.completed_at is null as is_active,\n      (\n        (booking.booking_date::text || ' ' || booking.start_time::text)::timestamp\n          at time zone v_timezone > v_now\n        and booking.status in ('pending', 'pending_payment', 'pending_crm_confirmation', 'confirmed', 'in_progress')\n        and coalesce(booking.booking_progress_status, 'not_started') not in ('completed', 'no_show')\n      ) as is_upcoming\n    from public.bookings as booking\n    where booking.branch_id = v_checkin.branch_id\n      and booking.status not in ('cancelled', 'no_show')\n      and coalesce(booking.booking_progress_status, '') <> 'no_show'\n      and booking.booking_date between v_business_date and v_business_date + 1\n      and (\n        (v_category = 'crm_front_desk'\n          and lower(coalesce(v_checkin.shift_type, '')) = 'closing'\n          and booking.delivery_type = 'in_spa')\n        or (v_category = 'drivers'\n          and booking.driver_id = v_checkin.staff_id\n          and booking.delivery_type = 'home_service')\n        or (v_category <> 'crm_front_desk'\n          and v_category <> 'drivers'\n          and v_is_service_provider\n          and booking.staff_id = v_checkin.staff_id)\n      )\n      and (\n        (v_checkin.is_test and lower(coalesce(\n          booking.metadata->>'isTest', booking.metadata->>'is_test',\n          booking.metadata->>'test_mode', 'false'\n        )) in ('true', '1', 'yes'))\n        or (not v_checkin.is_test and lower(coalesce(\n          booking.metadata->>'isTest', booking.metadata->>'is_test',\n          booking.metadata->>'test_mode', 'false'\n        )) not in ('true', '1', 'yes'))\n      )\n  ) as candidate\n  where candidate.scheduled_start_at >= v_scope_start\n    and candidate.scheduled_start_at < v_scope_end;\n\n  -- Utility room turnover tasks owned by this staff member also keep active duty open.\n  if not v_checkin.is_test and v_category = 'utility' and to_regclass('public.workflow_tasks') is not null then\n    select exists (\n      select 1\n      from public.workflow_tasks as wt\n      where wt.branch_id = v_checkin.branch_id\n        and wt.workspace_scope = 'utility'\n        and wt.task_type = 'room_turnover'\n        and wt.assigned_to_staff_id = v_checkin.staff_id\n        and wt.status in ('open', 'in_progress')\n    ) into v_has_active_turnover;\n    v_has_active := v_has_active or coalesce(v_has_active_turnover, false);\n  end if;\n\n  v_expected := v_schedule_end;\n  if v_source_completion is not null and v_source <> 'schedule' then\n    v_expected := v_source_completion + make_interval(mins => v_buffer);\n    if v_source = 'service_completion' then\n      v_expected := greatest(v_schedule_end, v_source_completion);\n    end if;\n    if v_source in ('service_completion', 'home_service')\n       and v_expected < v_schedule_end\n       and not v_final_release\n       and lower(coalesce(v_checkin.shift_type, '')) <> 'closing' then\n      v_expected := v_schedule_end;\n    end if;\n  end if;\n\n  if not v_checkin.is_test and to_regclass('public.cash_sessions') is not null then\n    select exists (\n      select 1\n      from public.cash_sessions as cs\n      where cs.branch_id = v_checkin.branch_id\n        and cs.business_date = v_business_date\n        and cs.status = 'open'\n        and coalesce(cs.current_custodian_id, cs.opened_by) = v_checkin.staff_id\n    ) into v_has_open_cash;\n  end if;\n\n  if not v_checkin.is_test\n     and v_category = 'crm_front_desk'\n     and lower(coalesce(v_checkin.shift_type, '')) = 'closing'\n     and to_regclass('public.cash_sessions') is not null\n     and to_regclass('public.cash_session_handovers') is not null then\n    select greatest(\n      (select max(cs.closed_at)\n         from public.cash_sessions as cs\n        where cs.branch_id = v_checkin.branch_id\n          and cs.closed_by = v_checkin.staff_id\n          and cs.business_date = v_business_date\n          and cs.closed_at >= v_checkin.checked_in_at\n          and cs.closed_at <= v_now),\n      (select max(h.created_at)\n         from public.cash_session_handovers as h\n         join public.cash_sessions as cs on cs.id = h.cash_session_id\n        where h.branch_id = v_checkin.branch_id\n          and cs.branch_id = v_checkin.branch_id\n          and cs.business_date = v_business_date\n          and h.outgoing_custodian_id = v_checkin.staff_id\n          and h.created_at >= v_checkin.checked_in_at\n          and h.created_at <= v_now)\n    ) into v_cash_end;\n    v_expected := greatest(v_expected, coalesce(v_cash_end, v_expected));\n  end if;\n\n  v_earliest := v_expected - make_interval(mins => v_early_tolerance);\n  v_latest := v_expected + make_interval(mins => coalesce(v_settings.clock_out_late_grace_minutes, 15));\n\n  -- Role-aware closing safety lifecycle applies across ALL staff categories with bounded shift expectations.\n  v_safety_enabled := v_expected is not null;\n  if v_safety_enabled then\n    v_reminder := v_expected;\n    v_escalation := v_latest;\n    v_hard := v_latest + make_interval(mins => v_hard_delay);\n    v_provisional := v_latest;\n  end if;\n\n  v_is_stale_prior_day := v_business_date < v_current_business_date\n    and not v_has_active\n    and v_now > coalesce(v_hard, v_latest, v_expected) + interval '2 hours';\n\n  if v_checkin.status <> 'checked_in' or v_checkin.checked_out_at is not null then\n    v_portal_reason := 'already_clocked_out';\n  elsif v_is_stale_prior_day then\n    v_portal_reason := 'stale_attendance_recovery_required';\n  elsif v_has_active then\n    v_portal_reason := 'active_assignment';\n  elsif v_has_upcoming then\n    v_portal_reason := 'upcoming_assignment';\n  elsif v_has_open_cash then\n    v_portal_reason := 'open_cash_session';\n  elsif v_category = 'drivers'\n     and v_source = 'driver_trip'\n     and v_source_status = 'completed'\n     and v_source_progress = 'completed'\n     and v_source_completion is not null then\n    v_portal_eligible := true;\n    v_portal_reason := 'final_trip_complete';\n    v_portal_method := 'driver_portal_final_trip';\n  elsif v_category = 'therapists'\n     and v_source = 'home_service'\n     and v_source_status = 'completed'\n     and v_source_progress = 'completed'\n     and v_source_completion is not null then\n    v_portal_eligible := true;\n    v_portal_reason := 'final_home_service_complete';\n    v_portal_method := 'staff_portal_home_service';\n  elsif lower(coalesce(v_checkin.shift_type, '')) = 'closing'\n     and v_category in ('crm_front_desk', 'therapists')\n     and v_portal_closing_enabled\n     and v_now >= v_earliest then\n    v_portal_eligible := true;\n    v_portal_reason := 'eligible_closing_shift';\n    v_portal_method := 'staff_portal_closing_shift';\n  elsif lower(coalesce(v_checkin.shift_type, '')) = 'closing'\n     and v_category in ('crm_front_desk', 'therapists')\n     and v_portal_closing_enabled then\n    v_portal_reason := 'closing_duties_remain';\n  else\n    v_portal_reason := 'use_branch_qr';\n  end if;\n\n  v_candidate_snapshot := jsonb_build_object(\n    'kind', v_source,\n    'staffCategory', v_category,\n    'branchRuleVersionId', v_rule_version.id,\n    'categoryRuleId', v_rule.id,\n    'timezone', v_timezone,\n    'attendanceDayBoundary', v_boundary,\n    'attendanceBusinessDate', v_business_date,\n    'rawScheduledStartAt', v_checkin.scheduled_start_at,\n    'rawScheduledEndAt', v_checkin.scheduled_end_at,\n    'resolvedScheduleEndAt', v_schedule_end,\n    'managerOverrideId', v_override_id,\n    'expectedEndAt', v_expected,\n    'earliestNormalClockOutAt', v_earliest,\n    'latestNormalClockOutAt', v_latest,\n    'reminderAt', v_reminder,\n    'managerEscalationAt', v_escalation,\n    'hardCutoffAt', v_hard,\n    'provisionalClockOutAt', v_provisional,\n    'sourceBookingId', v_source_booking_id,\n    'sourceDispatchId', v_source_dispatch_id,\n    'sourceTripId', v_source_trip_id,\n    'sourceCompletionAt', v_source_completion,\n    'sourceScheduledStartAt', v_source_scheduled_start,\n    'appliedBufferMinutes', v_buffer,\n    'lateGraceMinutes', v_late_grace,\n    'clockOutLateGraceMinutes', coalesce(v_settings.clock_out_late_grace_minutes, 15),\n    'earlyLeaveThresholdMinutes', v_early_tolerance,\n    'activeServiceBlocksClockOut', true,\n    'hasActiveAssignment', v_has_active,\n    'hasUpcomingAssignment', v_has_upcoming,\n    'hasActiveTurnover', v_has_active_turnover,\n    'hasOpenCashSession', v_has_open_cash,\n    'nextAssignmentAt', v_next_assignment_at,\n    'portalClockOutEligible', v_portal_eligible,\n    'portalEligibilityReason', v_portal_reason,\n    'portalClockOutMethod', v_portal_method,\n    'safetyProcessingEnabled', v_safety_enabled\n  );\n\n  v_changed :=\n    v_checkin.attendance_expected_end_at is distinct from v_expected\n    or v_checkin.earliest_normal_clock_out_at is distinct from v_earliest\n    or v_checkin.latest_normal_clock_out_at is distinct from v_latest\n    or v_checkin.clock_out_reminder_at is distinct from v_reminder\n    or v_checkin.manager_escalation_at is distinct from v_escalation\n    or v_checkin.hard_cutoff_at is distinct from v_hard\n    or v_checkin.provisional_clock_out_at is distinct from v_provisional\n    or v_checkin.attendance_policy_source is distinct from v_source\n    or (coalesce(v_checkin.attendance_policy_snapshot, '{}'::jsonb) - 'calculatedAt' - 'v2')\n       is distinct from v_candidate_snapshot;\n\n  if v_changed and v_checkin.status = 'checked_in' and v_checkin.checked_out_at is null then\n    v_snapshot :=\n      (case\n        when coalesce(v_checkin.attendance_policy_snapshot, '{}'::jsonb) ? 'v2'\n          then jsonb_build_object('v2', v_checkin.attendance_policy_snapshot->'v2')\n        else '{}'::jsonb\n      end)\n      || v_candidate_snapshot\n      || jsonb_build_object('calculatedAt', v_now);\n    update public.staff_shift_checkins\n    set attendance_expected_end_at = v_expected,\n        earliest_normal_clock_out_at = v_earliest,\n        latest_normal_clock_out_at = v_latest,\n        clock_out_reminder_at = v_reminder,\n        manager_escalation_at = v_escalation,\n        hard_cutoff_at = v_hard,\n        provisional_clock_out_at = v_provisional,\n        attendance_policy_source = v_source,\n        attendance_policy_snapshot = v_snapshot,\n        updated_at = v_now\n    where id = v_checkin.id\n      and status = 'checked_in'\n      and checked_out_at is null;\n  else\n    v_snapshot := coalesce(v_checkin.attendance_policy_snapshot, '{}'::jsonb);\n  end if;\n\n  return jsonb_build_object(\n    'checkin_id', v_checkin.id,\n    'scheduled_end_at', v_schedule_end,\n    'attendance_expected_end_at', v_expected,\n    'earliest_normal_clock_out_at', v_earliest,\n    'latest_normal_clock_out_at', v_latest,\n    'clock_out_reminder_at', v_reminder,\n    'manager_escalation_at', v_escalation,\n    'hard_cutoff_at', v_hard,\n    'provisional_clock_out_at', v_provisional,\n    'attendance_policy_source', v_source,\n    'attendance_policy_snapshot', v_snapshot,\n    'has_active_assignment', v_has_active,\n    'has_upcoming_assignment', v_has_upcoming,\n    'has_open_cash_session', v_has_open_cash,\n    'next_assignment_at', v_next_assignment_at,\n    'portal_clock_out_eligible', v_portal_eligible,\n    'portal_eligibility_reason', v_portal_reason,\n    'portal_clock_out_method', v_portal_method,\n    'changed', v_changed\n  );\nend;\n$function$\n"
+    },
+    {
+      "md5": "f58048c124f439d8ebbe8b58bac89807",
+      "name": "resolve_effective_attendance_branch",
+      "definition": "CREATE OR REPLACE FUNCTION public.resolve_effective_attendance_branch(p_staff_id uuid, p_qr_branch_id uuid, p_attendance_date date)\n RETURNS TABLE(allowed boolean, effective_branch_id uuid, source text)\n LANGUAGE sql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\n  select *\n  from public.resolve_effective_attendance_branch(\n    p_staff_id,\n    p_qr_branch_id,\n    p_attendance_date,\n    false\n  );\n$function$\n"
+    },
+    {
+      "md5": "f810185c6d5f3c723e0863fe27192a21",
+      "name": "resolve_effective_attendance_branch",
+      "definition": "CREATE OR REPLACE FUNCTION public.resolve_effective_attendance_branch(p_staff_id uuid, p_qr_branch_id uuid, p_attendance_date date, p_is_test boolean)\n RETURNS TABLE(allowed boolean, effective_branch_id uuid, source text)\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nDECLARE\n  v_staff public.staff%rowtype;\n  v_effective_branch_id uuid;\n  v_source text;\n  v_duty_branch_count integer := 0;\n  v_open_other_branch_id uuid;\nBEGIN\n  IF p_staff_id IS NULL OR p_qr_branch_id IS NULL OR p_attendance_date IS NULL THEN\n    RETURN QUERY SELECT false, null::uuid, 'review'::text;\n    RETURN;\n  END IF;\n\n  IF NOT EXISTS (\n    SELECT 1 FROM public.branches AS branch_row\n    WHERE branch_row.id = p_qr_branch_id AND branch_row.is_active IS true\n  ) THEN\n    RETURN QUERY SELECT false, null::uuid, 'inactive_branch'::text;\n    RETURN;\n  END IF;\n\n  SELECT staff_row.* INTO v_staff\n  FROM public.staff AS staff_row\n  WHERE staff_row.id = p_staff_id\n  FOR SHARE;\n\n  IF NOT FOUND\n     OR v_staff.is_active IS NOT true\n     OR v_staff.archived_at IS NOT NULL\n     OR v_staff.merged_into_staff_id IS NOT NULL THEN\n    RETURN QUERY SELECT false, null::uuid, 'inactive_staff'::text;\n    RETURN;\n  END IF;\n\n  -- Priority 1: Approved temporary attendance branch access\n  SELECT assignment.branch_id,\n         CASE\n           WHEN assignment.scope = 'shift' THEN 'temporary_branch_access_shift'\n           WHEN assignment.scope = 'business_day' THEN 'temporary_branch_access_day'\n           ELSE assignment.assignment_type\n         END\n    INTO v_effective_branch_id, v_source\n  FROM public.staff_attendance_branch_assignments AS assignment\n  WHERE assignment.staff_id = p_staff_id\n    AND assignment.branch_id = p_qr_branch_id\n    AND assignment.status = 'approved'\n    AND assignment.assignment_type = 'temporary'\n    AND assignment.is_test = coalesce(p_is_test, false)\n    AND (assignment.valid_from IS NULL OR assignment.valid_from <= now())\n    AND (assignment.valid_until IS NULL OR assignment.valid_until > now())\n    AND (\n      (\n        coalesce(assignment.scope, 'business_day') = 'business_day'\n        AND coalesce(assignment.attendance_business_date, assignment.assignment_date)\n          = p_attendance_date\n      )\n      OR (\n        assignment.scope = 'shift'\n        AND (\n          coalesce(assignment.attendance_business_date, assignment.assignment_date)\n            = p_attendance_date\n          OR EXISTS (\n            SELECT 1\n            FROM public.staff_shift_checkins AS checkin_row\n            WHERE checkin_row.branch_authorization_id = assignment.id\n              AND checkin_row.staff_id = assignment.staff_id\n              AND checkin_row.branch_id = assignment.branch_id\n              AND checkin_row.is_test = assignment.is_test\n              AND checkin_row.status = 'checked_in'\n              AND checkin_row.checked_out_at IS NULL\n          )\n        )\n      )\n    )\n  ORDER BY\n    CASE assignment.scope WHEN 'shift' THEN 0 WHEN 'business_day' THEN 1 ELSE 2 END,\n    assignment.created_at DESC,\n    assignment.id\n  LIMIT 1;\n\n  -- Priority 2: Approved Stage C inter-branch assistance assignment for the scanned receiving branch\n  IF v_effective_branch_id IS NULL THEN\n    IF EXISTS (\n      SELECT 1\n      FROM public.staff_assistance_assignments AS aa\n      WHERE aa.staff_id = p_staff_id\n        AND aa.receiving_branch_id = p_qr_branch_id\n        AND aa.status IN ('approved', 'home_clocked_out', 'arrived_clocked_in')\n        AND (\n          (now() >= aa.start_at - interval '120 minutes' AND now() <= aa.end_at)\n          OR EXISTS (\n            SELECT 1\n            FROM public.staff_shift_checkins AS sc\n            WHERE sc.id = aa.receiving_checkin_id\n              AND sc.status = 'checked_in'\n              AND sc.checked_out_at IS NULL\n              AND sc.is_test = coalesce(p_is_test, false)\n          )\n        )\n    ) THEN\n      SELECT sc.branch_id INTO v_open_other_branch_id\n      FROM public.staff_shift_checkins AS sc\n      WHERE sc.staff_id = p_staff_id\n        AND sc.branch_id <> p_qr_branch_id\n        AND sc.is_test = coalesce(p_is_test, false)\n        AND sc.status = 'checked_in'\n        AND sc.checked_out_at IS NULL\n      ORDER BY sc.checked_in_at DESC\n      LIMIT 1;\n\n      IF v_open_other_branch_id IS NOT NULL THEN\n        RETURN QUERY SELECT false, v_open_other_branch_id, 'assistance_home_clock_out_required'::text;\n        RETURN;\n      END IF;\n\n      RETURN QUERY SELECT true, p_qr_branch_id, 'interbranch_assistance'::text;\n      RETURN;\n    END IF;\n  END IF;\n\n  -- Priority 3: Scheduled duty assignments\n  IF v_effective_branch_id IS NULL THEN\n    SELECT count(DISTINCT duty.branch_id)::integer\n      INTO v_duty_branch_count\n    FROM public.staff_duty_assignments AS duty\n    WHERE duty.staff_id = p_staff_id\n      AND duty.day_of_week = extract(dow FROM p_attendance_date)::integer\n      AND duty.is_active IS true;\n\n    IF v_duty_branch_count > 1 THEN\n      RETURN QUERY SELECT false, null::uuid, 'duty_assignment_conflict'::text;\n      RETURN;\n    END IF;\n\n    SELECT duty.branch_id, 'schedule_assignment'\n      INTO v_effective_branch_id, v_source\n    FROM public.staff_duty_assignments AS duty\n    WHERE duty.staff_id = p_staff_id\n      AND duty.branch_id = p_qr_branch_id\n      AND duty.day_of_week = extract(dow FROM p_attendance_date)::integer\n      AND duty.is_active IS true\n    ORDER BY duty.created_at DESC, duty.id\n    LIMIT 1;\n\n    IF v_effective_branch_id IS NULL AND v_duty_branch_count = 1 THEN\n      SELECT duty.branch_id, 'schedule_assignment'\n        INTO v_effective_branch_id, v_source\n      FROM public.staff_duty_assignments AS duty\n      WHERE duty.staff_id = p_staff_id\n        AND duty.day_of_week = extract(dow FROM p_attendance_date)::integer\n        AND duty.is_active IS true\n      ORDER BY duty.created_at DESC, duty.id\n      LIMIT 1;\n    END IF;\n  END IF;\n\n  IF v_effective_branch_id IS NULL THEN\n    SELECT assignment.branch_id, 'approved_cross_branch'\n      INTO v_effective_branch_id, v_source\n    FROM public.staff_attendance_branch_assignments AS assignment\n    WHERE assignment.staff_id = p_staff_id\n      AND assignment.branch_id = p_qr_branch_id\n      AND assignment.status = 'approved'\n      AND assignment.assignment_type = 'approved_cross_branch'\n      AND assignment.is_test = coalesce(p_is_test, false)\n      AND (assignment.valid_from IS NULL OR assignment.valid_from <= now())\n      AND (assignment.valid_until IS NULL OR assignment.valid_until > now())\n    ORDER BY assignment.created_at DESC, assignment.id\n    LIMIT 1;\n  END IF;\n\n  IF v_effective_branch_id IS NULL AND v_staff.is_cross_branch IS true THEN\n    v_effective_branch_id := p_qr_branch_id;\n    v_source := 'approved_cross_branch';\n  END IF;\n\n  IF v_effective_branch_id IS NULL THEN\n    SELECT transfer_row.new_branch_id, 'effective_permanent_transfer'\n      INTO v_effective_branch_id, v_source\n    FROM public.staff_permanent_branch_transfers AS transfer_row\n    WHERE transfer_row.staff_id = p_staff_id\n      AND transfer_row.status IN ('scheduled', 'effective')\n      AND transfer_row.effective_date <= p_attendance_date\n    ORDER BY transfer_row.effective_date DESC, transfer_row.created_at DESC\n    LIMIT 1;\n  END IF;\n\n  IF v_effective_branch_id IS NULL THEN\n    v_effective_branch_id := v_staff.branch_id;\n    v_source := 'home_branch';\n  END IF;\n\n  RETURN QUERY SELECT\n    v_effective_branch_id = p_qr_branch_id,\n    v_effective_branch_id,\n    coalesce(v_source, 'review');\nEND;\n$function$\n"
+    },
+    {
+      "md5": "5e3e2a7a54ded2a5a27246a760e189cc",
+      "name": "write_attendance_portal_audit",
+      "definition": "CREATE OR REPLACE FUNCTION public.write_attendance_portal_audit(p_branch_id uuid, p_staff_id uuid, p_device_id uuid, p_checkin_id uuid, p_request_id text, p_outcome text, p_reason_code text, p_message text, p_result jsonb, p_is_test boolean)\n RETURNS jsonb\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'public', 'extensions'\nAS $function$\ndeclare\n  v_event_id uuid := gen_random_uuid();\n  v_result jsonb := coalesce(p_result, '{}'::jsonb)\n    || jsonb_build_object('scan_event_id', v_event_id);\nbegin\n  insert into public.qr_scan_events (\n    id, branch_id, qr_point_id, staff_id, device_id, checkin_id,\n    scan_type, action, outcome, reason_code, message, request_id,\n    metadata, operation_id, operation_result, operation_result_recorded_at, is_test\n  ) values (\n    v_event_id, p_branch_id, null, p_staff_id, p_device_id, p_checkin_id,\n    'attendance', 'portal_clock_out', p_outcome, p_reason_code, p_message,\n    p_request_id, jsonb_build_object(\n      'channel', 'staff_portal',\n      'safeReasonCode', p_reason_code,\n      'isTest', coalesce(p_is_test, false)\n    ), p_request_id, v_result, now(), coalesce(p_is_test, false)\n  );\n  return v_result;\nend;\n$function$\n"
+    },
+    {
+      "name": "resolve_attendance_staff_category",
+      "arguments": "p_staff staff",
+      "definition": "CREATE OR REPLACE FUNCTION public.resolve_attendance_staff_category(p_staff staff)\n RETURNS text\n LANGUAGE sql\n IMMUTABLE\n SET search_path TO 'pg_catalog', 'public'\nAS $function$\n  select case\n    when lower(coalesce(p_staff.system_role, '')) in ('crm', 'csr', 'csr_head', 'csr_staff')\n      or lower(coalesce(p_staff.staff_type, '')) = 'csr' then 'crm_front_desk'\n    when lower(coalesce(p_staff.system_role, '')) in (\n      'owner', 'manager', 'assistant_manager', 'store_manager', 'branch_manager',\n      'super_admin', 'platform_admin'\n    ) or lower(coalesce(p_staff.staff_type, '')) = 'managerial' then 'managers'\n    when lower(coalesce(p_staff.staff_type, '')) = 'therapist' then 'therapists'\n    when lower(coalesce(p_staff.staff_type, '')) in (\n      'nail_tech', 'nail_technician', 'aesthetician', 'salon_head', 'salon'\n    ) then 'salon'\n    when lower(coalesce(p_staff.system_role, '')) = 'driver'\n      or lower(coalesce(p_staff.staff_type, '')) = 'driver' then 'drivers'\n    when lower(coalesce(p_staff.system_role, '')) = 'utility'\n      or lower(coalesce(p_staff.staff_type, '')) = 'utility' then 'utility'\n    else 'other'\n  end\n$function$\n",
+      "md5": "7aa0b2dd28bcdb73d0ac4c8b19c786ae"
+    },
+    {
+      "name": "crm_booking_row_blocks_availability",
+      "schema": "public",
+      "args": "p_status text, p_hold_expires_at timestamp with time zone",
+      "definition": "CREATE OR REPLACE FUNCTION public.crm_booking_row_blocks_availability(p_status text, p_hold_expires_at timestamp with time zone)\n RETURNS boolean\n LANGUAGE sql\n STABLE\n SET search_path TO 'public', 'pg_temp'\nAS $function$\n  SELECT CASE\n    WHEN p_status IN ('pending', 'pending_crm_confirmation', 'confirmed', 'in_progress', 'completed') THEN true\n    WHEN p_status = 'pending_payment'\n      THEN p_hold_expires_at IS NOT NULL AND p_hold_expires_at > now()\n    ELSE false\n  END;\n$function$\n",
+      "md5": "489409013a81295e381e4047a4642405"
+    },
+    {
+      "name": "bed_block_reason",
+      "schema": "cradle_bed_private",
+      "args": "p_booking bookings, p_resource_id uuid, p_bed_id uuid",
+      "definition": "CREATE OR REPLACE FUNCTION cradle_bed_private.bed_block_reason(p_booking bookings, p_resource_id uuid, p_bed_id uuid)\n RETURNS text\n LANGUAGE sql\n SET search_path TO 'pg_catalog'\nAS $function$\n  WITH rule AS (\n    SELECT greatest(0,coalesce((SELECT s.room_reset_buffer_minutes\n      FROM public.scheduling_rules s WHERE s.branch_id=p_booking.branch_id),10)) AS mins\n  ), conflicts AS (\n    SELECT b.resource_bed_id\n    FROM public.bookings b CROSS JOIN rule\n    WHERE b.id IS DISTINCT FROM p_booking.id AND b.resource_id=p_resource_id\n      AND b.booking_date=p_booking.booking_date\n      AND public.crm_booking_row_blocks_availability(b.status,b.hold_expires_at)\n      AND (\n        (p_booking.start_time<b.end_time AND p_booking.end_time>b.start_time)\n        OR (\n          NOT (p_booking.attendee_id IS NOT NULL AND b.attendee_id IS NOT DISTINCT FROM p_booking.attendee_id\n            AND p_booking.order_id IS NOT NULL AND b.order_id IS NOT DISTINCT FROM p_booking.order_id)\n          AND (p_booking.booking_date+p_booking.start_time) <\n            (b.booking_date+b.end_time)+make_interval(mins=>rule.mins)\n          AND (p_booking.booking_date+p_booking.end_time)+make_interval(mins=>rule.mins) >\n            (b.booking_date+b.start_time)\n        )\n      )\n  )\n  SELECT CASE WHEN EXISTS(SELECT 1 FROM conflicts WHERE resource_bed_id IS NULL)\n    THEN 'legacy_assignment_unknown'\n    WHEN EXISTS(SELECT 1 FROM conflicts WHERE resource_bed_id=p_bed_id)\n    THEN 'reserved'\n    ELSE NULL END;\n$function$\n",
+      "md5": "243bc84c7046d292c19b0469ff03515e"
+    },
+    {
+      "name": "guard_booking_bed_assignment",
+      "schema": "cradle_bed_private",
+      "args": "",
+      "definition": "CREATE OR REPLACE FUNCTION cradle_bed_private.guard_booking_bed_assignment()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'pg_catalog'\nAS $function$\nDECLARE\n  r public.branch_resources%ROWTYPE;\n  chosen uuid;\n  blocker text;\n  assignment_changed boolean := true;\nBEGIN\n  IF TG_OP='UPDATE' THEN\n    IF NEW.resource_id IS DISTINCT FROM OLD.resource_id\n       AND NEW.resource_bed_id IS NOT DISTINCT FROM OLD.resource_bed_id THEN\n      NEW.resource_bed_id := NULL;\n    END IF;\n    assignment_changed := NEW.resource_id IS DISTINCT FROM OLD.resource_id\n      OR NEW.resource_bed_id IS DISTINCT FROM OLD.resource_bed_id\n      OR NEW.branch_id IS DISTINCT FROM OLD.branch_id\n      OR NEW.booking_date IS DISTINCT FROM OLD.booking_date\n      OR NEW.start_time IS DISTINCT FROM OLD.start_time\n      OR NEW.end_time IS DISTINCT FROM OLD.end_time\n      OR NEW.delivery_type IS DISTINCT FROM OLD.delivery_type\n      OR NEW.order_id IS DISTINCT FROM OLD.order_id\n      OR NEW.attendee_id IS DISTINCT FROM OLD.attendee_id;\n    -- A pure close/ordinary status change must not invent historical beds.\n    IF NOT assignment_changed\n      AND public.crm_booking_row_blocks_availability(OLD.status,OLD.hold_expires_at)\n      AND (NEW.resource_bed_id IS NOT NULL OR\n        OLD.session_started_at IS NOT NULL OR\n        (NEW.booking_date+NEW.start_time) <= (now() AT TIME ZONE 'Asia/Manila'))\n    THEN RETURN NEW; END IF;\n  END IF;\n  IF NEW.resource_id IS NULL OR NEW.delivery_type='home_service' THEN\n    NEW.resource_bed_id := NULL;\n    RETURN NEW;\n  END IF;\n  IF NOT public.crm_booking_row_blocks_availability(NEW.status,NEW.hold_expires_at) THEN\n    -- Keep the last valid reservation on cancellation for audit, never allocate a new one.\n    IF TG_OP='INSERT' THEN NEW.resource_bed_id:=NULL;\n    ELSIF NEW.resource_bed_id IS DISTINCT FROM OLD.resource_bed_id THEN NEW.resource_bed_id:=NULL;\n    END IF;\n    RETURN NEW;\n  END IF;\n  PERFORM pg_advisory_xact_lock(hashtext('booking-resource:'||NEW.resource_id::text||':'||NEW.booking_date::text)::bigint);\n  SELECT * INTO r FROM public.branch_resources WHERE id=NEW.resource_id FOR SHARE;\n  IF NOT FOUND THEN\n    -- Existing room FK owns deletion semantics; no new bed can be assigned.\n    IF TG_OP='UPDATE' AND NEW.resource_bed_id IS NULL AND OLD.resource_bed_id IS NOT NULL THEN RETURN NEW; END IF;\n    RAISE EXCEPTION USING ERRCODE='23503',MESSAGE='BOOKING_RESOURCE_INVALID_FOR_BRANCH';\n  END IF;\n  IF r.type NOT IN ('room','bed','chair') THEN\n    IF NEW.resource_bed_id IS NOT NULL THEN\n      RAISE EXCEPTION USING ERRCODE='23514',MESSAGE='BOOKING_BED_INVALID_FOR_RESOURCE';\n    END IF;\n    RETURN NEW;\n  END IF;\n  IF NOT r.is_active OR r.branch_id IS DISTINCT FROM NEW.branch_id THEN\n    RAISE EXCEPTION USING ERRCODE='23503',MESSAGE='BOOKING_RESOURCE_INVALID_FOR_BRANCH';\n  END IF;\n  IF NEW.resource_bed_id IS NOT NULL THEN\n    IF NOT EXISTS(SELECT 1 FROM public.branch_resource_beds bed\n      WHERE bed.id=NEW.resource_bed_id AND bed.resource_id=r.id AND bed.bed_number<=r.capacity) THEN\n      RAISE EXCEPTION USING ERRCODE='23514',MESSAGE='BOOKING_BED_INVALID_FOR_RESOURCE';\n    END IF;\n    blocker:=cradle_bed_private.bed_block_reason(NEW,r.id,NEW.resource_bed_id);\n    IF blocker IS NOT NULL THEN\n      RAISE EXCEPTION USING ERRCODE='23P01',MESSAGE=CASE WHEN blocker='legacy_assignment_unknown'\n        THEN 'BOOKING_BED_LEGACY_ASSIGNMENT_REQUIRED' ELSE 'BOOKING_BED_TIME_CONFLICT' END;\n    END IF;\n    RETURN NEW;\n  END IF;\n  SELECT bed.id INTO chosen FROM public.branch_resource_beds bed\n  WHERE bed.resource_id=r.id AND bed.bed_number<=r.capacity\n    AND cradle_bed_private.bed_block_reason(NEW,r.id,bed.id) IS NULL\n  ORDER BY EXISTS(SELECT 1 FROM public.bookings b WHERE b.id IS DISTINCT FROM NEW.id\n    AND b.resource_bed_id=bed.id AND NEW.attendee_id IS NOT NULL AND b.attendee_id=NEW.attendee_id\n    AND NEW.order_id IS NOT NULL AND b.order_id=NEW.order_id AND b.booking_date=NEW.booking_date\n    AND b.end_time=NEW.start_time AND public.crm_booking_row_blocks_availability(b.status,b.hold_expires_at)) DESC,\n    bed.bed_number LIMIT 1;\n  IF chosen IS NULL THEN\n    RAISE EXCEPTION USING ERRCODE='23P01',MESSAGE='BOOKING_BED_NO_VERIFIED_SPACE';\n  END IF;\n  NEW.resource_bed_id:=chosen;\n  RETURN NEW;\nEND $function$\n",
+      "md5": "efba0c26df39fe169bd4295e71deeda4"
+    },
+    {
+      "name": "get_booking_bed_options",
+      "schema": "public",
+      "args": "p_booking_id uuid",
+      "definition": "CREATE OR REPLACE FUNCTION public.get_booking_bed_options(p_booking_id uuid)\n RETURNS jsonb\n LANGUAGE plpgsql\n SET search_path TO 'pg_catalog'\nAS $function$\nDECLARE\n  b public.bookings%ROWTYPE;\n  result jsonb;\nBEGIN\n  SELECT * INTO b FROM public.bookings WHERE id=p_booking_id;\n  IF NOT FOUND OR b.delivery_type='home_service' THEN RETURN '[]'::jsonb; END IF;\n  SELECT coalesce(jsonb_agg(jsonb_build_object(\n    'resourceId',r.id,'bedId',bed.id,'bedNumber',bed.bed_number,\n    'isCurrent',bed.id IS NOT DISTINCT FROM b.resource_bed_id,\n    'available',x.reason IS NULL,'reason',x.reason\n  ) ORDER BY r.sort_order,r.name,bed.bed_number),'[]'::jsonb)\n  INTO result\n  FROM public.branch_resources r JOIN public.branch_resource_beds bed ON bed.resource_id=r.id\n  CROSS JOIN LATERAL (SELECT cradle_bed_private.bed_block_reason(b,r.id,bed.id) AS reason) x\n  WHERE r.branch_id=b.branch_id AND r.is_active AND r.type IN ('room','bed','chair') AND bed.bed_number<=r.capacity;\n  RETURN result;\nEND $function$\n",
+      "md5": "05f8ea5edd9657a0ece1565e547a6b60"
+    },
+    {
+      "name": "assign_booking_bed",
+      "schema": "public",
+      "args": "p_booking_id uuid, p_branch_id uuid, p_resource_id uuid, p_bed_id uuid, p_expected_updated_at timestamp with time zone",
+      "definition": "CREATE OR REPLACE FUNCTION public.assign_booking_bed(p_booking_id uuid, p_branch_id uuid, p_resource_id uuid, p_bed_id uuid, p_expected_updated_at timestamp with time zone)\n RETURNS jsonb\n LANGUAGE plpgsql\n SET search_path TO 'pg_catalog'\nAS $function$\nDECLARE\n  b public.bookings%ROWTYPE;\n  saved public.bookings%ROWTYPE;\nBEGIN\n  IF p_booking_id IS NULL OR p_branch_id IS NULL OR p_resource_id IS NULL\n    OR p_bed_id IS NULL OR p_expected_updated_at IS NULL THEN\n    RETURN jsonb_build_object('ok',false,'code','invalid_input');\n  END IF;\n  SELECT * INTO b FROM public.bookings\n    WHERE id=p_booking_id AND branch_id=p_branch_id FOR UPDATE;\n  IF NOT FOUND THEN RETURN jsonb_build_object('ok',false,'code','booking_missing'); END IF;\n  IF b.updated_at IS DISTINCT FROM p_expected_updated_at THEN\n    RETURN jsonb_build_object('ok',false,'code','booking_changed');\n  END IF;\n  IF b.delivery_type='home_service' OR b.type='home_service'\n    OR b.status IN ('completed','cancelled','no_show','expired')\n    OR NOT public.crm_booking_row_blocks_availability(b.status,b.hold_expires_at) THEN\n    RETURN jsonb_build_object('ok',false,'code','booking_not_assignable');\n  END IF;\n  IF NOT EXISTS(\n    SELECT 1 FROM public.branch_resource_beds bed JOIN public.branch_resources r ON r.id=bed.resource_id\n    WHERE bed.id=p_bed_id AND r.id=p_resource_id AND r.branch_id=b.branch_id\n      AND r.is_active AND r.type IN ('room','bed','chair') AND bed.bed_number<=r.capacity\n  ) THEN RETURN jsonb_build_object('ok',false,'code','bed_invalid'); END IF;\n  UPDATE public.bookings SET resource_id=p_resource_id,resource_bed_id=p_bed_id\n    WHERE id=b.id AND branch_id=b.branch_id RETURNING * INTO saved;\n  IF NOT FOUND OR saved.resource_id IS DISTINCT FROM p_resource_id\n    OR saved.resource_bed_id IS DISTINCT FROM p_bed_id THEN\n    RAISE EXCEPTION USING ERRCODE='23514',MESSAGE='BOOKING_BED_SAVE_NOT_CONFIRMED';\n  END IF;\n  RETURN jsonb_build_object('ok',true,'bookingId',saved.id,'resourceId',saved.resource_id,'bedId',saved.resource_bed_id);\nEND $function$\n",
+      "md5": "a2ce4047b6dd1a97032a17bfe88e78e3"
+    },
+    {
+      "name": "cash_handover_effective_shift",
+      "definition": "CREATE OR REPLACE FUNCTION public.cash_handover_effective_shift(p_staff_id uuid, p_shift_date date, p_at timestamp with time zone)\n RETURNS boolean\n LANGUAGE plpgsql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE\n  v_local_now TIMESTAMP := p_at AT TIME ZONE 'Asia/Manila';\n  v_override RECORD;\n  v_row RECORD;\n  v_start TIMESTAMP;\n  v_end TIMESTAMP;\n  v_overnight BOOLEAN;\n  v_range TSRANGE;\n  v_ranges TSRANGE[] := ARRAY[]::TSRANGE[];\n  v_existing TSRANGE;\n  v_matches BOOLEAN := FALSE;\n  v_staff_type TEXT;\n  v_system_role TEXT;\nBEGIN\n  IF p_staff_id IS NULL OR p_shift_date IS NULL OR p_at IS NULL THEN RETURN FALSE; END IF;\n  SELECT s.staff_type, s.system_role INTO v_staff_type, v_system_role\n  FROM public.staff s WHERE s.id = p_staff_id;\n  IF NOT FOUND THEN RETURN FALSE; END IF;\n\n  SELECT so.is_day_off, so.start_time, so.end_time, so.ends_next_day, so.shift_type\n    INTO v_override\n  FROM public.schedule_overrides so\n  WHERE so.staff_id = p_staff_id AND so.override_date = p_shift_date;\n\n  IF FOUND THEN\n    IF v_override.shift_type IN ('opening', 'closing')\n       AND COALESCE(v_staff_type, '') NOT IN ('therapist', 'csr')\n       AND v_system_role <> 'crm' THEN RETURN FALSE; END IF;\n    IF v_override.is_day_off OR v_override.start_time IS NULL OR v_override.end_time IS NULL\n       OR v_override.start_time = v_override.end_time THEN RETURN FALSE; END IF;\n    v_overnight := COALESCE(v_override.ends_next_day, v_override.end_time < v_override.start_time);\n    IF v_overnight IS DISTINCT FROM (v_override.end_time < v_override.start_time) THEN RETURN FALSE; END IF;\n    v_start := p_shift_date + v_override.start_time;\n    v_end := p_shift_date + v_override.end_time + CASE WHEN v_overnight THEN INTERVAL '1 day' ELSE INTERVAL '0 day' END;\n    IF v_end <= v_start OR v_end - v_start > INTERVAL '16 hours' THEN RETURN FALSE; END IF;\n    RETURN v_local_now >= v_start AND v_local_now < v_end;\n  END IF;\n\n  FOR v_row IN\n    SELECT ss.start_time, ss.end_time, ss.ends_next_day, ss.shift_type\n    FROM public.staff_schedules ss\n    WHERE ss.staff_id = p_staff_id\n      AND ss.day_of_week = EXTRACT(DOW FROM p_shift_date)::INTEGER\n      AND ss.is_active IS TRUE\n    ORDER BY ss.window_order NULLS LAST, ss.start_time\n  LOOP\n    IF v_row.shift_type IN ('opening', 'closing')\n       AND COALESCE(v_staff_type, '') NOT IN ('therapist', 'csr')\n       AND v_system_role <> 'crm' THEN RETURN FALSE; END IF;\n    IF v_row.start_time IS NULL OR v_row.end_time IS NULL OR v_row.start_time = v_row.end_time THEN RETURN FALSE; END IF;\n    v_overnight := COALESCE(v_row.ends_next_day, v_row.end_time < v_row.start_time);\n    IF v_overnight IS DISTINCT FROM (v_row.end_time < v_row.start_time) THEN RETURN FALSE; END IF;\n    v_start := p_shift_date + v_row.start_time;\n    v_end := p_shift_date + v_row.end_time + CASE WHEN v_overnight THEN INTERVAL '1 day' ELSE INTERVAL '0 day' END;\n    IF v_end <= v_start OR v_end - v_start > INTERVAL '16 hours' THEN RETURN FALSE; END IF;\n    v_range := tsrange(v_start, v_end, '[)');\n    FOREACH v_existing IN ARRAY v_ranges LOOP\n      IF v_existing && v_range THEN RETURN FALSE; END IF;\n    END LOOP;\n    v_ranges := array_append(v_ranges, v_range);\n    IF v_local_now >= v_start AND v_local_now < v_end THEN v_matches := TRUE; END IF;\n  END LOOP;\n  RETURN v_matches;\nEND;\n$function$\n",
+      "md5": "155716106d712338994dea06d5e31573"
+    },
+    {
+      "name": "cash_handover_staff_eligible",
+      "definition": "CREATE OR REPLACE FUNCTION public.cash_handover_staff_eligible(p_staff_id uuid, p_branch_id uuid, p_at timestamp with time zone)\n RETURNS boolean\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE\n  v_staff RECORD;\n  v_checkin RECORD;\n  v_branch_allowed BOOLEAN;\nBEGIN\n  IF p_staff_id IS NULL OR p_branch_id IS NULL OR p_at IS NULL THEN RETURN FALSE; END IF;\n  SELECT s.id, s.branch_id, s.system_role, s.is_active, s.archived_at, s.merged_into_staff_id\n    INTO v_staff FROM public.staff s WHERE s.id = p_staff_id;\n  IF NOT FOUND OR v_staff.is_active IS NOT TRUE OR v_staff.archived_at IS NOT NULL\n     OR v_staff.merged_into_staff_id IS NOT NULL\n     OR v_staff.system_role IS NULL\n     OR v_staff.system_role NOT IN ('owner','manager','assistant_manager','store_manager','crm')\n     OR (v_staff.system_role <> 'owner' AND v_staff.branch_id IS DISTINCT FROM p_branch_id)\n  THEN RETURN FALSE; END IF;\n\n  SELECT c.id, c.shift_date, c.checked_in_at, c.clock_in_method, c.clock_in_scan_event_id\n    INTO v_checkin\n  FROM public.staff_shift_checkins c\n  WHERE c.staff_id = p_staff_id AND c.branch_id = p_branch_id\n    AND c.status = 'checked_in' AND c.checked_out_at IS NULL AND c.is_test IS FALSE\n    AND c.checked_in_at BETWEEN p_at - INTERVAL '18 hours' AND p_at\n  ORDER BY c.checked_in_at DESC LIMIT 1;\n  IF NOT FOUND THEN RETURN FALSE; END IF;\n\n  -- A direct table write cannot stand in for a successful, matching attendance\n  -- scan. Manager-reviewed corrections retain their linked original scan.\n  IF v_checkin.clock_in_method IS NULL OR v_checkin.clock_in_method NOT IN ('qr', 'manual_review') OR NOT EXISTS (\n    SELECT 1 FROM public.qr_scan_events q\n    WHERE q.id = v_checkin.clock_in_scan_event_id\n      AND q.checkin_id = v_checkin.id\n      AND q.staff_id = p_staff_id\n      AND q.branch_id = p_branch_id\n      AND q.scan_type = 'attendance'\n      AND q.action = 'clock_in'\n      AND q.outcome = 'success'\n      AND q.is_test IS FALSE\n      AND abs(EXTRACT(EPOCH FROM (q.created_at - v_checkin.checked_in_at))) <= 300\n  ) THEN RETURN FALSE; END IF;\n\n  -- A second live session, including another branch, makes custody ambiguous.\n  IF (SELECT COUNT(*) FROM public.staff_shift_checkins c\n      WHERE c.staff_id = p_staff_id AND c.status = 'checked_in'\n        AND c.checked_out_at IS NULL AND c.is_test IS FALSE) <> 1\n  THEN RETURN FALSE; END IF;\n\n  IF EXISTS (SELECT 1 FROM public.attendance_exceptions e\n             WHERE e.checkin_id = v_checkin.id AND e.status = 'open' AND e.is_test IS FALSE\n               AND e.exception_type IN ('wrong_branch','unscheduled','duplicate_scan','resource_conflict'))\n  THEN RETURN FALSE; END IF;\n\n  SELECT r.allowed INTO v_branch_allowed\n  FROM public.resolve_effective_attendance_branch(p_staff_id, p_branch_id, v_checkin.shift_date, FALSE) r;\n  IF v_branch_allowed IS DISTINCT FROM TRUE THEN RETURN FALSE; END IF;\n  RETURN public.cash_handover_effective_shift(p_staff_id, v_checkin.shift_date, p_at);\nEND;\n$function$\n",
+      "md5": "680dc7d97e3ca2574bf985f716b63f83"
+    },
+    {
+      "name": "handover_cash_session_atomic",
+      "definition": "CREATE OR REPLACE FUNCTION public.handover_cash_session_atomic(p_session_id uuid, p_incoming_custodian_id uuid, p_counted_cash numeric, p_notes text DEFAULT NULL::text, p_idempotency_key text DEFAULT NULL::text)\n RETURNS jsonb\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE\n  v_auth_uid          UUID;\n  v_staff             RECORD;\n  v_session           RECORD;\n  v_incoming          RECORD;\n  v_clean_key         TEXT;\n  v_expected_cash     NUMERIC(12,2);\n  v_variance          NUMERIC(12,2);\n  v_movements_total   NUMERIC(12,2);\n  v_now               TIMESTAMPTZ := clock_timestamp();\n  v_existing_by_key   RECORD;\n  v_handover_id       UUID;\n  v_outgoing_id       UUID;\n  v_outgoing_name     TEXT;\n  v_incoming_checkin  UUID;\nBEGIN\n  IF p_session_id IS NULL THEN\n    RAISE EXCEPTION 'SESSION_ID_REQUIRED: Cash session ID is required';\n  END IF;\n\n  IF p_incoming_custodian_id IS NULL THEN\n    RAISE EXCEPTION 'INCOMING_CUSTODIAN_REQUIRED: Incoming custodian ID is required';\n  END IF;\n\n  IF p_counted_cash IS NULL OR p_counted_cash < 0 THEN\n    RAISE EXCEPTION 'INVALID_COUNTED_CASH: Counted cash must be non-negative, got %', p_counted_cash;\n  END IF;\n\n  v_clean_key := trim(COALESCE(p_idempotency_key, ''));\n  IF v_clean_key = '' THEN\n    RAISE EXCEPTION 'IDEMPOTENCY_KEY_REQUIRED: Idempotency key is required';\n  END IF;\n\n  v_auth_uid := auth.uid();\n  IF v_auth_uid IS NULL THEN\n    RAISE EXCEPTION 'AUTH_REQUIRED: Unauthenticated caller cannot execute handover';\n  END IF;\n\n  SELECT s.id, s.branch_id, s.system_role, s.is_active, s.full_name\n    INTO v_staff\n  FROM public.staff s WHERE s.auth_user_id = v_auth_uid\n    AND s.archived_at IS NULL AND s.merged_into_staff_id IS NULL;\n  IF NOT FOUND THEN\n    RAISE EXCEPTION 'STAFF_NOT_FOUND: No staff record for authenticated caller';\n  END IF;\n  IF v_staff.is_active IS NOT TRUE THEN\n    RAISE EXCEPTION 'STAFF_INACTIVE: Caller is inactive';\n  END IF;\n  IF v_staff.system_role IS NULL OR v_staff.system_role NOT IN ('owner', 'manager', 'assistant_manager', 'store_manager', 'crm') THEN\n    RAISE EXCEPTION 'CASH_ROLE_UNAUTHORIZED: Caller cannot perform drawer handover';\n  END IF;\n\n  -- Concurrency serialization\n  PERFORM pg_advisory_xact_lock(hashtext('cash_session_handover_' || p_session_id::text));\n  PERFORM pg_advisory_xact_lock(hashtext('cash_session_handover_idem_' || v_clean_key));\n\n  -- Lock session row for update\n  SELECT cs.*\n  INTO v_session\n  FROM public.cash_sessions cs\n  WHERE cs.id = p_session_id\n  FOR UPDATE;\n\n  IF NOT FOUND THEN\n    RAISE EXCEPTION 'SESSION_NOT_FOUND: Cash session % does not exist', p_session_id;\n  END IF;\n\n  IF v_staff.system_role <> 'owner' AND v_staff.branch_id IS DISTINCT FROM v_session.branch_id THEN\n    RAISE EXCEPTION 'BRANCH_UNAUTHORIZED: Caller cannot perform handover in this branch';\n  END IF;\n\n  -- Authorize session scope before returning replay evidence\n  SELECT h.id, h.cash_session_id, h.outgoing_custodian_id, h.incoming_custodian_id,\n         h.expected_cash, h.counted_cash, h.variance, h.notes, h.created_at,\n         s_out.full_name AS outgoing_name, s_in.full_name AS incoming_name\n  INTO v_existing_by_key\n  FROM public.cash_session_handovers h\n  LEFT JOIN public.staff s_out ON s_out.id = h.outgoing_custodian_id\n  LEFT JOIN public.staff s_in ON s_in.id = h.incoming_custodian_id\n  WHERE h.idempotency_key = v_clean_key;\n\n  IF FOUND THEN\n    IF v_existing_by_key.cash_session_id <> p_session_id\n       OR v_existing_by_key.incoming_custodian_id <> p_incoming_custodian_id\n       OR v_existing_by_key.counted_cash <> p_counted_cash::numeric(12,2)\n       OR v_existing_by_key.notes IS DISTINCT FROM p_notes THEN\n      RAISE EXCEPTION 'IDEMPOTENCY_PAYLOAD_MISMATCH: Idempotency key % already used for differing handover parameters', v_clean_key;\n    END IF;\n\n    RETURN jsonb_build_object(\n      'ok', true,\n      'handoverId', v_existing_by_key.id,\n      'sessionId', v_existing_by_key.cash_session_id,\n      'outgoingCustodianId', v_existing_by_key.outgoing_custodian_id,\n      'outgoingCustodianName', v_existing_by_key.outgoing_name,\n      'incomingCustodianId', v_existing_by_key.incoming_custodian_id,\n      'incomingCustodianName', v_existing_by_key.incoming_name,\n      'expectedCash', v_existing_by_key.expected_cash,\n      'countedCash', v_existing_by_key.counted_cash,\n      'variance', v_existing_by_key.variance,\n      'recordedAt', v_existing_by_key.created_at,\n      'idempotentReplay', true\n    );\n  END IF;\n\n  IF v_session.status <> 'open' THEN\n    RAISE EXCEPTION 'SESSION_NOT_OPEN: Cannot execute handover on % session', v_session.status;\n  END IF;\n\n  v_outgoing_id := COALESCE(v_session.current_custodian_id, v_session.opened_by);\n\n  -- Fetch outgoing custodian name\n  SELECT s.full_name INTO v_outgoing_name\n  FROM public.staff s WHERE s.id = v_outgoing_id;\n\n  -- Validate incoming custodian\n  SELECT s.id, s.branch_id, s.system_role, s.is_active, s.full_name\n  INTO v_incoming\n  FROM public.staff s\n  WHERE s.id = p_incoming_custodian_id\n    AND s.archived_at IS NULL AND s.merged_into_staff_id IS NULL\n  FOR SHARE NOWAIT;\n\n  IF NOT FOUND THEN\n    RAISE EXCEPTION 'INCOMING_STAFF_NOT_FOUND: Incoming custodian % does not exist', p_incoming_custodian_id;\n  END IF;\n\n  IF v_incoming.is_active IS NOT TRUE THEN\n    RAISE EXCEPTION 'INCOMING_STAFF_INACTIVE: Incoming custodian is inactive';\n  END IF;\n\n  IF v_incoming.system_role IS NULL OR v_incoming.system_role NOT IN ('owner', 'manager', 'assistant_manager', 'store_manager', 'crm') THEN\n    RAISE EXCEPTION 'INCOMING_STAFF_ROLE_UNAUTHORIZED: Incoming custodian cannot hold drawer custody';\n  END IF;\n\n  IF v_incoming.system_role <> 'owner' AND v_incoming.branch_id IS DISTINCT FROM v_session.branch_id THEN\n    RAISE EXCEPTION 'INCOMING_STAFF_BRANCH_MISMATCH: Incoming custodian does not belong to branch %', v_session.branch_id;\n  END IF;\n\n  IF v_incoming.id = v_outgoing_id THEN\n    RAISE EXCEPTION 'IDENTICAL_CUSTODIAN: Incoming custodian must be different from current custodian';\n  END IF;\n\n  -- Require current, branch-local, real attendance before changing financial custody.\n  -- Lock the check-in so a concurrent clock-out cannot pass this validation.\n  v_now := clock_timestamp();\n  SELECT c.id INTO v_incoming_checkin\n  FROM public.staff_shift_checkins c\n  WHERE c.staff_id = v_incoming.id\n    AND c.branch_id = v_session.branch_id\n    AND c.status = 'checked_in'\n    AND c.checked_out_at IS NULL\n    AND c.is_test = false\n    AND c.checked_in_at >= v_now - interval '18 hours'\n    AND c.checked_in_at <= v_now\n  ORDER BY c.checked_in_at DESC\n  LIMIT 1\n  FOR SHARE NOWAIT;\n  IF NOT FOUND THEN\n    RAISE EXCEPTION 'INCOMING_STAFF_NOT_CLOCKED_IN: Incoming custodian must be clocked in at the drawer branch';\n  END IF;\n\n  IF public.cash_handover_staff_eligible(v_incoming.id, v_session.branch_id, v_now) IS DISTINCT FROM TRUE THEN\n    RAISE EXCEPTION 'INCOMING_STAFF_NOT_ELIGIBLE: Incoming custodian needs a valid active shift and attendance';\n  END IF;\n\n  -- Calculate expected cash atomically from opening float + posted movements since opened_at\n  SELECT COALESCE(SUM(fam.amount), 0.00)\n  INTO v_movements_total\n  FROM public.financial_account_movements fam\n  JOIN public.financial_transactions ft ON ft.id = fam.transaction_id\n  WHERE fam.financial_account_id = v_session.cash_drawer_account_id\n    AND ft.status = 'posted'\n    AND fam.created_at >= v_session.opened_at;\n\n  v_expected_cash := v_session.opening_float + v_movements_total;\n  v_variance := (p_counted_cash::numeric(12,2)) - v_expected_cash;\n\n  -- Record the handover event\n  INSERT INTO public.cash_session_handovers (\n    cash_session_id,\n    cash_drawer_account_id,\n    branch_id,\n    outgoing_custodian_id,\n    incoming_custodian_id,\n    expected_cash,\n    counted_cash,\n    variance,\n    notes,\n    recorded_by,\n    idempotency_key,\n    created_at\n  ) VALUES (\n    p_session_id,\n    v_session.cash_drawer_account_id,\n    v_session.branch_id,\n    v_outgoing_id,\n    v_incoming.id,\n    v_expected_cash,\n    p_counted_cash::numeric(12,2),\n    v_variance,\n    p_notes,\n    v_staff.id,\n    v_clean_key,\n    v_now\n  )\n  RETURNING id INTO v_handover_id;\n\n  -- Update session current custodian\n  UPDATE public.cash_sessions\n  SET current_custodian_id = v_incoming.id,\n      updated_at = v_now\n  WHERE id = p_session_id;\n\n  RETURN jsonb_build_object(\n    'ok', true,\n    'handoverId', v_handover_id,\n    'sessionId', p_session_id,\n    'outgoingCustodianId', v_outgoing_id,\n    'outgoingCustodianName', v_outgoing_name,\n    'incomingCustodianId', v_incoming.id,\n    'incomingCustodianName', v_incoming.full_name,\n    'expectedCash', v_expected_cash,\n    'countedCash', p_counted_cash::numeric(12,2),\n    'variance', v_variance,\n    'recordedAt', v_now,\n    'idempotentReplay', false\n  );\nEND;\n$function$\n",
+      "md5": "7a9e43b98294b962ad5b68a8cd2a8cfc"
+    },
+    {
+      "name": "list_cash_handover_candidates",
+      "definition": "CREATE OR REPLACE FUNCTION public.list_cash_handover_candidates(p_branch_id uuid)\n RETURNS TABLE(id uuid, name text)\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE\n  v_actor RECORD;\n  v_now TIMESTAMPTZ := clock_timestamp();\nBEGIN\n  SELECT s.id, s.branch_id, s.system_role, s.is_active INTO v_actor\n  FROM public.staff s WHERE s.auth_user_id = auth.uid()\n    AND s.archived_at IS NULL AND s.merged_into_staff_id IS NULL;\n  IF NOT FOUND OR v_actor.is_active IS NOT TRUE\n     OR p_branch_id IS NULL OR v_actor.system_role IS NULL\n     OR v_actor.system_role NOT IN ('owner','manager','assistant_manager','store_manager','crm')\n     OR (v_actor.system_role <> 'owner' AND v_actor.branch_id IS DISTINCT FROM p_branch_id)\n  THEN RAISE EXCEPTION 'CASH_ROLE_UNAUTHORIZED: Cannot list cash handover candidates'; END IF;\n\n  RETURN QUERY\n  SELECT s.id, COALESCE(NULLIF(s.nickname, ''), s.full_name)::TEXT\n  FROM public.staff s\n  WHERE s.is_active IS TRUE\n    AND public.cash_handover_staff_eligible(s.id, p_branch_id, v_now)\n  ORDER BY s.full_name;\nEND;\n$function$\n",
+      "md5": "a0abb9f7e87992d804d2443e0d7547ab"
+    },
+    {
+      "name": "start_booking_service_session",
+      "definition": "CREATE OR REPLACE FUNCTION public.start_booking_service_session(p_booking_id uuid, p_source text DEFAULT 'staff_portal'::text, p_actor_staff_id uuid DEFAULT NULL::uuid, p_resource_id uuid DEFAULT NULL::uuid)\n RETURNS jsonb\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public', 'auth', 'pg_temp'\nAS $function$\nDECLARE\n  v_booking public.bookings%rowtype;\n  v_actor record;\n  v_now timestamptz := clock_timestamp();\n  v_started_at timestamptz;\n  v_due_at timestamptz;\n  v_duration integer;\n  v_extension integer;\n  v_buffer_before integer;\n  v_buffer_after integer;\n  v_resource_id uuid;\n  v_requires_write boolean;\n  v_provider_checkin record;\nBEGIN\n  IF p_source IS NULL OR p_source NOT IN (\n    'crm',\n    'staff_portal',\n    'room_qr',\n    'manager',\n    'system_recovery'\n  ) THEN\n    RAISE EXCEPTION USING\n      ERRCODE = '22023',\n      MESSAGE = 'SERVICE_SESSION_START_SOURCE_INVALID';\n  END IF;\n\n  IF p_source = 'system_recovery' AND auth.role() IS DISTINCT FROM 'service_role' THEN\n    RAISE EXCEPTION USING\n      ERRCODE = '42501',\n      MESSAGE = 'SERVICE_SESSION_RECOVERY_NOT_AUTHORIZED';\n  END IF;\n\n  SELECT *\n  INTO v_booking\n  FROM public.bookings\n  WHERE id = p_booking_id\n  FOR UPDATE;\n\n  IF NOT FOUND THEN\n    RAISE EXCEPTION USING\n      ERRCODE = 'P0002',\n      MESSAGE = 'SERVICE_SESSION_BOOKING_NOT_FOUND';\n  END IF;\n\n  SELECT *\n  INTO v_actor\n  FROM public.service_session_actor_allowed(\n    v_booking.staff_id,\n    v_booking.branch_id,\n    p_actor_staff_id\n  );\n\n  IF NOT COALESCE(v_actor.allowed, false) THEN\n    RAISE EXCEPTION USING\n      ERRCODE = '42501',\n      MESSAGE = 'SERVICE_SESSION_START_NOT_AUTHORIZED';\n  END IF;\n\n  -- Lock a current, branch-local check-in so clock-out cannot commit between\n  -- validation and service start. System recovery is restricted to service_role.\n  IF v_booking.session_started_at IS NULL\n     AND p_source <> 'system_recovery'\n  THEN\n    -- Staff-before-checkin lock order; fail fast instead of waiting with booking locked.\n    PERFORM 1 FROM public.staff AS provider\n    WHERE provider.id = v_booking.staff_id AND provider.is_active IS TRUE\n      AND provider.archived_at IS NULL AND provider.merged_into_staff_id IS NULL\n    FOR SHARE NOWAIT;\n    IF NOT FOUND THEN\n      RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'SERVICE_PROVIDER_NOT_CLOCKED_IN';\n    END IF;\n    v_now := clock_timestamp();\n    SELECT checkin.id, checkin.shift_date, checkin.checked_in_at,\n           checkin.clock_in_method, checkin.clock_in_scan_event_id\n    INTO v_provider_checkin\n    FROM public.staff_shift_checkins AS checkin\n    WHERE checkin.staff_id = v_booking.staff_id\n      AND checkin.branch_id = v_booking.branch_id\n      AND checkin.status = 'checked_in'\n      AND checkin.checked_out_at IS NULL\n      AND checkin.checked_in_at BETWEEN v_now - interval '18 hours' AND v_now\n      AND checkin.is_test = false\n    ORDER BY checkin.checked_in_at DESC\n    LIMIT 1\n    FOR SHARE NOWAIT;\n\n    IF NOT FOUND\n       OR v_provider_checkin.clock_in_method IS NULL\n       OR v_provider_checkin.clock_in_method NOT IN ('qr', 'manual_review')\n       OR NOT EXISTS (\n         SELECT 1 FROM public.qr_scan_events AS scan\n         WHERE scan.id = v_provider_checkin.clock_in_scan_event_id\n           AND scan.checkin_id = v_provider_checkin.id\n           AND scan.staff_id = v_booking.staff_id\n           AND scan.branch_id = v_booking.branch_id\n           AND scan.scan_type = 'attendance'\n           AND scan.action = 'clock_in'\n           AND scan.outcome = 'success'\n           AND scan.is_test = false\n           AND abs(EXTRACT(EPOCH FROM (scan.created_at - v_provider_checkin.checked_in_at))) <= 300\n       )\n       OR EXISTS (\n         SELECT 1 FROM public.attendance_exceptions AS e\n         WHERE e.checkin_id = v_provider_checkin.id\n           AND e.status = 'open'\n           AND e.is_test = false\n           AND e.exception_type IN (\n             'wrong_branch', 'unscheduled', 'duplicate_scan', 'resource_conflict'\n           )\n       )\n       OR NOT EXISTS (\n         SELECT 1 FROM public.resolve_effective_attendance_branch(\n           v_booking.staff_id, v_booking.branch_id, v_provider_checkin.shift_date, false\n         ) AS branch_check\n         WHERE branch_check.allowed IS TRUE\n       )\n       OR public.cash_handover_effective_shift(\n         v_booking.staff_id, v_provider_checkin.shift_date, v_now\n       ) IS DISTINCT FROM TRUE\n    THEN\n      RAISE EXCEPTION USING\n        ERRCODE = '42501',\n        MESSAGE = 'SERVICE_PROVIDER_NOT_CLOCKED_IN';\n    END IF;\n  END IF;\n  IF v_booking.status IN ('completed', 'cancelled', 'no_show')\n     OR v_booking.booking_progress_status IN ('completed', 'no_show')\n  THEN\n    RAISE EXCEPTION USING\n      ERRCODE = 'P0001',\n      MESSAGE = 'SERVICE_SESSION_BOOKING_CLOSED';\n  END IF;\n\n  IF p_resource_id IS NOT NULL\n     AND v_booking.resource_id IS NOT NULL\n     AND v_booking.resource_id IS DISTINCT FROM p_resource_id\n  THEN\n    RAISE EXCEPTION USING\n      ERRCODE = 'P0001',\n      MESSAGE = 'SERVICE_SESSION_RESOURCE_CONFLICT';\n  END IF;\n\n  IF p_resource_id IS NOT NULL\n     AND NOT EXISTS (\n       SELECT 1\n       FROM public.branch_resources AS resource\n       WHERE resource.id = p_resource_id\n         AND resource.branch_id = v_booking.branch_id\n         AND resource.is_active = true\n     )\n  THEN\n    RAISE EXCEPTION USING\n      ERRCODE = '23503',\n      MESSAGE = 'SERVICE_SESSION_RESOURCE_INVALID';\n  END IF;\n\n  SELECT\n    COALESCE(\n      NULLIF(v_booking.session_duration_minutes_snapshot, 0),\n      NULLIF(branch_service.custom_duration_minutes, 0),\n      NULLIF(service.duration_minutes, 0),\n      60\n    ),\n    COALESCE(\n      v_booking.booking_buffer_before_minutes_snapshot,\n      GREATEST(0, COALESCE(service.buffer_before, 0))\n    ),\n    COALESCE(\n      v_booking.booking_buffer_after_minutes_snapshot,\n      GREATEST(0, COALESCE(service.buffer_after, 0))\n    )\n  INTO\n    v_duration,\n    v_buffer_before,\n    v_buffer_after\n  FROM public.services AS service\n  LEFT JOIN public.branch_services AS branch_service\n    ON branch_service.branch_id = v_booking.branch_id\n   AND branch_service.service_id = service.id\n   AND branch_service.is_active = true\n  WHERE service.id = v_booking.service_id\n  LIMIT 1;\n\n  v_duration := GREATEST(1, COALESCE(v_duration, 60));\n  v_extension := GREATEST(\n    0,\n    COALESCE(v_booking.session_extension_minutes_total, 0)\n  );\n  v_started_at := COALESCE(v_booking.session_started_at, v_now);\n  v_due_at := v_started_at\n    + make_interval(mins => v_duration + v_extension);\n  v_resource_id := COALESCE(v_booking.resource_id, p_resource_id);\n\n  IF v_booking.session_started_at IS NULL\n     AND p_source <> 'system_recovery'\n     AND v_resource_id IS NOT NULL\n     AND COALESCE(v_booking.delivery_type, 'in_spa') <> 'home_service'\n     AND COALESCE(v_booking.type, 'appointment') <> 'home_service'\n     AND EXISTS (\n       SELECT 1\n       FROM public.workflow_tasks wt\n       WHERE wt.workspace_scope = 'utility'\n         AND wt.task_type = 'room_turnover'\n         AND wt.entity_type = 'branch_resource'\n         AND wt.entity_id = v_resource_id\n         AND wt.status IN ('open', 'in_progress')\n     )\n  THEN\n    RAISE EXCEPTION USING\n      ERRCODE = 'P0001',\n      MESSAGE = 'ROOM_IN_TURNOVER: Assigned room is awaiting or undergoing cleaning turnover.';\n  END IF;\n\n  v_requires_write :=\n    v_booking.session_started_at IS NULL\n    OR v_booking.session_due_at IS DISTINCT FROM v_due_at\n    OR v_booking.session_duration_minutes_snapshot IS DISTINCT FROM v_duration\n    OR v_booking.booking_buffer_before_minutes_snapshot IS DISTINCT FROM v_buffer_before\n    OR v_booking.booking_buffer_after_minutes_snapshot IS DISTINCT FROM v_buffer_after\n    OR v_booking.status IS DISTINCT FROM 'in_progress'\n    OR v_booking.booking_progress_status IS DISTINCT FROM 'session_started'\n    OR v_booking.resource_id IS DISTINCT FROM v_resource_id\n    OR v_booking.session_start_source IS NULL;\n\n  IF v_requires_write THEN\n    UPDATE public.bookings\n    SET\n      resource_id = v_resource_id,\n      status = 'in_progress',\n      booking_progress_status = 'session_started',\n      session_started_at = v_started_at,\n      session_duration_minutes_snapshot = v_duration,\n      booking_buffer_before_minutes_snapshot = v_buffer_before,\n      booking_buffer_after_minutes_snapshot = v_buffer_after,\n      session_extension_minutes_total = v_extension,\n      session_due_at = v_due_at,\n      session_start_source = COALESCE(session_start_source, p_source),\n      session_started_by = COALESCE(\n        session_started_by,\n        v_actor.actor_staff_id\n      ),\n      session_completed_at = NULL,\n      session_auto_completed_at = NULL,\n      session_completion_source = NULL,\n      updated_at = v_now\n    WHERE id = p_booking_id;\n  END IF;\n\n  RETURN jsonb_build_object(\n    'booking_id', p_booking_id,\n    'started_at', v_started_at,\n    'due_at', v_due_at,\n    'duration_minutes', v_duration,\n    'extension_minutes', v_extension,\n    'buffer_before_minutes', v_buffer_before,\n    'buffer_after_minutes', v_buffer_after,\n    'resource_id', v_resource_id,\n    'server_now', v_now,\n    'already_started', v_booking.session_started_at IS NOT NULL\n  );\nEND;\n$function$\n",
+      "md5": "8a93a79f985ca689a8c6e88c69d7e3ea"
+    }
+  ]
+}
