@@ -24,6 +24,8 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "sonner";
+import { useHandoverCandidates } from "@/lib/cash-flow/use-handover-candidates";
+import { notifyBookingsChanged } from "@/lib/bookings/bookings-client-events";
 import { canonicalizeSystemRole } from "@/constants/staff";
 import type { LiveHandoverSignal } from "@/lib/queries/front-desk-duty-contract";
 import type { LiveStationDutySignalsResponse } from "@/app/api/crm/station-duty/route";
@@ -83,7 +85,7 @@ function getStationLockHeader() {
 export function CrmStationControlBar(props: StationControlProps) {
   const pathname = usePathname();
   if (pathname.startsWith("/crm/live-operations")) return null;
-  return <StationControls {...props} />;
+  return <StationControls key={props.branchId} {...props} />;
 }
 
 function StationControls({
@@ -125,18 +127,26 @@ function StationControls({
     "both"
   );
   const [incomingStaffId, setIncomingStaffId] = useState("");
-  const [incomingStaffList, setIncomingStaffList] = useState<Array<{ id: string; name: string }>>(
-    []
-  );
-  const selectedIncomingStaff = incomingStaffList.find((staff) => staff.id === incomingStaffId);
-  const incomingOperatorName = selectedIncomingStaff?.name ?? "";
   const [drawerOpeningFloat, setDrawerOpeningFloat] = useState<number | null>(null);
   const [drawerCountedCash, setDrawerCountedCash] = useState<string>("");
   const [activeCashSessionId, setActiveCashSessionId] = useState<string | null>(null);
   const [activeCashCustodianId, setActiveCashCustodianId] = useState<string | null>(null);
+  const [cashSnapshotAvailable, setCashSnapshotAvailable] = useState(false);
+  const candidates = useHandoverCandidates(
+    branchId,
+    `${activeCashSessionId}:${activeCashCustodianId}`,
+    handoverWizardOpen
+  );
+  const incomingStaffList = candidates.rows.filter(
+    (staff) => targetStationForHandover === "intake" || staff.id !== activeCashCustodianId
+  );
+  const selectedIncomingStaff = incomingStaffList.find((staff) => staff.id === incomingStaffId);
+  const incomingOperatorName = selectedIncomingStaff?.name ?? "";
   const [handoverNotes, setHandoverNotes] = useState("");
   const lastToastedSignalKeyRef = useRef<string | null>(null);
   const handoverKeyRef = useRef<PinnedAttemptState | null>(null);
+  const handoverInFlight = useRef(false);
+  const snapshotSequence = useRef(0);
   const dayCloseKeyRef = useRef<PinnedAttemptState | null>(null);
   const [queueAuditAvailable, setQueueAuditAvailable] = useState(false);
 
@@ -183,8 +193,9 @@ function StationControls({
 
   // Load live operational counts & active cash drawer for Handover / Day Close wizards
   const loadOperationalSnapshot = useCallback(async () => {
+    const request = ++snapshotSequence.current;
     const today = new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10);
-    const [bookingsRes, cashSessionRes, candidatesRes] = await Promise.all([
+    const [bookingsRes, cashSessionRes] = await Promise.all([
       supabase
         .from("bookings")
         .select("id, status, booking_progress_status, payment_status")
@@ -199,8 +210,9 @@ function StationControls({
         .eq("status", "open")
         .order("opened_at", { ascending: false })
         .limit(10),
-      supabase.rpc("list_cash_handover_candidates", { p_branch_id: branchId }),
     ]);
+    if (request !== snapshotSequence.current) return;
+    setCashSnapshotAvailable(!cashSessionRes.error && Array.isArray(cashSessionRes.data));
 
     setQueueAuditAvailable(!bookingsRes.error && Array.isArray(bookingsRes.data));
 
@@ -238,8 +250,6 @@ function StationControls({
       setActiveCashCustodianId(null);
       setDrawerOpeningFloat(null);
     }
-
-    setIncomingStaffList(candidatesRes.error ? [] : (candidatesRes.data ?? []));
   }, [branchId, supabase]);
 
   const evaluateLiveDutySignals = useCallback(async () => {
@@ -472,11 +482,19 @@ function StationControls({
   };
 
   const handleCompleteHandoverWizard = async () => {
+    if (busy || handoverInFlight.current || candidates.status !== "ready") return;
+    if (targetStationForHandover !== "intake" && !cashSnapshotAvailable) {
+      toast.error(
+        "Cash session status could not be verified. Refresh the drawer before continuing."
+      );
+      return;
+    }
     const incomingStaffMember = incomingStaffList.find((s) => s.id === incomingStaffId);
     if (!incomingStaffMember) {
       toast.error("Select an eligible, clocked-in incoming CRM operator.");
       return;
     }
+    handoverInFlight.current = true;
     setBusy(true);
     try {
       const transfersCashCustody =
@@ -515,6 +533,7 @@ function StationControls({
         });
         if (!res.ok) {
           toast.error(res.error);
+          candidates.refresh();
           return;
         }
         clearPinnedIdempotencyKey(handoverKeyRef);
@@ -550,7 +569,14 @@ function StationControls({
           : `Local station display updated to ${incomingOperatorName}. Shared duty confirmation is not yet available.`
       );
       void loadOperationalSnapshot();
+      notifyBookingsChanged();
+    } catch {
+      toast.error(
+        "The handover could not be confirmed. Refresh the drawer to verify custody before retrying with the same details."
+      );
+      candidates.refresh();
     } finally {
+      handoverInFlight.current = false;
       setBusy(false);
     }
   };
@@ -1094,6 +1120,7 @@ function StationControls({
                   <label className="block font-bold text-[#493F37]">
                     Incoming CRM Operator
                     <select
+                      disabled={busy || candidates.status !== "ready"}
                       value={selectedIncomingStaff?.id ?? ""}
                       onChange={(e) => {
                         const match = incomingStaffList.find((st) => st.id === e.target.value);
@@ -1109,11 +1136,24 @@ function StationControls({
                       ))}
                     </select>
                   </label>
-                  {incomingStaffList.length === 0 ? (
+                  {candidates.status === "loading" ? (
+                    <p role="status">Checking current shift and attendance…</p>
+                  ) : candidates.status === "error" ? (
+                    <p role="alert">{candidates.message}</p>
+                  ) : incomingStaffList.length === 0 ? (
                     <p className="text-sm text-amber-800">
-                      No eligible incoming operator is currently clocked in for this branch.
+                      No eligible incoming cashier is currently clocked in for an active shift at
+                      this branch.
                     </p>
                   ) : null}
+                  <button
+                    type="button"
+                    disabled={busy || candidates.status === "loading"}
+                    onClick={candidates.refresh}
+                    className="text-xs underline"
+                  >
+                    Refresh eligibility
+                  </button>
 
                   <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-emerald-950">
                     <p className="font-bold">
@@ -1163,6 +1203,8 @@ function StationControls({
                       type="button"
                       disabled={
                         busy ||
+                        candidates.status !== "ready" ||
+                        (targetStationForHandover !== "intake" && !cashSnapshotAvailable) ||
                         !incomingStaffList.some((s) => s.id === incomingStaffId) ||
                         (Boolean(activeCashSessionId) &&
                           targetStationForHandover !== "intake" &&

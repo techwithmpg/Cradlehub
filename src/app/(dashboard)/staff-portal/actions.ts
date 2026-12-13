@@ -1,4 +1,8 @@
 "use server";
+import {
+  serviceStartError,
+  type ServiceStartFailureCode,
+} from "@/lib/bookings/service-start-errors";
 
 import { confirmDriverCollectionReady } from "@/lib/driver/collection-ready";
 import { cache } from "react";
@@ -908,6 +912,7 @@ export type BookingProgressResult =
   | {
       ok: false;
       code:
+        | ServiceStartFailureCode
         | "UNAUTHORIZED"
         | "NOT_FOUND"
         | "INVALID_TRANSITION"
@@ -1158,7 +1163,7 @@ export async function updateBookingProgressAction({
 
   // Session start/complete return their server timestamp in the same RPC,
   // avoiding the old read-after-write timestamp query.
-  let rpcError: { message: string } | null = null;
+  let rpcError: { message: string; code?: string } | null = null;
   let timestamp = new Date().toISOString();
   let requiresTimestampRead = true;
   let alreadyTransitioned = false;
@@ -1236,6 +1241,10 @@ export async function updateBookingProgressAction({
   }
 
   if (rpcError) {
+    if (nextStatus === "session_started") {
+      logError("staff_progress.start_failed", { code: rpcError.code });
+      return { ok: false, ...serviceStartError(rpcError) };
+    }
     if (rpcError.message.includes("ROOM_IN_TURNOVER")) {
       return {
         ok: false,

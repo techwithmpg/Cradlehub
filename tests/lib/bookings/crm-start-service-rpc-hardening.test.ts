@@ -154,7 +154,7 @@ describe("CRM Start Service RPC hardening", () => {
     });
   });
 
-  it("explicitly supplies null for p_resource_id when booking has no assigned resource", async () => {
+  it("uses the installed optional resource default when booking has no assigned resource", async () => {
     const ctx = makeCtx(BOOKING_2, null);
 
     mocks.from.mockReturnValue({
@@ -198,8 +198,23 @@ describe("CRM Start Service RPC hardening", () => {
       p_booking_id: BOOKING_2,
       p_source: "crm",
       p_actor_staff_id: STAFF_ID,
-      p_resource_id: null,
+      p_resource_id: undefined,
     });
+  });
+
+  it.each([
+    [{ code: "42501", message: "SERVICE_PROVIDER_NOT_CLOCKED_IN" }, "clock in"],
+    [{ code: "55P03", message: "private SQL" }, "being processed"],
+    [{ code: "42501", message: "SERVICE_SESSION_RECOVERY_NOT_AUTHORIZED" }, "not authorized"],
+    [{ code: "XX000", message: "private SQL" }, "could not be started"],
+  ])("rejects canonical start failures without publishing success", async (error, wording) => {
+    mocks.rpc.mockResolvedValueOnce({ data: null, error });
+    const result = await startCrmBookingService(makeCtx(BOOKING_1, RESOURCE_ID), {
+      bookingId: BOOKING_1,
+    });
+    expect(result).toMatchObject({ success: false, error: expect.stringContaining(wording) });
+    expect(result).not.toHaveProperty("startedAt");
+    expect(mocks.publishServiceTransition).not.toHaveBeenCalled();
   });
 
   it("blocks service start while the assigned room requires turnover", async () => {

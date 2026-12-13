@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 
 import { CalendarDays, Clock3, DoorOpen, Play, UserRound, UsersRound, UserX } from "lucide-react";
 import {
@@ -145,6 +146,12 @@ export function ServiceStartActionDialog({
                 Only this guest&apos;s service in group booking {action.groupReference} is affected.
               </p>
             )}
+            <p className="px-4 py-2 text-xs text-neutral-600">
+              The assigned therapist needs a verified clock-in for an active shift.{" "}
+              <Link href="/crm/attendance" className="underline">
+                Review Attendance
+              </Link>
+            </p>
           </>
         )}
       </DialogContent>

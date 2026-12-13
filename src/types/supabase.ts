@@ -7872,6 +7872,31 @@ export type Database = {
           allowed: boolean
         }[]
       }
+      cash_handover_effective_shift: {
+        Args: { p_at: string; p_shift_date: string; p_staff_id: string }
+        Returns: boolean
+      }
+      cash_handover_staff_eligible: {
+        Args: { p_at: string; p_branch_id: string; p_staff_id: string }
+        Returns: boolean
+      }
+      list_cash_handover_candidates: {
+        Args: { p_branch_id: string }
+        Returns: {
+          id: string
+          name: string
+        }[]
+      }
+      handover_cash_session_atomic: {
+        Args: {
+          p_counted_cash: number
+          p_idempotency_key?: string
+          p_incoming_custodian_id: string
+          p_notes?: string
+          p_session_id: string
+        }
+        Returns: Json
+      }
       staff_is_operational: {
         Args: { p_staff: Database["public"]["Tables"]["staff"]["Row"] }
         Returns: boolean
@@ -7880,24 +7905,15 @@ export type Database = {
         Args: { p_default: boolean; p_key: string; p_metadata: Json }
         Returns: boolean
       }
-      start_booking_service_session:
-        | {
-            Args: {
-              p_actor_staff_id?: string
-              p_booking_id: string
-              p_resource_id?: string
-              p_source?: string
-            }
-            Returns: Json
-          }
-        | {
-            Args: {
-              p_actor_staff_id: string
-              p_booking_id: string
-              p_source: string
-            }
-            Returns: Json
-          }
+      start_booking_service_session: {
+        Args: {
+          p_actor_staff_id?: string
+          p_booking_id: string
+          p_resource_id?: string
+          p_source?: string
+        }
+        Returns: Json
+      }
       update_booking_progress: {
         Args: { p_booking_id: string; p_next_status: string }
         Returns: undefined
