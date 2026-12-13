@@ -58,7 +58,7 @@ export const getLayoutStaffContext = cache(async (): Promise<LayoutStaffContext 
 
   const { data: me, error } = await supabase
     .from("staff")
-    .select("id, full_name, nickname, system_role, staff_type, branch_id, avatar_url, branches(name)")
+    .select("id, full_name, nickname, archived_at, merged_into_staff_id, system_role, staff_type, branch_id, avatar_url, branches(name)")
     .eq("auth_user_id", user.id)
     .eq("is_active", true)
     .maybeSingle();
@@ -67,8 +67,11 @@ export const getLayoutStaffContext = cache(async (): Promise<LayoutStaffContext 
     logError("staff_context.lookup_failed", { error });
   }
 
+  const activeMe =
+    me && !me.archived_at && !me.merged_into_staff_id ? me : null;
+
   return {
     user: { id: user.id, email: user.email ?? null },
-    me: (me as SharedStaffProfileRow | null) ?? null,
+    me: (activeMe as SharedStaffProfileRow | null) ?? null,
   };
 });

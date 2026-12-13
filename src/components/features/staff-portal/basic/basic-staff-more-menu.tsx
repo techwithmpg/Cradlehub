@@ -37,7 +37,7 @@ async function staffLogoutAction() {
   const supabase = await createClient();
   await supabase.auth.signOut();
 
-  redirect("/login");
+  redirect("/login?loggedOut=1");
 }
 
 type LinkRow = {

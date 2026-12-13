@@ -42,7 +42,7 @@ async function therapistLogoutAction(formData: FormData) {
 
   const supabase = await createClient();
   await supabase.auth.signOut();
-  redirect(formData.get("staffPwa") === "1" ? "/staff/login" : "/login");
+  redirect(formData.get("staffPwa") === "1" ? "/staff/login?loggedOut=1" : "/login?loggedOut=1");
 }
 
 type TherapistMoreMenuProps = {
