@@ -14,7 +14,7 @@ export function AdminOverlayFooter({
   return (
     <div
       className={cn(
-        "shrink-0 border-t border-[var(--cs-border)] bg-popover/95 px-5 py-4 backdrop-blur-sm supports-[backdrop-filter]:bg-popover/80",
+        "shrink-0 border-t border-stone-200/80 bg-[#FAF9F6] px-6 py-3.5",
         className
       )}
     >

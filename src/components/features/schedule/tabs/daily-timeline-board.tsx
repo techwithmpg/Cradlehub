@@ -1,6 +1,7 @@
 "use client";
 
-import { CalendarOff, Clock3, Moon, Sun } from "lucide-react";
+import { useState } from "react";
+import { Home, Pause } from "lucide-react";
 import type { DailyScheduleStaffRow } from "@/lib/queries/schedule";
 import {
   buildTimelineRange,
@@ -9,31 +10,11 @@ import {
   isToday,
 } from "@/lib/utils/schedule-timeline";
 import type { LiveScheduleConflict } from "@/lib/schedule/live-schedule-conflict-types";
+import { cn } from "@/lib/utils";
 import { getShiftGroup, getStaffTypeLabel, type ShiftGroupKey } from "./daily-timeline-operations";
-import { useState } from "react";
 import { DailyTimelineStaffRow, type DailyTimelineStaffAction } from "./daily-timeline-staff-row";
 
-const SHIFT_GROUPS: Array<{
-  key: ShiftGroupKey;
-  label: string;
-  icon: typeof Sun;
-  className: string;
-}> = [
-  {
-    key: "opening",
-    label: "Opening Shift",
-    icon: Sun,
-    className: "bg-emerald-50 text-emerald-950",
-  },
-  { key: "regular", label: "Regular Shift", icon: Clock3, className: "bg-blue-50 text-blue-950" },
-  { key: "closing", label: "Closing Shift", icon: Moon, className: "bg-purple-50 text-purple-950" },
-  {
-    key: "off",
-    label: "Off / Setup Needed",
-    icon: CalendarOff,
-    className: "bg-stone-100 text-stone-700",
-  },
-];
+const SHIFT_ORDER: ShiftGroupKey[] = ["opening", "regular", "closing", "off"];
 
 type Props = {
   rows: DailyScheduleStaffRow[];
@@ -45,8 +26,8 @@ type Props = {
   onStaffSelect: (staffId: string) => void;
   onStaffDetails?: (staffId: string) => void;
   onStaffAction?: (staffId: string, action: DailyTimelineStaffAction) => void;
-
   onBookingSelect: (staffId: string, bookingId: string) => void;
+  onSlotClick?: (staffId: string, startTime: string) => void;
 };
 
 export function DailyTimelineBoard({
@@ -60,19 +41,23 @@ export function DailyTimelineBoard({
   onStaffDetails,
   onStaffAction,
   onBookingSelect,
+  onSlotClick,
 }: Props) {
   const [displayMode, setDisplayMode] = useState<"fit" | "detail">("fit");
 
   if (rows.length === 0) {
     return (
-      <div className="flex min-h-80 items-center justify-center rounded-lg border border-dashed border-[var(--cs-border)] bg-[var(--cs-surface)] px-6 text-center">
+      <div className="flex min-h-80 items-center justify-center rounded-2xl border border-dashed border-stone-200 bg-white px-6 text-center">
         <div>
-          <UsersEmptyIcon />
-          <p className="mt-3 text-sm font-semibold text-[var(--cs-text)]">
-            No staff match these filters
-          </p>
-          <p className="mt-1 text-xs text-[var(--cs-text-muted)]">
-            Adjust the staff group, shift, status, or search.
+          <span
+            className="mx-auto flex size-10 items-center justify-center rounded-full bg-stone-100 text-sm font-bold text-stone-500"
+            aria-hidden="true"
+          >
+            0
+          </span>
+          <p className="mt-3 text-sm font-semibold text-stone-900">No staff match these filters</p>
+          <p className="mt-1 text-xs text-stone-500">
+            Adjust the role group, shift, status, or search term.
           </p>
         </div>
       </div>
@@ -83,8 +68,8 @@ export function DailyTimelineBoard({
   const hourMarks = getTimelineHourMarks(range);
   const timelineMinWidth =
     displayMode === "fit"
-      ? Math.max(480, range.hourCount * 45)
-      : Math.max(960, range.hourCount * 96);
+      ? Math.max(520, range.hourCount * 52)
+      : Math.max(1080, range.hourCount * 112);
 
   const visibleHourMarks =
     displayMode === "detail"
@@ -92,58 +77,71 @@ export function DailyTimelineBoard({
       : hourMarks.filter(
           (mark) =>
             mark.isBoundary ||
+            ((mark.minutes - range.startMinutes) % 60 === 0 && range.hourCount <= 13) ||
             ((mark.minutes - range.startMinutes) % 120 === 0 &&
               range.endMinutes - mark.minutes >= 90)
         );
   const currentTimePercent = now && isToday(date, now) ? getCurrentTimePercent(range, now) : null;
 
+  const orderedRows = SHIFT_ORDER.flatMap((groupKey) =>
+    rows.filter((row) => getShiftGroup(row) === groupKey)
+  );
+
   return (
-    <div className="overflow-hidden rounded-lg border border-[var(--cs-border)] bg-white shadow-sm">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--cs-border-soft)] px-3 py-2">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-stone-600">
-          <span className="inline-flex items-center gap-1.5">
-            <span className="size-2.5 rounded-sm border border-blue-200 bg-blue-50" />
-            Shift window
+    <div className="flex min-h-0 flex-1 flex-col gap-2">
+      {/* Calm Legend & Fit/Detail Toggle Bar */}
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 px-0.5">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs font-medium text-stone-600">
+          <span className="inline-flex items-center gap-2">
+            <span className="size-3.5 rounded border border-stone-200 bg-white" />
+            Available
           </span>
 
-          <span className="inline-flex items-center gap-1.5">
-            <span className="size-2.5 rounded-sm bg-amber-200" />
-            Booking
+          <span className="inline-flex items-center gap-2">
+            <span className="size-3.5 rounded border border-[#c4e6d2] bg-[#e6f5ec]" />
+            Booked
           </span>
 
-          <span className="inline-flex items-center gap-1.5">
-            <span className="size-2.5 rounded-sm bg-emerald-600" />
-            In service
+          <span className="inline-flex items-center gap-2">
+            <span className="grid size-4 place-items-center rounded bg-[#006044] text-white">
+              <Pause className="size-2.5" />
+            </span>
+            In Service (now)
           </span>
 
-          <span className="inline-flex items-center gap-1.5">
-            <span className="size-2.5 rounded-sm bg-sky-200" />
-            Home service
+          <span className="inline-flex items-center gap-2">
+            <span className="grid size-4 place-items-center rounded border border-[#c5ddf8] bg-[#e7f1fd] text-[#1d5fa3]">
+              <Home className="size-2.5" />
+            </span>
+            Home Service
           </span>
 
-          <span className="inline-flex items-center gap-1.5">
-            <span className="size-2.5 rounded-sm border border-orange-300 bg-orange-50" />
-            Blocked
-          </span>
-
-          <span title="Scheduled time is not guaranteed operational availability.">
-            Check availability before booking.
+          <span className="inline-flex items-center gap-2">
+            <span
+              className="size-3.5 rounded border border-stone-200"
+              style={{
+                backgroundColor: "#f2efe9",
+                backgroundImage:
+                  "repeating-linear-gradient(-45deg, transparent, transparent 3px, rgba(168,162,158,0.22) 3px, rgba(168,162,158,0.22) 6px)",
+              }}
+            />
+            Blocked / Unavailable
           </span>
         </div>
 
-        <div className="flex shrink-0 rounded-lg border bg-stone-50 p-0.5">
+        <div className="inline-flex shrink-0 rounded-xl border border-stone-200/90 bg-white p-0.5 shadow-2xs">
           {(["fit", "detail"] as const).map((mode) => (
             <button
               key={mode}
               type="button"
               aria-pressed={displayMode === mode}
               onClick={() => setDisplayMode(mode)}
-              className={
-                "rounded-md px-3 py-1.5 text-xs font-semibold " +
-                (displayMode === mode
-                  ? "bg-white text-emerald-900 shadow-sm"
-                  : "text-stone-600 hover:bg-white")
-              }
+              className={cn(
+                "rounded-lg px-3 py-1 text-xs font-semibold transition",
+                displayMode === mode
+                  ? "bg-[#006044] text-white"
+                  : "text-stone-600 hover:text-stone-900"
+              )}
             >
               {mode === "fit" ? "Fit Day" : "Detail"}
             </button>
@@ -151,116 +149,91 @@ export function DailyTimelineBoard({
         </div>
       </div>
 
-      <div
-        role="region"
-        aria-label="Scrollable staff schedule"
-        tabIndex={0}
-        className="max-h-[min(780px,62dvh)] min-w-0 overflow-auto overscroll-contain"
-      >
-        <div style={{ minWidth: 236 + timelineMinWidth }}>
-          <div
-            className="sticky top-0 z-30 grid h-10 bg-white"
-            style={{ gridTemplateColumns: `236px minmax(${timelineMinWidth}px, 1fr)` }}
-          >
-            <div className="sticky left-0 z-40 flex items-center border-b border-r border-[var(--cs-border)] bg-white px-3">
-              <div>
-                <p className="text-xs font-bold text-[var(--cs-text)]">Staff</p>
-                <p className="text-[10px] text-[var(--cs-text-muted)]">{rows.length} in view</p>
+      {/* Full-Viewport Adaptive Timeline Container */}
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-stone-200/90 bg-white shadow-xs">
+        <div
+          role="region"
+          aria-label="Scrollable staff schedule"
+          tabIndex={0}
+          className="h-[calc(100dvh-235px)] min-h-[480px] w-full min-w-0 overflow-auto overscroll-contain"
+        >
+          <div className="w-full" style={{ minWidth: 256 + timelineMinWidth }}>
+            {/* Sticky Hour Header */}
+            <div
+              className="sticky top-0 z-30 grid h-10 bg-white"
+              style={{ gridTemplateColumns: `256px minmax(${timelineMinWidth}px, 1fr)` }}
+            >
+              <div className="sticky left-0 z-40 flex items-center justify-between border-b border-r border-stone-200/80 bg-white px-3.5">
+                <span className="text-xs font-bold text-stone-900">
+                  Staff <span className="font-medium text-stone-400">({orderedRows.length})</span>
+                </span>
+              </div>
+              <div
+                className="relative border-b border-stone-200/80 bg-white"
+                style={{ minWidth: timelineMinWidth }}
+              >
+                {visibleHourMarks.map((mark) => {
+                  const isStart = mark.minutes === range.startMinutes;
+                  const isEnd = mark.minutes === range.endMinutes;
+                  return (
+                    <span
+                      key={mark.minutes}
+                      className="absolute bottom-2 text-[11px] font-medium text-stone-500 tabular-nums"
+                      style={{
+                        left: isStart
+                          ? 12
+                          : isEnd
+                            ? undefined
+                            : `${((mark.minutes - range.startMinutes) / range.totalMinutes) * 100}%`,
+                        right: isEnd ? 12 : undefined,
+                        transform: isStart || isEnd ? undefined : "translateX(-50%)",
+                      }}
+                    >
+                      {mark.label}
+                    </span>
+                  );
+                })}
+                {currentTimePercent !== null ? (
+                  <span
+                    className="absolute bottom-0 top-0 z-10 w-[1.5px] bg-[#006044]"
+                    style={{ left: `${currentTimePercent}%` }}
+                  >
+                    <span className="absolute bottom-0 left-1/2 -translate-x-1/2 rounded-t-md bg-[#006044] px-2 py-0.5 text-[10px] font-bold text-white shadow-2xs">
+                      Now
+                    </span>
+                  </span>
+                ) : null}
               </div>
             </div>
-            <div
-              className="relative border-b border-[var(--cs-border)]"
-              style={{ minWidth: timelineMinWidth }}
-            >
-              {visibleHourMarks.map((mark) => {
-                const isStart = mark.minutes === range.startMinutes;
-                const isEnd = mark.minutes === range.endMinutes;
-                return (
-                  <span
-                    key={mark.minutes}
-                    className="absolute bottom-2 text-[10px] font-medium text-[var(--cs-text-muted)]"
-                    style={{
-                      left: isStart
-                        ? 8
-                        : isEnd
-                          ? undefined
-                          : `${((mark.minutes - range.startMinutes) / range.totalMinutes) * 100}%`,
-                      right: isEnd ? 8 : undefined,
-                      transform: isStart || isEnd ? undefined : "translateX(-50%)",
-                    }}
-                  >
-                    {mark.label}
-                  </span>
-                );
-              })}
-              {currentTimePercent !== null ? (
-                <span
-                  className="absolute bottom-0 top-0 z-10 w-px bg-emerald-600"
-                  style={{ left: `${currentTimePercent}%` }}
-                >
-                  <span className="absolute left-1/2 top-1 -translate-x-1/2 rounded bg-emerald-700 px-1.5 py-0.5 text-[9px] font-bold text-white">
-                    Now
-                  </span>
-                </span>
-              ) : null}
+
+            {/* Staff Rows */}
+            <div>
+              {orderedRows.map((row) => (
+                <DailyTimelineStaffRow
+                  key={row.staff_id}
+                  row={row}
+                  date={date}
+                  now={now}
+                  staffTypeLabel={getStaffTypeLabel(staffTypeById.get(row.staff_id))}
+                  range={range}
+                  hourMarks={hourMarks}
+                  timelineMinWidth={timelineMinWidth}
+                  selected={selectedStaffId === row.staff_id}
+                  currentTimePercent={currentTimePercent}
+                  conflicts={conflicts.filter((conflict) =>
+                    conflict.affected_staff_ids.includes(row.staff_id)
+                  )}
+                  onStaffSelect={onStaffSelect}
+                  onStaffDetails={onStaffDetails}
+                  onStaffAction={onStaffAction}
+                  onBookingSelect={onBookingSelect}
+                  onSlotClick={onSlotClick}
+                />
+              ))}
             </div>
           </div>
-
-          {SHIFT_GROUPS.map((group) => {
-            const groupRows = rows.filter((row) => getShiftGroup(row) === group.key);
-            if (groupRows.length === 0) return null;
-            const Icon = group.icon;
-            return (
-              <section key={group.key} aria-label={group.label}>
-                <div
-                  className={`sticky top-10 z-20 grid h-7 ${group.className}`}
-                  style={{ gridTemplateColumns: `236px minmax(${timelineMinWidth}px, 1fr)` }}
-                >
-                  <div className="sticky left-0 z-30 flex items-center gap-2 border-b border-r border-black/5 bg-inherit px-3 text-xs font-bold">
-                    <Icon className="size-3.5" />
-                    {group.label}
-                  </div>
-                  <div className="flex items-center justify-end border-b border-black/5 px-3 text-[10px] font-semibold">
-                    {groupRows.length} staff
-                  </div>
-                </div>
-                {groupRows.map((row) => (
-                  <DailyTimelineStaffRow
-                    key={row.staff_id}
-                    row={row}
-                    date={date}
-                    now={now}
-                    staffTypeLabel={getStaffTypeLabel(staffTypeById.get(row.staff_id))}
-                    range={range}
-                    hourMarks={hourMarks}
-                    timelineMinWidth={timelineMinWidth}
-                    selected={selectedStaffId === row.staff_id}
-                    currentTimePercent={currentTimePercent}
-                    conflicts={conflicts.filter((conflict) =>
-                      conflict.affected_staff_ids.includes(row.staff_id)
-                    )}
-                    onStaffSelect={onStaffSelect}
-                    onStaffDetails={onStaffDetails}
-                    onStaffAction={onStaffAction}
-                    onBookingSelect={onBookingSelect}
-                  />
-                ))}
-              </section>
-            );
-          })}
         </div>
       </div>
     </div>
-  );
-}
-
-function UsersEmptyIcon() {
-  return (
-    <span
-      className="mx-auto flex size-10 items-center justify-center rounded-full bg-stone-100 text-lg text-stone-500"
-      aria-hidden="true"
-    >
-      0
-    </span>
   );
 }

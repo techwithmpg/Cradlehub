@@ -16,8 +16,8 @@ export function AdminOverlayBody({
   return (
     <div
       className={cn(
-        "min-h-0 flex-1 overflow-y-auto overscroll-contain",
-        padded && "px-5 py-4",
+        "min-h-0 flex-1 overflow-y-auto overscroll-contain bg-white",
+        padded && "px-6 py-5",
         className
       )}
     >

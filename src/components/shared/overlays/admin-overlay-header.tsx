@@ -18,15 +18,17 @@ export function AdminOverlayHeader({
   return (
     <div
       className={cn(
-        "shrink-0 border-b border-[var(--cs-border)] px-5 py-4",
+        "shrink-0 border-b border-stone-200/80 bg-white px-6 py-4 pr-12",
         className
       )}
     >
-      <div className="flex items-start justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="text-base font-bold text-[var(--cs-text)]">{title}</h2>
+          <h2 className="font-display truncate text-lg font-bold tracking-tight text-stone-900">
+            {title}
+          </h2>
           {description ? (
-            <p className="mt-0.5 text-[0.8125rem] text-[var(--cs-text-muted)]">
+            <p className="mt-0.5 text-xs leading-relaxed text-stone-500">
               {description}
             </p>
           ) : null}

@@ -14,7 +14,7 @@ export function AdminOverlayToolbar({
   return (
     <div
       className={cn(
-        "shrink-0 border-b border-[var(--cs-border)] px-5 py-3",
+        "shrink-0 border-b border-stone-200/80 bg-[#FAF9F6] px-6 py-3",
         className
       )}
     >

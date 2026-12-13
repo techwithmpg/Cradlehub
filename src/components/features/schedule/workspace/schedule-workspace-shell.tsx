@@ -229,6 +229,7 @@ export function ScheduleWorkspaceShell({
             branchId={branchId}
             branchName={branchName}
             date={date}
+            onDateChange={handleDateChange}
             staffRows={staffRows}
             availabilityItems={availabilityItems}
             schedulingRules={scheduleData.schedulingRules}
@@ -270,6 +271,7 @@ export function ScheduleWorkspaceShell({
         date={date}
         initialNow={dailyTimelineNow}
         onDateChange={handleDateChange}
+        compact={activeTab === "daily"}
       />
 
       <ScheduleWorkspaceTabs activeTab={activeTab} onTabChange={setTab} assistanceEnabled={assistanceEnabled} />
