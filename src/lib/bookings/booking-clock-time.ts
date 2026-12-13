@@ -89,3 +89,51 @@ export function getBranchWalkInDefaults(
     time: `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}:00`,
   };
 }
+
+
+/**
+ * CRM reservations and actual service execution are separate.
+ * Use the branch clock and minute-resolution booking times.
+ */
+export function getCrmReservationClockPolicy(params: {
+  date: string;
+  startTime: string;
+  bookingMode: string;
+  openingTime: string;
+  now?: Date;
+}) {
+  const branch = getBranchTime(
+    params.now ?? new Date(),
+    BRANCH_TIMEZONE
+  );
+
+  const requested = parseBookingTime(params.startTime);
+  const opening = parseBookingTime(params.openingTime);
+  const sameDay = params.date === branch.ymd;
+  const currentMinute = Math.floor(branch.minutesIntoDay);
+
+  if (!requested.ok) {
+    return {
+      pastTime: true,
+      requireCurrentCheckIn: true,
+    };
+  }
+
+  const requestedMinute = requested.value.minutesIntoDay;
+
+  const atOpening =
+    opening.ok &&
+    requestedMinute === opening.value.minutesIntoDay;
+
+  return {
+    pastTime:
+      params.date < branch.ymd ||
+      (sameDay && requestedMinute < currentMinute),
+
+    requireCurrentCheckIn:
+      params.bookingMode === "walkin" &&
+      sameDay &&
+      requestedMinute <= currentMinute &&
+      !atOpening,
+  };
+}

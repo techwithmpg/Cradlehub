@@ -285,7 +285,7 @@ export function AdministrativeBookingModalProvider({
         ariaLabel={request?.rescheduleBookingId ? "Reschedule booking" : "New booking"}
         showCloseButton={false}
         className={cn(
-          "top-0 left-0 h-[100dvh] max-h-[100dvh] w-full max-w-full translate-x-0 translate-y-0 rounded-none border-0 bg-[var(--cs-surface)] sm:top-1/2 sm:left-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl sm:border sm:h-[min(88dvh,780px)] sm:max-h-[min(88dvh,780px)]",
+          "top-0 left-0 h-[100dvh] max-h-[100dvh] w-full max-w-full translate-x-0 translate-y-0 rounded-none border-0 bg-[var(--cs-surface)] sm:top-1/2 sm:left-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl sm:border sm:!h-auto sm:!max-h-[96dvh]",
           groupBooking
             ? "sm:w-[min(1220px,calc(100vw-40px))] sm:max-w-[min(1220px,calc(100vw-40px))]"
             : "sm:w-[min(1080px,calc(100vw-40px))] sm:max-w-[min(1080px,calc(100vw-40px))]"
@@ -293,7 +293,7 @@ export function AdministrativeBookingModalProvider({
       >
         <AdminOverlayBody
           padded={false}
-          className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-[var(--cs-surface)]"
+          className="flex min-h-0 flex-1 flex-col overflow-visible bg-[var(--cs-surface)]"
         >
           {!bookingContext || loadingCustomer ? (
             <div className="flex min-h-[320px] flex-1 flex-col">
@@ -483,3 +483,4 @@ export function OpenAdministrativeBookingButton({
     </Button>
   );
 }
+

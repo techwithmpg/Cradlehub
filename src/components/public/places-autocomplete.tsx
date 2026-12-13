@@ -226,27 +226,21 @@ function stylePlaceAutocompleteElement(
 
   element.style.display = "block";
   element.style.width = "100%";
-  element.style.setProperty(
-    "border",
-    isWarm ? "1px solid rgba(212, 181, 122, 0.25)" : "1px solid #EDE4D3"
-  );
-  element.style.setProperty("border-radius", "0.75rem");
-  element.style.setProperty(
-    "background-color",
-    isWarm ? "rgba(5, 36, 29, 0.75)" : "#FFFFFF"
-  );
-  element.style.setProperty("color", isWarm ? "#F6EBD6" : "#163A2B");
-  element.style.setProperty(
-    "box-shadow",
-    isWarm ? "inset 0 1px 0 rgba(246,235,214,0.06)" : "none"
-  );
-  element.style.setProperty("caret-color", isWarm ? "#D4B57A" : "#163A2B");
+  element.style.setProperty("border", isWarm ? "1px solid rgba(212, 181, 122, 0.25)" : "1px solid #d6d3d1");
+  element.style.setProperty("border-radius", "0.5rem");
+  element.style.setProperty("background-color", isWarm ? "rgba(5, 36, 29, 0.75)" : "#ffffff");
+  element.style.setProperty("background", isWarm ? "rgba(5, 36, 29, 0.75)" : "#ffffff");
+  element.style.setProperty("color", isWarm ? "#F6EBD6" : "#1c1917");
+  element.style.setProperty("--gmpx-color-surface", isWarm ? "rgba(5, 36, 29, 0.75)" : "#ffffff");
+  element.style.setProperty("--gmpx-color-on-surface", isWarm ? "#F6EBD6" : "#1c1917");
+  element.style.setProperty("--gmpx-color-on-surface-variant", isWarm ? "#D4B57A" : "#78716c");
+  element.style.setProperty("--gmpx-color-primary", "#1F4E33");
+  element.style.setProperty("caret-color", isWarm ? "#D4B57A" : "#1c1917");
   element.style.setProperty("color-scheme", isWarm ? "dark" : "light");
   element.style.setProperty("font-family", "inherit");
   element.style.setProperty("font-size", "14px");
   element.style.setProperty("line-height", "1.5");
 }
-
 // Renders the new Places API widget when NEXT_PUBLIC_GOOGLE_MAPS_BROWSER_KEY is set.
 export function PlacesAutocomplete({
   value,
@@ -409,3 +403,4 @@ export function PlacesAutocomplete({
 
   return <div ref={hostRef} />;
 }
+

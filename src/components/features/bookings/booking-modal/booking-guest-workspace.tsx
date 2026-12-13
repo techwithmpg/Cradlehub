@@ -3,6 +3,7 @@
 import { useId } from "react";
 import { AlertTriangle, Clock, Loader2, Plus, Sparkles, Trash2, Users } from "lucide-react";
 import { cn, formatCurrency } from "@/lib/utils";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { BookingDurationPicker } from "./booking-duration-picker";
 import {
   formatAttendanceTime,
@@ -239,7 +240,7 @@ export function BookingGuestWorkspace({ state }: BookingGuestWorkspaceProps) {
       <div
         ref={guestScrollRef}
         aria-label="Expanded guest booking cards"
-        className="min-w-0 space-y-3 overflow-x-hidden lg:max-h-[420px] lg:overflow-y-auto"
+        className="min-w-0 space-y-3"
       >
         <section
           aria-label={`Guest ${guestLabelNum} booking details`}
@@ -481,22 +482,41 @@ export function BookingGuestWorkspace({ state }: BookingGuestWorkspaceProps) {
             </div>
           ) : null}
 
-          {/* Alternative Suggestions from CRM Availability API when Unavailable */}
+          {/* Floating Popover Bubble for Alternative Open Slots (prevents vertical layout push) */}
           {therapistAvailabilityStatus === "empty" && nextBestAlternatives.length > 0 ? (
-            <div className="rounded-lg border border-amber-200 bg-amber-50/75 px-3 py-2 text-xs">
-              <p className="font-semibold text-amber-950">Alternative open slots nearby:</p>
-              <div className="mt-1.5 flex flex-wrap gap-1.5">
-                {nextBestAlternatives.slice(0, 4).map((alt, idx) => (
-                  <button
-                    key={`${alt.startTime}-${alt.staffId ?? "any"}-${idx}`}
-                    type="button"
-                    onClick={() => applyAlternativeSuggestion(alt)}
-                    className="inline-flex h-7 items-center rounded-md border border-amber-300 bg-white px-2.5 text-[11px] font-semibold text-amber-950 hover:bg-amber-100"
-                  >
-                    {alt.summary || formatBookingClock(alt.startTime)}
-                  </button>
-                ))}
-              </div>
+            <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-200/90 bg-amber-50/75 px-2.5 py-1.5 text-xs">
+              <span className="font-medium text-amber-950">
+                Requested slot is full — {nextBestAlternatives.length} nearby open slot{nextBestAlternatives.length === 1 ? "" : "s"} found.
+              </span>
+              <Popover defaultOpen>
+                <PopoverTrigger
+                  type="button"
+                  className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-amber-300 bg-white px-2.5 text-[11px] font-bold text-amber-950 shadow-2xs transition hover:bg-amber-100"
+                >
+                  <Sparkles className="h-3 w-3 text-amber-600" aria-hidden="true" />
+                  <span>View open slots</span>
+                </PopoverTrigger>
+                <PopoverContent
+                  align="end"
+                  side="top"
+                  className="w-[min(420px,calc(100vw-2rem))] space-y-2 rounded-xl border-amber-200 bg-[#fffdf8] p-3 shadow-xl"
+                >
+                  <p className="text-xs font-bold text-amber-950">Alternative open slots nearby:</p>
+                  <div className="flex flex-col gap-1.5">
+                    {nextBestAlternatives.slice(0, 4).map((alt, idx) => (
+                      <button
+                        key={`${alt.startTime}-${alt.staffId ?? "any"}-${idx}`}
+                        type="button"
+                        onClick={() => applyAlternativeSuggestion(alt)}
+                        className="inline-flex min-h-8 items-center justify-between rounded-lg border border-amber-300/90 bg-white px-3 py-1.5 text-left text-[11px] font-semibold text-amber-950 transition hover:bg-amber-100"
+                      >
+                        <span>{alt.summary || formatBookingClock(alt.startTime)}</span>
+                        <span className="ml-2 shrink-0 text-[10px] font-bold text-[#1F4E33]">Apply</span>
+                      </button>
+                    ))}
+                  </div>
+                </PopoverContent>
+              </Popover>
             </div>
           ) : null}
 
@@ -748,3 +768,4 @@ export function BookingGuestWorkspace({ state }: BookingGuestWorkspaceProps) {
     </section>
   );
 }
+

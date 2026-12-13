@@ -11,7 +11,7 @@ import {
 } from "@/lib/validations/booking";
 import { resolveExactCrmBookingTime } from "@/lib/engine/exact-crm-booking-time";
 import { getBranchBusinessDate } from "@/lib/engine/slot-time";
-import { parseBookingTime } from "@/lib/bookings/booking-clock-time";
+import { parseBookingTime, getCrmReservationClockPolicy } from "@/lib/bookings/booking-clock-time";
 import { validateBookingAgainstBranchRules } from "@/lib/queries/branch-booking-rules";
 import { checkHomeServiceDispatchConflict } from "@/lib/bookings/dispatch-conflict";
 import {
@@ -559,7 +559,12 @@ export async function executeInhouseBookingCreation(
         deliveryMode: deliveryType,
         preferredStaffId: d.staffId,
         requireStaffServiceAssignment: true,
-        requireCurrentCheckIn: crmBookingMode === "walkin" && d.date === getBranchBusinessDate(),
+        requireCurrentCheckIn: getCrmReservationClockPolicy({
+          date: d.date,
+          startTime,
+          bookingMode: crmBookingMode,
+          openingTime: rulesCheck.rules.inSpaStartTime,
+        }).requireCurrentCheckIn,
       });
       attendeeStaffIds = attendees.map((attendee) => {
         const assignment = assignments.find((item) => item.attendeeId === attendee.id);
