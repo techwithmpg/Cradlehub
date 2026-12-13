@@ -18,6 +18,8 @@ export default async function LoginPage({
     <LoginForm
       passwordUpdated={getSearchParam(params.passwordUpdated) === "true"}
       returnTo={getSearchParam(params.returnTo)}
+      loggedOut={getSearchParam(params.loggedOut) === "1"}
+      authError={getSearchParam(params.authError)}
     />
   );
 }

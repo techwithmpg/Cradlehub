@@ -64,7 +64,7 @@ export const getUserWorkspaceAccess = cache(async function getUserWorkspaceAcces
   const supabase = await createClient();
   const { data: staffRecord, error } = await supabase
     .from("staff")
-    .select("id, full_name, system_role, staff_type, branch_id, branches(name)")
+    .select("id, full_name, archived_at, merged_into_staff_id, system_role, staff_type, branch_id, branches(name)")
     .eq("auth_user_id", userId)
     .eq("is_active", true)
     .maybeSingle();
@@ -74,7 +74,12 @@ export const getUserWorkspaceAccess = cache(async function getUserWorkspaceAcces
     throw new Error("Workspace access lookup failed.");
   }
 
-  if (!staffRecord && isDevAuthBypassEnabled()) {
+  const activeStaffRecord =
+    staffRecord && !staffRecord.archived_at && !staffRecord.merged_into_staff_id
+      ? staffRecord
+      : null;
+
+  if (!activeStaffRecord && isDevAuthBypassEnabled()) {
     const mock = getDevBypassLayoutStaff();
     return buildWorkspaceAccessFromStaffProfile({
       id: userId,
@@ -86,7 +91,7 @@ export const getUserWorkspaceAccess = cache(async function getUserWorkspaceAcces
     });
   }
 
-  return buildWorkspaceAccessFromStaffProfile((staffRecord as StaffAccessRow | null) ?? null);
+  return buildWorkspaceAccessFromStaffProfile((activeStaffRecord as StaffAccessRow | null) ?? null);
 });
 
 export const getCurrentUserWorkspaceAccess = cache(async (): Promise<CurrentWorkspaceAccess> => {

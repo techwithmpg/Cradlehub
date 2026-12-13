@@ -8,6 +8,8 @@ import { AttendancePhoneCard } from "@/components/features/staff-portal/attendan
 import { getOwnAttendancePhoneState } from "@/lib/attendance/device-registration";
 import { ATTENDANCE_REGISTRATION_COOKIE_NAME } from "@/lib/attendance/scan-continuation";
 import { DEVICE_COOKIE_NAME } from "@/lib/attendance/tokens";
+import { createClient } from "@/lib/supabase/server";
+import { GoogleAccountLinkingCard } from "@/components/auth/google-account-linking-card";
 
 function formatToken(value: string | null | undefined, fallback: string): string {
   if (!value) return fallback;
@@ -19,12 +21,25 @@ function formatToken(value: string | null | undefined, fallback: string): string
     .join(" ");
 }
 
-export default async function StaffProfilePage() {
-  const result = await getMyProfileAction();
+export default async function StaffProfilePage({
+  searchParams,
+}: {
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const [result, supabase] = await Promise.all([
+    getMyProfileAction(),
+    createClient(),
+  ]);
 
   if ("error" in result) {
     return <div className="p-8 text-center text-text-muted">{result.error}</div>;
   }
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  const params = searchParams ? await searchParams : {};
+  const linkedParam = Array.isArray(params.linked) ? params.linked[0] : params.linked;
 
   const { staff } = result;
   const nickname = getStaffNickname(staff);
@@ -62,6 +77,12 @@ export default async function StaffProfilePage() {
         />
 
         {phoneState ? <AttendancePhoneCard state={phoneState} /> : null}
+
+        <GoogleAccountLinkingCard
+          returnPath="/staff-portal/profile"
+          userEmail={user?.email ?? null}
+          googleLinkedSuccess={linkedParam === "google"}
+        />
       </div>
     </div>
   );

@@ -10,7 +10,7 @@ async function signOutAction() {
 
   const supabase = await createClient();
   await supabase.auth.signOut();
-  redirect("/login");
+  redirect("/login?loggedOut=1");
 }
 
 export default async function AccountSetupPage() {

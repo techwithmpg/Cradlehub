@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { BrandLogo } from "@/components/shared/brand-logo";
 import { useBoutiqueCart } from "@/components/public/boutique-cart-context";
+import { PublicHeaderAccountControl } from "@/components/auth/public-customer-auth";
 
 type SiteHeaderProps = {
   primaryPhone?: string | null;
@@ -281,6 +282,8 @@ export function SiteHeader({ primaryPhone, logoUrl, logoAlt }: SiteHeaderProps) 
             )}
           </button>
 
+          <PublicHeaderAccountControl />
+
           <Link
             href="/book"
             className="hidden items-center gap-2 rounded-full bg-[#D4B57A] px-5 py-2.5 text-[13px] font-semibold tracking-wide text-[#10261D] shadow-sm transition hover:bg-[#E0C38A] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FAF5E9] sm:inline-flex"
@@ -356,6 +359,7 @@ export function SiteHeader({ primaryPhone, logoUrl, logoAlt }: SiteHeaderProps) 
         </div>
 
         <div className="space-y-3 border-t border-white/10 p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+          <PublicHeaderAccountControl mobile />
           {primaryPhone && (
             <a
               href={`tel:${primaryPhone.replace(/[^+\d]/g, "")}`}

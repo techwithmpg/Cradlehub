@@ -24,7 +24,7 @@ async function driverLogoutAction() {
     }
     await supabase.auth.signOut();
   }
-  redirect("/staff/login");
+  redirect("/staff/login?loggedOut=1");
 }
 
 export default async function StaffDriverMorePage() {

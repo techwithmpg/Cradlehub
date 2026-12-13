@@ -6,6 +6,7 @@ import {
   getWorkspaceSwitchDestination,
   resolveStaffPwaOperationalGroup,
 } from "@/lib/auth/workspace-access";
+import { resolveAuthenticatedStaffLogin } from "@/lib/auth/google-staff-access";
 import { getStaffPwaLaunchDestination } from "@/lib/auth/staff-pwa-launch";
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -31,7 +32,9 @@ export type LoginState = {
   fieldErrors?: { email?: string; password?: string };
 };
 
-export type GoogleLoginCompletion = { ok: true; redirectTo: string } | { ok: false; error: string };
+export type GoogleLoginCompletion =
+  | { ok: true; redirectTo: string }
+  | { ok: false; error: string; code?: string };
 
 async function getLoginDestinationForUser(
   userId: string,
@@ -108,23 +111,29 @@ export async function loginAction(_prev: LoginState, formData: FormData): Promis
   redirect(requestedReturnTo ?? destination);
 }
 
-export async function completeGoogleLoginAction(staffPwa = false): Promise<GoogleLoginCompletion> {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+export async function completeGoogleLoginAction(
+  input: boolean | { staffPwa?: boolean; returnTo?: string | null } = false
+): Promise<GoogleLoginCompletion> {
+  const staffPwa = typeof input === "boolean" ? input : Boolean(input.staffPwa);
+  const returnTo = typeof input === "boolean" ? null : (input.returnTo ?? null);
 
-  if (!user) {
+  const resolution = await resolveAuthenticatedStaffLogin({
+    staffPwa,
+    returnTo,
+    requireVerifiedEmail: true,
+    authProvider: "google",
+  });
+
+  if (!resolution.ok) {
     return {
       ok: false,
-      error: "Google sign-in could not be completed. Try again or use your email and password.",
+      code: resolution.code,
+      error: resolution.error,
     };
   }
 
-  const destination = await getLoginDestinationForUser(user.id, staffPwa);
-  if (typeof destination !== "string") {
-    return { ok: false, error: destination.error ?? "Authentication failed. Please try again." };
-  }
-
-  return { ok: true, redirectTo: destination };
+  return {
+    ok: true,
+    redirectTo: resolution.redirectTo,
+  };
 }

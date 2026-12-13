@@ -38,7 +38,7 @@ async function utilityLogoutAction() {
     data: { user },
   } = await supabase.auth.getUser();
   if (user) await supabase.auth.signOut();
-  redirect("/staff/login");
+  redirect("/staff/login?loggedOut=1");
 }
 
 const workLinks = [
