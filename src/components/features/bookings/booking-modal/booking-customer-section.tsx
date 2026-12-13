@@ -426,7 +426,7 @@ export function BookingCustomerSection({ state }: BookingCustomerSectionProps) {
       {isHomeService ? (
         <div
           aria-label="Home service location"
-          className="space-y-2 rounded-xl border border-[var(--cs-border)] bg-[var(--cs-surface-warm)]/60 p-3"
+          className="space-y-2 rounded-xl border border-[var(--cs-border)] bg-white p-2.5"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--cs-text)]">
@@ -493,42 +493,64 @@ export function BookingCustomerSection({ state }: BookingCustomerSectionProps) {
             </div>
           ) : null}
 
-          <div>
-            <PlacesAutocomplete
-              value={homeServiceAddress}
-              onChange={(nextValue) => {
-                setHomeServiceAddress(nextValue);
-                if (homeServicePlace && nextValue !== homeServicePlace.formattedAddress) {
-                  handleHomeServicePlaceSelect(null);
-                }
-              }}
-              onPlaceSelect={handleHomeServicePlaceSelect}
-              onStatusChange={setPlacesStatus}
-              placeholder="Search street, barangay, condo, or landmark"
-              theme="warm"
-            />
+          <div className="grid gap-2 sm:grid-cols-[minmax(0,1.35fr)_minmax(0,0.85fr)]">
+            <div className="min-w-0">
+              <PlacesAutocomplete
+                value={homeServiceAddress}
+                onChange={(nextValue) => {
+                  setHomeServiceAddress(nextValue);
+                  if (homeServicePlace && nextValue !== homeServicePlace.formattedAddress) {
+                    handleHomeServicePlaceSelect(null);
+                  }
+                }}
+                onPlaceSelect={handleHomeServicePlaceSelect}
+                onStatusChange={setPlacesStatus}
+                placeholder="Search street, barangay, condo, or landmark"
+                theme="default"
+              />
+            </div>
 
-            <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+            <div className="min-w-0">
+              <label htmlFor={accessNoteId} className="sr-only">
+                Access instructions
+              </label>
+              <input
+                id={accessNoteId}
+                aria-label="Home Service access instructions"
+                type="text"
+                value={homeServiceAccessNote}
+                disabled={isSaving}
+                onChange={(event) => setHomeServiceAccessNote(event.target.value)}
+                placeholder="Access note: gate code, unit, landmark (optional)"
+                className="h-[42px] w-full rounded-lg border border-[var(--cs-border)] bg-white px-3 text-sm text-[var(--cs-text)] placeholder:text-[var(--cs-text-muted)] focus:outline-none focus:ring-2 focus:ring-[#1F4E33]/25 disabled:bg-[var(--cs-surface-warm)]"
+              />
+            </div>
+          </div>
+
+          {(fieldErrors.homeServiceAddress ||
+            placesStatus === "missing_key" ||
+            placesStatus === "failed" ||
+            homeServicePlace ||
+            homeServiceDistanceStatus === "loading" ||
+            (homeServiceDistanceStatus === "ready" && homeServiceDistanceQuote) ||
+            homeServiceDistanceError) ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
               {fieldErrors.homeServiceAddress ? (
                 <span className="font-medium text-red-700">
                   {fieldErrors.homeServiceAddress}
                 </span>
               ) : placesStatus === "missing_key" || placesStatus === "failed" ? (
                 <span className="text-amber-800">
-                  Google Places suggestions are unavailable; select a verified suggestion if shown or verify map configuration.
+                  Google Places suggestions are unavailable; select a verified suggestion if shown.
                 </span>
               ) : homeServicePlace ? (
                 <span className="inline-flex items-center gap-1 font-medium text-[#1F4E33]">
                   <Check className="h-3 w-3 shrink-0" aria-hidden="true" />
                   <span>
-                    Location confirmed: {homeServiceAddress || homeServicePlace.formattedAddress}
+                    Verified: {homeServiceAddress || homeServicePlace.formattedAddress}
                   </span>
                 </span>
-              ) : (
-                <span className="text-[var(--cs-text-muted)]">
-                  Select a search suggestion so coordinates and travel fee can be calculated.
-                </span>
-              )}
+              ) : <span />}
 
               {homeServiceDistanceStatus === "loading" ? (
                 <span className="text-[var(--cs-text-muted)]">Calculating distance…</span>
@@ -541,28 +563,10 @@ export function BookingCustomerSection({ state }: BookingCustomerSectionProps) {
                 <span className="font-medium text-red-700">{homeServiceDistanceError}</span>
               ) : null}
             </div>
-          </div>
-
-          <div>
-            <label
-              htmlFor={accessNoteId}
-              className="mb-1 block text-xs font-medium text-[var(--cs-text)]"
-            >
-              Access instructions
-            </label>
-            <input
-              id={accessNoteId}
-              aria-label="Home Service access instructions"
-              type="text"
-              value={homeServiceAccessNote}
-              disabled={isSaving}
-              onChange={(event) => setHomeServiceAccessNote(event.target.value)}
-              placeholder="Gate code, tower/unit, landmark, or lobby note (optional)"
-              className="h-9 w-full rounded-lg border border-[var(--cs-border)] bg-[var(--cs-surface)] px-3 text-sm text-[var(--cs-text)] placeholder:text-[var(--cs-text-muted)] focus:outline-none focus:ring-2 focus:ring-[#1F4E33]/25 disabled:bg-[var(--cs-surface-warm)]"
-            />
-          </div>
+          ) : null}
         </div>
       ) : null}
     </section>
   );
 }
+

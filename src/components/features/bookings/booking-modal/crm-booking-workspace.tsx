@@ -36,8 +36,8 @@ export function CrmBookingWorkspace(props: CrmBookingWorkspaceProps) {
     >
       <BookingModalHeader state={state} />
 
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:grid lg:grid-cols-[minmax(0,1fr)_340px] lg:overflow-hidden">
-        <div className="min-w-0 px-4 py-2.5 sm:px-5 lg:min-h-0 lg:overflow-y-auto">
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:grid lg:grid-cols-[minmax(0,1fr)_340px] lg:overflow-visible">
+        <div className="min-w-0 px-4 py-2.5 sm:px-5">
           <BookingCustomerSection state={state} />
           <BookingGuestWorkspace state={state} />
         </div>
@@ -49,3 +49,4 @@ export function CrmBookingWorkspace(props: CrmBookingWorkspaceProps) {
     </form>
   );
 }
+

@@ -4,7 +4,7 @@ import {
   formatMinutesAsClock,
   type ScheduledProviderService,
 } from "@/lib/bookings/scheduled-provider-roster";
-import { parseBookingTime } from "@/lib/bookings/booking-clock-time";
+import { parseBookingTime, getCrmReservationClockPolicy } from "@/lib/bookings/booking-clock-time";
 import {
   CRM_AVAILABILITY_MESSAGES,
   NO_CHECKED_IN_STAFF_WARNING,
@@ -12,10 +12,8 @@ import {
   type CrmRejectedTherapistReason,
 } from "@/lib/engine/availability";
 import {
-  BRANCH_TIMEZONE,
   getBranchBusinessDate,
   getDayOfWeekFromYmd,
-  isPastSlot,
   rangesOverlap,
   timeToMinutes,
 } from "@/lib/engine/slot-time";
@@ -328,9 +326,14 @@ export function isExactCrmProviderSelectable(params: {
   checkedIn: boolean;
   sameDay: boolean;
   bookingMode: ExactCrmBookingMode;
+  requireCurrentCheckIn?: boolean;
 }): boolean {
+  const required =
+    params.requireCurrentCheckIn ??
+    (params.bookingMode === "walkin" && params.sameDay);
+
   return params.availableAtTime &&
-    (params.bookingMode !== "walkin" || !params.sameDay || params.checkedIn);
+    (!required || params.checkedIn);
 }
 
 function reasonForStaff(params: {
@@ -567,11 +570,14 @@ export async function resolveExactCrmBookingTime(params: {
     : params.deliveryType === "home_service"
       ? "outside_home_service_hours"
       : "outside_in_spa_hours";
-  const pastTime = isPastSlot({
-    selectedDate: params.date,
-    slotStartTime: canonicalTime,
-    timezone: BRANCH_TIMEZONE,
+  const reservationClock = getCrmReservationClockPolicy({
+    date: params.date,
+    startTime: canonicalTime,
+    bookingMode: params.bookingMode,
+    openingTime: rules.inSpaStartTime,
   });
+
+  const pastTime = reservationClock.pastTime;
 
   const scheduleRowsByStaff = new Map<string, IndividualScheduleSourceRow[]>();
   for (const row of (schedulesResult.data ?? []) as StaffScheduleRow[]) {
@@ -619,7 +625,7 @@ export async function resolveExactCrmBookingTime(params: {
   }
 
   const sameDayWalkin = isSameDayBooking(params);
-  const immediateWalkin = sameDayWalkin && params.bookingMode === "walkin";
+  const immediateWalkin = reservationClock.requireCurrentCheckIn;
   const useAttendancePreference = sameDayWalkin;
   const tierOrder: Record<string, number> = { senior: 0, mid: 1, junior: 2 };
 
@@ -701,6 +707,7 @@ export async function resolveExactCrmBookingTime(params: {
         checkedIn,
         sameDay: sameDayWalkin,
         bookingMode: params.bookingMode,
+        requireCurrentCheckIn: immediateWalkin,
       });
 
       let reasonCode: ExactCrmProviderReasonCode;
