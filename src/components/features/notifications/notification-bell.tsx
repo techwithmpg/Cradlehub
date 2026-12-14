@@ -305,10 +305,7 @@ export function NotificationBell({
         }
         return;
       }
-
-      // Service transition presentation belongs to the existing service
-      // lifecycle provider; keep booking refresh but avoid a duplicate toast.
-      if (serviceTransitionEventId(notification)) return;
+      if (serviceTransitionEventId(notification)) notifyBookingsChanged();
       if (isOptimizationNotification(notification)) {
         notifyOptimizationChanged({ reason: "notification_insert_present" });
       }
@@ -481,3 +478,4 @@ export function NotificationBell({
     </Popover>
   );
 }
+

@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { logError } from "@/lib/logger";
 import { publishCrmDriverArrivalNotification } from "@/lib/notifications/driver-arrival-notifications";
+import { createNotificationOnce } from "@/lib/notifications/create";
 import { processDriverNativePush } from "@/lib/driver/native-push";
 import { scheduleBranchOptimizationReevaluation } from "@/lib/optimization/auto-reevaluate";
 import { journeySchema, driverEventSchema, type DriverJourney } from "./journey";
@@ -224,6 +225,31 @@ export async function applyDriverEvent(raw: unknown) {
       "invalid_journey_reply",
       "No successful journey update was confirmed."
     );
+  if (event.data.action === "start" && staff.branch_id) {
+    const legLabel =
+      parsed.data.leg === "pickup"
+        ? "therapist pickup"
+        : parsed.data.leg === "collection"
+          ? "therapist collection"
+          : parsed.data.leg === "return"
+            ? "branch return"
+            : "customer delivery";
+    void createNotificationOnce({
+      branchId: staff.branch_id,
+      targetWorkspace: "crm",
+      actorStaffId: staff.id,
+      type: "booking_status_changed",
+      title: `Driver started ${legLabel} route`,
+      body: `Trip navigation started for ${parsed.data.customerName ?? parsed.data.therapistName ?? "Home Service booking"}.`,
+      entityType: "booking",
+      entityId: parsed.data.bookingId,
+      actionHref: `/crm/dispatch?bookingId=${encodeURIComponent(parsed.data.bookingId)}&view=map`,
+      priority: "normal",
+      requiresAction: false,
+      dedupeKey: `crm-ops-feedback:driver-start:${parsed.data.bookingId}:${parsed.data.leg ?? "trip"}:${parsed.data.revision}`,
+      metadata: { crm_operational_feedback: true, feedback_kind: "driver_trip_started" },
+    }).catch(() => undefined);
+  }
   if (event.data.action === "gps_arrival" && staff.branch_id) {
     await emitArrivalNotificationFromJourney(staff.id, staff.branch_id, parsed.data, event.data);
   }
@@ -260,3 +286,4 @@ export async function legacyDriverRouteAllowed(bookingId: string) {
     throw new DriverApiError(503, "journeys_unavailable", "Journey status could not be verified.");
   return data === true;
 }
+

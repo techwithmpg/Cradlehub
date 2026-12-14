@@ -46,6 +46,7 @@ import {
   triggerUtilityRoomTurnoverOnServiceCompletion,
 } from "@/lib/staff-pwa/utility-turnover";
 import { publishServiceTransition } from "@/lib/bookings/service-transition-notifications";
+import { createNotificationOnce } from "@/lib/notifications/create";
 import { getProviderBusinessDate } from "@/lib/staff-pwa/provider-date";
 import { getActiveAssistanceAssignmentForStaffAtBranch } from "@/lib/staff/interbranch-assistance-eligibility";
 import { addDaysToYmd } from "@/lib/engine/slot-time";
@@ -350,6 +351,25 @@ export async function clockOutFromStaffPortalAction(): Promise<PortalClockOutAct
     await resolveClosingInterventionSignals(admin, checkinId);
   }
   if (ok) {
+    const staffBranchId = typeof result.branch_id === "string" ? result.branch_id : null;
+    const staffId = typeof result.staff_id === "string" ? result.staff_id : null;
+    if (staffBranchId && checkinId) {
+      void createNotificationOnce({
+        branchId: staffBranchId,
+        targetWorkspace: "crm",
+        actorStaffId: staffId,
+        type: "booking_status_changed",
+        title: "Staff clocked out via portal",
+        body: typeof result.message === "string" ? result.message : "Shift clock-out recorded.",
+        entityType: "attendance_record",
+        entityId: checkinId,
+        actionHref: "/crm/attendance",
+        priority: "normal",
+        requiresAction: false,
+        dedupeKey: `crm-ops-feedback:attendance:${checkinId}:out`,
+        metadata: { crm_operational_feedback: true, feedback_kind: "portal_clock_out" },
+      }).catch(() => undefined);
+    }
     revalidateStaffAndOperationalSurfaces(null);
     revalidatePath("/crm/attendance");
     revalidatePath("/owner/attendance");
@@ -1268,6 +1288,30 @@ export async function updateBookingProgressAction({
     };
   }
 
+  if ((nextStatus === "travel_started" || nextStatus === "arrived") && booking.branch_id) {
+    const actorLabel = me.nickname?.trim() || me.full_name?.trim() || (isDriver ? "Driver" : "Therapist");
+    const isArrival = nextStatus === "arrived";
+    void createNotificationOnce({
+      branchId: booking.branch_id,
+      targetWorkspace: "crm",
+      actorStaffId: me.id,
+      type: "booking_status_changed",
+      title: isArrival
+        ? `${actorLabel} arrived at customer location`
+        : `${actorLabel} started Home Service travel`,
+      body: isArrival
+        ? "On-site arrival confirmed from Staff PWA."
+        : "En route to customer destination.",
+      entityType: "booking",
+      entityId: bookingId,
+      actionHref: `/crm/dispatch?bookingId=${encodeURIComponent(bookingId)}&view=map`,
+      priority: "normal",
+      requiresAction: false,
+      dedupeKey: `crm-ops-feedback:progress:${bookingId}:${nextStatus}`,
+      metadata: { crm_operational_feedback: true, feedback_kind: `booking_${nextStatus}` },
+    }).catch(() => undefined);
+  }
+
   if ((nextStatus === "session_started" || nextStatus === "completed") && !alreadyTransitioned) {
     await publishServiceTransition({
       bookingId,
@@ -1593,3 +1637,4 @@ export async function getMyDriverStatsAction(
     inProgressJobs: rows.filter((r) => r.status === "in_progress").length,
   };
 }
+

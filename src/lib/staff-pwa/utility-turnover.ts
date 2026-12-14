@@ -537,6 +537,31 @@ export async function startRoomCleaning(params: {
 
   // If row was updated, compare-and-set succeeded
   if (updatedRows && updatedRows.length > 0) {
+    const startedRoomName =
+      typeof existingMeta.room_name === "string" && existingMeta.room_name.trim()
+        ? existingMeta.room_name.trim()
+        : "Treatment room";
+    void createNotification({
+      branchId: task.branch_id,
+      targetWorkspace: "crm",
+      actorStaffId: staff.id,
+      type: "booking_status_changed",
+      title: `Cleaning Started — ${startedRoomName}`,
+      body: `${staff.full_name} started turning over ${startedRoomName}.`,
+      entityType: "branch_resource",
+      entityId: task.entity_id,
+      actionHref: "/crm/live-operations",
+      priority: "normal",
+      requiresAction: false,
+      dedupeKey: `utility-room-cleaning:${task.id}`,
+      metadata: {
+        crm_operational_feedback: true,
+        task_id: task.id,
+        resource_id: task.entity_id,
+        room_name: startedRoomName,
+      },
+    }).catch(() => undefined);
+
     logBusinessEvent("utility_turnover.started", {
       taskId: task.id,
       resourceId: task.entity_id,
@@ -903,4 +928,5 @@ export async function isResourceInActiveTurnover(resourceId: string): Promise<bo
 
   return Boolean(data && data.length > 0);
 }
+
 
