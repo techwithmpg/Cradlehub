@@ -29,6 +29,36 @@ beforeEach(()=>{
 });
 afterEach(()=>vi.unstubAllGlobals());
 describe("CRM durable intake and recovery",()=>{
+  it("receives a client without waiting for availability or requiring a therapist",async()=>{
+    const {result,unmount}=renderHook(()=>useBookingModalState(props));
+    expect(result.current.intakeFirst).toBe(true);
+    await act(async()=>{await Promise.all([result.current.savePendingRequest(),result.current.savePendingRequest()]);});
+    expect(mocks.save).toHaveBeenCalledTimes(1);
+    expect(mocks.create).not.toHaveBeenCalled();
+    expect(mocks.saved).toHaveBeenCalledTimes(1);
+    expect(mocks.save.mock.calls[0]![0].input).toMatchObject({
+      fullName:"Synthetic Customer",startTime:"10:07:00",serviceIds:[service],
+    });
+    unmount();
+  });
+  it("does not silently drop an explicit payment selection on intake",async()=>{
+    const {result,unmount}=renderHook(()=>useBookingModalState(props));
+    act(()=>{result.current.setPaymentReceived(true);});
+    await act(async()=>{await result.current.savePendingRequest();});
+    expect(mocks.save).not.toHaveBeenCalled();
+    expect(result.current.pendingSaveMessage).toContain("does not record payments");
+    unmount();
+  });
+  it("preserves cancelled-booking provenance when receiving a replacement request",async()=>{
+    const cancelledId="12121212-1212-4121-8121-121212121212";
+    const {result,unmount}=renderHook(()=>useBookingModalState({...props,rebookedFromBookingId:cancelledId,rebookedGuestName:"Anna Guest"}));
+    await act(async()=>{await result.current.savePendingRequest();});
+    expect(mocks.save.mock.calls[0]![0].input).toMatchObject({
+      rebookedFromBookingId:cancelledId,rebookedRecipientName:"Anna Guest",
+    });
+    expect(mocks.create).not.toHaveBeenCalled();
+    unmount();
+  });
   it("saves intake before resource allocation and rejects repeated simultaneous submit clicks",async()=>{
     const {result,unmount}=renderHook(()=>useBookingModalState(props));
     await act(async()=>{await Promise.all([result.current.submit(),result.current.submit()]);});

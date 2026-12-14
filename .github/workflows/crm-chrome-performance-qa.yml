@@ -19,6 +19,10 @@ on:
       - 'tests/lib/navigation/workspace-generation.test.ts'
       - 'tests/lib/navigation/workspace-module-registry.test.ts'
       - 'tests/components/optimization/crm-assistant-background-reads.test.tsx'
+      - 'src/components/features/bookings/booking-modal/use-booking-modal-state.ts'
+      - 'src/components/features/bookings/booking-modal/booking-modal-footer.tsx'
+      - 'src/components/features/bookings/booking-modal/crm-booking-workspace.tsx'
+      - 'tests/components/crm/adaptive-booking-recovery.test.tsx'
       - '.github/workflows/crm-chrome-performance-qa.yml'
 permissions:
   contents: read
@@ -51,6 +55,12 @@ jobs:
           tests/components/dashboard/retained-workspace-provider.test.tsx
           tests/components/dashboard/workspace-generation-swr.test.tsx
           tests/components/optimization/crm-assistant-background-reads.test.tsx
+          tests/components/crm/adaptive-booking-recovery.test.tsx
+          tests/components/crm/quick-booking-failure-diagnostics.test.tsx
+          tests/components/crm/quick-booking-multi-guest-save.test.tsx
+          tests/components/crm/quick-booking-payment-intent.test.tsx
+          tests/lib/bookings/pending-request-contract.test.ts
+          tests/lib/bookings/inhouse-atomic-boundary.test.ts
       - name: Lint changed files
         run: >-
           pnpm exec eslint
@@ -70,5 +80,9 @@ jobs:
           tests/lib/navigation/workspace-generation.test.ts
           tests/lib/navigation/workspace-module-registry.test.ts
           tests/components/optimization/crm-assistant-background-reads.test.tsx
+          src/components/features/bookings/booking-modal/use-booking-modal-state.ts
+          src/components/features/bookings/booking-modal/booking-modal-footer.tsx
+          src/components/features/bookings/booking-modal/crm-booking-workspace.tsx
+          tests/components/crm/adaptive-booking-recovery.test.tsx
       - name: Isolated production build
         run: node scripts/ci/isolated-build-fixture.mjs

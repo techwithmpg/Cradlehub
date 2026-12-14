@@ -30,7 +30,13 @@ export function CrmBookingWorkspace(props: CrmBookingWorkspaceProps) {
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
-        void state.submit();
+        // Enter receives a new client without waiting for resource allocation.
+        // Existing requests, reschedules and recovery still use confirmation.
+        if (state.intakeFirst && !state.paymentReceived) {
+          void state.savePendingRequest();
+        } else {
+          void state.submit();
+        }
       }}
       className="flex min-h-0 flex-1 flex-col bg-[var(--cs-surface)] text-[var(--cs-text)]"
     >
