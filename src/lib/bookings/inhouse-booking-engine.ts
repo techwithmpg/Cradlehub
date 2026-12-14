@@ -895,17 +895,28 @@ export async function executeInhouseBookingCreation(
       };
     }
 
-    if (deliveryType === "home_service" && d.driverArrangement === "automatic" && !d.driverId) {
+    let automaticDriverQueue: string[] = [];
+    let automaticDriverWarning: string | null = null;
+    if (deliveryType === "home_service" && d.driverArrangement !== "later" && !d.driverId) {
       try {
         const [{buildProspectiveDriverRecommendationContext},{scoreDriverCandidates}]=await Promise.all([
           import("@/lib/queries/assignment-recommendations"),import("@/lib/assignments/recommendation-engine")]);
         const context=await buildProspectiveDriverRecommendationContext({branchId:resolvedBranchId,bookingDate:d.date,
           startTime,endTime:combinedEndTime,attendeeCount:attendees.length,travelBufferMins:d.travelBufferMins ?? rulesCheck.rules.travelBufferMins},{supabase:admin,throwOnError:true,branchId:resolvedBranchId});
-        d.driverId=scoreDriverCandidates(context).find((candidate) => candidate.status !== "unavailable")?.staffId ?? null;
+        const eligible = scoreDriverCandidates(context).filter((candidate) => candidate.status !== "unavailable");
+        automaticDriverQueue = [
+          ...eligible.filter((c) => c.status === "recommended").map((c) => c.staffId),
+          ...eligible.filter((c) => c.status !== "recommended").map((c) => c.staffId),
+        ];
+        d.driverId = automaticDriverQueue[0] ?? null;
       } catch {
-        return {ok:false,code:"DRIVER_AVAILABILITY_UNVERIFIED",message:"Driver availability could not be verified. The customer request remains pending; retry or explicitly arrange transport later.",field:"driverId",retrySafety:"safe"};
+        automaticDriverWarning =
+          "Driver availability could not be verified automatically. Assign or confirm driver in Dispatch.";
       }
-      if (!d.driverId) return {ok:false,code:"DRIVER_ARRANGEMENT_REQUIRED",message:"No eligible driver can cover this visit. Keep the request pending, choose another time, or explicitly arrange transport later.",field:"driverId",retrySafety:"safe"};
+      if (!d.driverId && !automaticDriverWarning) {
+        automaticDriverWarning =
+          "No scheduled driver is currently free for this window. Booking is confirmed and flagged in Dispatch.";
+      }
     }
     if (deliveryType === "home_service" && d.driverId) {
       const { data: driverRowRaw, error: driverRowError } = await admin
@@ -1928,49 +1939,94 @@ export async function executeInhouseBookingCreation(
     } else if (
       !isReplay &&
       deliveryType === "home_service" &&
-      d.driverId &&
+      (d.driverId || automaticDriverWarning) &&
       insertedIds.length > 0
     ) {
-      try {
-        const cookieClient = operator.supabase
-          ? null
-          : await (await import("@/lib/supabase/server")).createClient().catch(() => null);
-        const assignmentClient =
-          operator.supabase ?? cookieClient ?? (admin as unknown as SupabaseClient<Database>);
-        const assignRes = await assignHomeServiceDriver(
-          assignmentClient,
-          {
-            staffId: staff?.id ?? operator.authUserId,
-            branchId: resolvedBranchId,
-            role: staff?.system_role ?? staffRole ?? "crm",
-            allowOwnerCrossBranch: true,
-          },
-          {
-            bookingId: insertedIds[0]!,
-            bookingIds: insertedIds,
-            driverId: d.driverId,
-            applyToGroupOrder: true,
-            expectedDriverId: null,
-            requestId: d.idempotencyKey
-              ? `booking-create:${d.idempotencyKey}`
-              : crypto.randomUUID(),
-          },
-          { onlyIfUnassigned: false }
-        );
-
-        if (assignRes.ok) {
-          driverAssignmentStatus = "assigned";
-          assignedDriverId = d.driverId;
-        } else {
-          driverAssignmentStatus = "attention_required";
-          driverAssignmentError = assignRes.message;
-        }
-      } catch (assignErr) {
+      if (!d.driverId) {
         driverAssignmentStatus = "attention_required";
-        driverAssignmentError =
-          assignErr instanceof Error
-            ? assignErr.message
-            : "Driver assignment could not be completed.";
+        driverAssignmentError = automaticDriverWarning;
+        await createNotification({
+          branchId: resolvedBranchId,
+          targetWorkspace: "crm",
+          type: "home_service_dispatch_conflict",
+          title: `Home Service driver assignment needed — ${d.fullName}`,
+          body: `${d.fullName}'s Home Service booking on ${d.date} at ${startTime} is confirmed (${automaticDriverWarning ?? "no driver assigned"}). Assign a driver in Dispatch.`,
+          entityType: "booking",
+          entityId: insertedIds[0]!,
+          actionHref: "/crm/dispatch",
+          priority: "high",
+          requiresAction: true,
+          dedupeKey: `booking:${insertedIds[0]!}:auto_dispatch_unassigned`,
+        }).catch(() => undefined);
+      } else {
+        try {
+          const cookieClient = operator.supabase
+            ? null
+            : await (await import("@/lib/supabase/server")).createClient().catch(() => null);
+          const assignmentClient =
+            operator.supabase ?? cookieClient ?? (admin as unknown as SupabaseClient<Database>);
+          const candidatePool =
+            automaticDriverQueue.length > 0 ? automaticDriverQueue : [d.driverId];
+          let committedId: string | null = null;
+          let lastError: string | null = null;
+
+          for (const candidateId of candidatePool) {
+            const assignRes = await assignHomeServiceDriver(
+              assignmentClient,
+              {
+                staffId: staff?.id ?? operator.authUserId,
+                branchId: resolvedBranchId,
+                role: staff?.system_role ?? staffRole ?? "crm",
+                allowOwnerCrossBranch: true,
+              },
+              {
+                bookingId: insertedIds[0]!,
+                bookingIds: insertedIds,
+                driverId: candidateId,
+                applyToGroupOrder: true,
+                expectedDriverId: null,
+                requestId: d.idempotencyKey
+                  ? `booking-create:${d.idempotencyKey}:${candidateId}`
+                  : crypto.randomUUID(),
+              },
+              { onlyIfUnassigned: false }
+            );
+
+            if (assignRes.ok) {
+              committedId = candidateId;
+              break;
+            }
+            lastError = assignRes.message;
+            if (d.driverArrangement === "manual") break;
+          }
+
+          if (committedId) {
+            driverAssignmentStatus = "assigned";
+            assignedDriverId = committedId;
+            await import("@/lib/home-service/auto-dispatch")
+              .then(async ({ syncHomeServiceDispatchMetadata }) => {
+                for (const id of insertedIds) {
+                  await syncHomeServiceDispatchMetadata({
+                    admin,
+                    bookingId: id,
+                    branchId: resolvedBranchId,
+                    actorId: staff?.id ?? null,
+                    source: "inhouse_auto_dispatch",
+                  });
+                }
+              })
+              .catch(() => undefined);
+          } else {
+            driverAssignmentStatus = "attention_required";
+            driverAssignmentError = lastError ?? "Driver assignment could not be completed.";
+          }
+        } catch (assignErr) {
+          driverAssignmentStatus = "attention_required";
+          driverAssignmentError =
+            assignErr instanceof Error
+              ? assignErr.message
+              : "Driver assignment could not be completed.";
+        }
       }
     }
 

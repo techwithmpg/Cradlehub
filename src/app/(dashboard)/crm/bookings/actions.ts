@@ -57,6 +57,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { getDriverRecommendationsAction } from "@/lib/actions/assignment-recommendations";
 import { assignHomeServiceDriver } from "@/lib/home-service/dispatch-operations";
+import { autoAssignAndDispatchConfirmedHomeService } from "@/lib/home-service/auto-dispatch";
 import { automaticDriverCandidate } from "@/lib/home-service/automatic-driver-candidate";
 import { confirmBookingPaymentSchema } from "@/lib/validations/booking";
 import type { Database } from "@/types/supabase";
@@ -882,6 +883,21 @@ export async function confirmBookingPaymentAction(
       priority: isHS ? "high" : "normal",
       requiresAction: isHS,
       dedupeKey: `booking:${bookingId}:staff_assignment_confirmed`,
+    });
+  }
+
+  if (booking.delivery_type === "home_service" || booking.type === "home_service") {
+    await autoAssignAndDispatchConfirmedHomeService({
+      admin: createAdminClient(),
+      actor: {
+        staffId: me.id === DEV_BYPASS_STAFF_ID ? booking.branch_id : me.id,
+        branchId: booking.branch_id,
+        role: me.system_role,
+        allowOwnerCrossBranch: true,
+      },
+      branchId: booking.branch_id,
+      bookingIds: [bookingId],
+      triggerSource: "confirm_payment",
     });
   }
 

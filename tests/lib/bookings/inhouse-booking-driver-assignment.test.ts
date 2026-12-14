@@ -524,4 +524,82 @@ describe("In-house home-service booking + driver integration", () => {
     });
     expect(mocks.assignDriver).not.toHaveBeenCalled();
   });
+
+  it("auto-assigns an unpaid home-service booking even when driverArrangement is omitted", async () => {
+    const createdBookingId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa4";
+    const createdOrderId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb4";
+    const db = fakeDatabase({
+      booking_orders: [],
+      services: [
+        {
+          id: SERVICE_ID,
+          name: "Ventosa Signature",
+          price: 1500,
+          duration_minutes: 60,
+          buffer_before: 0,
+          buffer_after: 0,
+          is_active: true,
+          metadata: {},
+          service_categories: { name: "Massage" },
+        },
+      ],
+      branch_services: [
+        {
+          branch_id: BRANCH_ID,
+          service_id: SERVICE_ID,
+          custom_price: null,
+          custom_duration_minutes: null,
+          is_active: true,
+        },
+      ],
+      branch_hours_overrides: [],
+      customers: [{ id: CUSTOMER_ID, full_name: "Test Guest", phone: "09171234567" }],
+      staff: [
+        {
+          id: DRIVER_MV,
+          branch_id: BRANCH_ID,
+          system_role: "driver",
+          staff_type: "driver",
+          is_active: true,
+          archived_at: null,
+          merged_into_staff_id: null,
+        },
+      ],
+      staff_schedules: [],
+      schedule_overrides: [],
+      blocked_times: [],
+      bookings: [],
+    });
+    mocks.admin.mockReturnValue(db.client);
+    db.client.rpc.mockResolvedValue({
+      data: {
+        service_line_ids: [createdBookingId],
+        order_id: createdOrderId,
+        order_number: "CH-TEST-UNPAID",
+        attendee_ids: ["att-1"],
+        customer_id: CUSTOMER_ID,
+        idempotency_status: "created",
+      },
+      error: null,
+    });
+
+    const res = await executeInhouseBookingCreation(
+      basePayload({ driverId: undefined, driverArrangement: undefined, paymentReceived: false }),
+      {
+        authUserId: "auth-1",
+        staff: { id: CRM_STAFF_ID, branch_id: BRANCH_ID, system_role: "crm" },
+        staffRole: "crm",
+        isDevBypass: false,
+        supabase: db.client as never,
+      }
+    );
+
+    expect(res).toMatchObject({
+      ok: true,
+      bookingId: createdBookingId,
+      driverId: DRIVER_MV,
+      driverAssignmentStatus: "assigned",
+    });
+    expect(mocks.assignDriver).toHaveBeenCalledTimes(1);
+  });
 });
