@@ -25,6 +25,7 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "sonner";
+import { createCoalescedRefresh } from "@/lib/crm/coalesced-refresh";
 import { notifyBookingsChanged } from "@/lib/bookings/bookings-client-events";
 import { canonicalizeSystemRole } from "@/constants/staff";
 import type { LiveStationDutySignalsResponse } from "@/app/api/crm/station-duty/route";
@@ -141,6 +142,7 @@ function StationControls({
   const [dismissedAdvisoryKey, setDismissedAdvisoryKey] = useState<string | null>(null);
   const autoPromptedKeysRef = useRef<Set<string>>(new Set());
   const snapshotSequence = useRef(0);
+  const dutySequence = useRef(0);
   const dayCloseKeyRef = useRef<PinnedAttemptState | null>(null);
 
   // Day Close Wizard state
@@ -210,6 +212,7 @@ function StationControls({
   const evaluateLiveDutySignals = useCallback(
     async (stationOverride?: StationRole): Promise<FrontDeskReadinessEvaluation | null> => {
       if (typeof fetch !== "function") return null;
+      const request = ++dutySequence.current;
       const stationParam = stationOverride ?? thisPcStation;
       let res: LiveStationDutySignalsResponse | null = null;
       try {
@@ -224,6 +227,8 @@ function StationControls({
       } catch {
         return null;
       }
+
+      if (request !== dutySequence.current) return null;
 
       if (res.readiness) {
         applyReadinessSnapshot(res.readiness);
@@ -257,37 +262,38 @@ function StationControls({
     [applyReadinessSnapshot, branchId, thisPcStation]
   );
 
-  // Initialize safely: wipe legacy browser-cached operator names & load authoritative server readiness
+  // Coalesce realtime bursts without delaying explicit operator actions.
   useEffect(() => {
     purgeLegacyStationOperatorCache();
-    let cancelled = false;
-    const initTimer = window.setTimeout(() => {
-      if (cancelled) return;
-      void loadOperationalSnapshot();
-      void evaluateLiveDutySignals();
-    }, 0);
+    let pendingAudit = false;
+    let pendingDuty = false;
+    const refresh = createCoalescedRefresh(async () => {
+      const audit = pendingAudit;
+      const duty = pendingDuty;
+      pendingAudit = false;
+      pendingDuty = false;
+      await Promise.allSettled([
+        ...(audit ? [loadOperationalSnapshot()] : []),
+        ...(duty ? [evaluateLiveDutySignals()] : []),
+      ]);
+    });
+
+    const queue = (audit: boolean, duty: boolean, immediate = false) => {
+      pendingAudit ||= audit;
+      pendingDuty ||= duty;
+      refresh.request(immediate);
+    };
+    const syncAll = () => queue(true, true);
+    queue(true, true, true);
 
     const onExternalRefresh = (event: Event) => {
       const detail = (event as CustomEvent<{ source?: string }>).detail;
       if (detail?.source === "station-control-bar") return;
-      void loadOperationalSnapshot();
-      void evaluateLiveDutySignals();
+      syncAll();
     };
     window.addEventListener(STATION_ASSIGNMENT_CHANGED_EVENT, onExternalRefresh);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(initTimer);
-      window.removeEventListener(STATION_ASSIGNMENT_CHANGED_EVENT, onExternalRefresh);
-    };
-  }, [evaluateLiveDutySignals, loadOperationalSnapshot]);
 
-  // Realtime cross-terminal & cross-module synchronization
-  useEffect(() => {
     const channel = supabase.channel(`crm-shift-handover-${branchId}`);
-    const syncAll = () => {
-      void loadOperationalSnapshot();
-      void evaluateLiveDutySignals();
-    };
     const subscribeStatus = (status: string) => {
       if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
         syncAll();
@@ -344,9 +350,7 @@ function StationControls({
             schema: "public",
             table: "schedule_overrides",
           },
-          () => {
-            void evaluateLiveDutySignals();
-          }
+          () => queue(false, true)
         )
         .on(
           "postgres_changes",
@@ -356,9 +360,7 @@ function StationControls({
             table: "financial_transactions",
             filter: `branch_id=eq.${branchId}`,
           },
-          () => {
-            void loadOperationalSnapshot();
-          }
+          () => queue(true, false)
         )
         .subscribe(subscribeStatus);
     } else {
@@ -366,6 +368,8 @@ function StationControls({
     }
 
     return () => {
+      refresh.dispose();
+      window.removeEventListener(STATION_ASSIGNMENT_CHANGED_EVENT, onExternalRefresh);
       void supabase.removeChannel(channel);
     };
   }, [branchId, evaluateLiveDutySignals, loadOperationalSnapshot, supabase]);
@@ -413,6 +417,7 @@ function StationControls({
   };
 
   const handleModalAccepted = (updatedReadiness: FrontDeskReadinessEvaluation | null) => {
+    dutySequence.current += 1;
     if (updatedReadiness) {
       applyReadinessSnapshot(updatedReadiness);
       notifyStationAssignmentChanged({

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { createCoalescedRefresh } from "@/lib/crm/coalesced-refresh";
 import { AlertTriangle, ChevronDown, ChevronUp, Info, X } from "lucide-react";
 import { BOOKINGS_CHANGED_EVENT } from "@/lib/bookings/bookings-client-events";
 import { STATION_ASSIGNMENT_CHANGED_EVENT } from "@/lib/station/client-storage";
@@ -69,7 +70,7 @@ function ScopedOperationalAlertBar({ branchId, role }: { branchId: string; role:
     const refresh = async () => {
       if (!active) return;
 
-      const requestId = ++latestRequest;
+      const requestId = latestRequest;
 
       try {
         const response = await fetch(
@@ -99,15 +100,12 @@ function ScopedOperationalAlertBar({ branchId, role }: { branchId: string; role:
         // Preserve the last validated alerts until the next refresh.
       }
     };
-    const initial = window.setTimeout(() => void refresh(), 250);
-    let debounce: number | null = null;
+    const refreshQueue = createCoalescedRefresh(refresh, 350);
     const scheduleRefresh = () => {
-      if (debounce !== null) window.clearTimeout(debounce);
-      debounce = window.setTimeout(() => {
-        debounce = null;
-        void refresh();
-      }, 350);
+      latestRequest += 1;
+      refreshQueue.request();
     };
+    scheduleRefresh();
 
     const onBookingsChanged = () => scheduleRefresh();
     window.addEventListener(BOOKINGS_CHANGED_EVENT, onBookingsChanged);
@@ -150,8 +148,7 @@ function ScopedOperationalAlertBar({ branchId, role }: { branchId: string; role:
 
     return () => {
       active = false;
-      window.clearTimeout(initial);
-      if (debounce !== null) window.clearTimeout(debounce);
+      refreshQueue.dispose();
       window.removeEventListener(BOOKINGS_CHANGED_EVENT, onBookingsChanged);
       window.removeEventListener(STATION_ASSIGNMENT_CHANGED_EVENT, onBookingsChanged);
       void supabase.removeChannel(channel);
