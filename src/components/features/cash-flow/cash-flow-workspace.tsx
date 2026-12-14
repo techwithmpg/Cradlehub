@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { RefreshCw, Banknote, ArrowLeftRight, Plus, FileText, CheckCircle2 } from "lucide-react";
+import { notifyStationAssignmentChanged } from "@/lib/station/client-storage";
 import { CrmModuleTabs } from "@/components/features/crm/shared/crm-module-tabs";
 import { CrmPageHeader } from "@/components/features/crm/shared/crm-page-header";
 import type { CashFlowWorkspaceData, CashSessionSummary } from "@/lib/cash-flow/cash-flow-types";
@@ -132,6 +133,22 @@ export function CashFlowWorkspace({
     }
     router.refresh();
   };
+
+  useEffect(() => {
+    const onStationChanged = (event: Event) => {
+      const detail = (event as CustomEvent<{ source?: string }>).detail;
+      if (detail?.source === "cash-flow") return;
+      if (onRefresh) {
+        void Promise.resolve(onRefresh()).catch(() => {});
+      } else {
+        router.refresh();
+      }
+    };
+    window.addEventListener("cradlehub:station-assignment-changed", onStationChanged);
+    return () => {
+      window.removeEventListener("cradlehub:station-assignment-changed", onStationChanged);
+    };
+  }, [onRefresh, router]);
 
   const [dismissedRouteEntry, setDismissedRouteEntry] = useState<string | null>(null);
 
@@ -613,6 +630,7 @@ export function CashFlowWorkspace({
           availableDrawers={initialData.cashSessions?.availableDrawers ?? []}
           activeSessions={initialData.cashSessions?.activeSessions ?? []}
           onSuccess={() => {
+            notifyStationAssignmentChanged({ branchId: initialData.branchId, source: "cash-flow" });
             handleConfirmedMutation();
           }}
         />
@@ -626,6 +644,7 @@ export function CashFlowWorkspace({
           staffOptions={initialData.staffOptions ?? []}
           preferredIncomingStaffId={incomingStaffId}
           onSuccess={(handoverId) => {
+            notifyStationAssignmentChanged({ branchId: initialData.branchId, source: "cash-flow" });
             handleConfirmedMutation();
             if (reviewSession && handoverId) {
               router.push(`/crm/today?handover=${encodeURIComponent(handoverId)}`);
@@ -639,7 +658,10 @@ export function CashFlowWorkspace({
           open={isCloseDrawerModalOpen}
           onOpenChange={setIsCloseDrawerModalOpen}
           session={(selectedSession || activeSession)!}
-          onSuccess={handleConfirmedMutation}
+          onSuccess={() => {
+            notifyStationAssignmentChanged({ branchId: initialData.branchId, source: "cash-flow" });
+            handleConfirmedMutation();
+          }}
         />
       )}
 

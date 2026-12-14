@@ -187,6 +187,10 @@ export function evaluateLiveHandoverSignal(input: {
   viewedBranchId: string;
   currentBusinessDate?: string | null;
   historicalOpenSessionsCount?: number;
+  stations?: {
+    intake?: { activeStaffId: string | null; businessDate?: string | null } | null;
+    cashier?: { activeStaffId: string | null; businessDate?: string | null } | null;
+  } | null;
   activeCashSession: {
     id: string;
     branchId: string;
@@ -210,6 +214,24 @@ export function evaluateLiveHandoverSignal(input: {
   const isSameBranchDrawer =
     Boolean(effectiveSession) && effectiveSession?.branchId === viewedBranchId;
   const custodianId = isSameBranchDrawer ? (effectiveSession?.custodianId ?? null) : null;
+
+  const activeStationIds = new Set<string>();
+  const stationIntake = input.stations?.intake;
+  const stationCashier = input.stations?.cashier;
+  const isStationCurrent = (s?: { activeStaffId: string | null; businessDate?: string | null } | null) =>
+    Boolean(
+      s?.activeStaffId &&
+        (!s.businessDate || !input.currentBusinessDate || s.businessDate === input.currentBusinessDate)
+    );
+  if (isStationCurrent(stationIntake) && stationIntake?.activeStaffId) {
+    activeStationIds.add(stationIntake.activeStaffId);
+  }
+  if (isStationCurrent(stationCashier) && stationCashier?.activeStaffId) {
+    activeStationIds.add(stationCashier.activeStaffId);
+  }
+  const stationReliefContextProvided = input.stations !== undefined;
+  const hasOccupiedDeskRequiringRelief =
+    !stationReliefContextProvided || isSameBranchDrawer || activeStationIds.size > 0;
 
   const otherOperators = crmOperators.filter((op) =>
     currentStaffId ? op.staffId !== currentStaffId : true
@@ -251,27 +273,38 @@ export function evaluateLiveHandoverSignal(input: {
 
   // 2. Scheduled incoming CRM operator whose window is currently active or due (including approved swaps)
   let scheduledIncomingCandidate: LiveHandoverSignal["scheduledIncomingCandidate"] = null;
-  for (const op of otherOperators) {
-    if (op.staffId === custodianId) continue;
-    const todayWindow = dutyWindowAt(op.schedule, nowMinute, 15);
-    const win = todayWindow ?? dutyWindowAt(op.previousDaySchedule, nowMinute, 0, true);
-    if (!win) continue;
-    const startMin = minute(win.startTime);
-    const elapsedMinutes = todayWindow ? nowMinute - startMin : nowMinute + 1440 - startMin;
-    const minutesAfterStart = Math.floor(elapsedMinutes);
-    const isLate = !op.isCheckedIn && minutesAfterStart >= 10;
-    const isAbsent = !op.isCheckedIn && minutesAfterStart >= 30;
-    scheduledIncomingCandidate = {
-      staffId: op.staffId,
-      fullName: op.fullName,
-      shiftType: win.shiftType,
-      startTime: win.startTime,
-      isLate,
-      isAbsent,
-      minutesLate: isLate ? minutesAfterStart : 0,
-      hasOverride: Boolean(todayWindow ? op.hasOverride : op.hasPreviousDayOverride),
-    };
-    break;
+  if (hasOccupiedDeskRequiringRelief) {
+    const anotherEligibleIncomingActive = otherOperators.some(
+      (op) =>
+        op.systemRole === "crm" &&
+        op.isCheckedIn &&
+        activeStationIds.has(op.staffId) &&
+        op.staffId !== custodianId
+    );
+    if (!anotherEligibleIncomingActive) {
+      for (const op of otherOperators) {
+        if (op.staffId === custodianId || activeStationIds.has(op.staffId)) continue;
+        const todayWindow = dutyWindowAt(op.schedule, nowMinute, 15);
+        const win = todayWindow ?? dutyWindowAt(op.previousDaySchedule, nowMinute, 0, true);
+        if (!win) continue;
+        const startMin = minute(win.startTime);
+        const elapsedMinutes = todayWindow ? nowMinute - startMin : nowMinute + 1440 - startMin;
+        const minutesAfterStart = Math.floor(elapsedMinutes);
+        const isLate = !op.isCheckedIn && minutesAfterStart >= 10;
+        const isAbsent = !op.isCheckedIn && minutesAfterStart >= 30;
+        scheduledIncomingCandidate = {
+          staffId: op.staffId,
+          fullName: op.fullName,
+          shiftType: win.shiftType,
+          startTime: win.startTime,
+          isLate,
+          isAbsent,
+          minutesLate: isLate ? minutesAfterStart : 0,
+          hasOverride: Boolean(todayWindow ? op.hasOverride : op.hasPreviousDayOverride),
+        };
+        break;
+      }
+    }
   }
 
   if (incomingClockedInCandidate) {
