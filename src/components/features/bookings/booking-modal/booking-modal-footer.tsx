@@ -172,6 +172,13 @@ export function BookingModalFooter({ state }: BookingModalFooterProps) {
         </div>
       ) : null}
 
+      {state.intakeFirst ? (
+        <p className="text-xs text-[var(--cs-text-muted)]">
+          Receive the client now, even if staff, rooms or drivers are unavailable.
+          The request stays pending until arrangements are confirmed. No payment or reservation is recorded by intake.
+        </p>
+      ) : null}
+
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="text-xs text-[var(--cs-text-muted)]">
           <span>
@@ -181,20 +188,27 @@ export function BookingModalFooter({ state }: BookingModalFooterProps) {
           </span>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {!isReschedule ? (
             <button
               type="button"
               disabled={
                 isSaving ||
                 slotChecking ||
+                loadingCustomerIdentity ||
+                state.paymentReceived ||
                 Boolean(pendingDriverRetry) ||
                 Boolean(unresolvedSubmission)
               }
               onClick={() => void state.savePendingRequest()}
-              className="inline-flex h-9 items-center rounded-lg border border-[var(--cs-border)] px-3 text-xs font-semibold disabled:opacity-55"
+              className={cn(
+                "inline-flex h-9 items-center rounded-lg px-3 text-xs font-semibold disabled:opacity-55",
+                state.intakeFirst && !state.paymentReceived
+                  ? "bg-[#1F4E33] text-white shadow-xs hover:bg-[#173c27]"
+                  : "border border-[var(--cs-border)]"
+              )}
             >
-              Save request · arrange later
+              {state.intakeFirst ? "Receive client" : "Save request · arrange later"}
             </button>
           ) : null}
           <button
@@ -218,7 +232,10 @@ export function BookingModalFooter({ state }: BookingModalFooterProps) {
             }
             onClick={() => void submit()}
             className={cn(
-              "inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-[#1F4E33] px-4 text-xs font-semibold text-white shadow-xs transition hover:bg-[#173c27] disabled:cursor-not-allowed disabled:opacity-55"
+              "inline-flex h-9 items-center justify-center gap-1.5 rounded-lg px-4 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-55",
+              state.intakeFirst && !state.paymentReceived
+                ? "border border-[var(--cs-border)] bg-[var(--cs-surface)] text-[var(--cs-text)]"
+                : "bg-[#1F4E33] text-white shadow-xs hover:bg-[#173c27]"
             )}
           >
             {isSaving || slotChecking || loadingCustomerIdentity ? (

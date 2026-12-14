@@ -1694,6 +1694,8 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
     return {
       ...pendingInput,
       branchId,
+      ...(rebookedFromBookingId ? { rebookedFromBookingId } : {}),
+      ...(rebookedGuestName ? { rebookedRecipientName: rebookedGuestName } : {}),
       ...(groupBooking ? {confirmAttendeeIds:confirmationGuests.map((guest)=>guest.id)}:{}),
       customerId: selectedCustomer?.id,
       serviceIds: groupBooking ? allSelectedServiceIds : selectedServiceIds,
@@ -1871,9 +1873,21 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
   }
 
   async function savePendingRequest() {
-    if (mutationInFlight.current || isReschedule || pendingDriverRetry || unresolvedSubmission)
+    if (
+      mutationInFlight.current || isReschedule || pendingDriverRetry ||
+      unresolvedSubmission || loadingCustomerIdentity
+    ) return;
+    // Intake is not a payment receipt. Never silently discard a cashier's
+    // explicit payment intent when switching to the arrangement queue.
+    if (paymentReceived) {
+      setPendingSaveMessage(
+        "Client intake does not record payments. Confirm the booking to record payment, or clear the payment selection if no payment was collected."
+      );
       return;
+    }
     mutationInFlight.current = true;
+    setFormError("");
+    setFormDiagnostic(null);
     setIsSaving(true);
     try {
       const result = await persistPendingDraft();
@@ -2422,7 +2436,11 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
       ? "Not selected"
       : `${selectedServices.length} service${selectedServices.length === 1 ? "" : "s"} · ${formatDurationLabel(totalDurationMinutes)} · ₱${totalPrice.toLocaleString("en-PH")}`;
 
+  const intakeFirst =
+    !isReschedule && !props.pendingRequest && !unresolvedSubmission && !pendingDriverRetry;
+
   return {
+    intakeFirst,
     confirmedAttendeeIds,confirmationGuests,setConfirmationGuestChecked,
     driverArrangement,setDriverArrangement,
     savePendingRequest,
