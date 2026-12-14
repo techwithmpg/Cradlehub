@@ -16,6 +16,7 @@ vi.mock("@/lib/actions/attendance-queue",()=>({getAttendanceQueueSuggestionActio
 vi.mock("@/lib/actions/driver-actions",()=>({assignBookingDriverAction:vi.fn()}));
 import { useBookingModalState } from "@/components/features/bookings/booking-modal/use-booking-modal-state";
 import { PendingBookingRequests } from "@/components/features/bookings/pending-booking-requests";
+import { WORKSPACE_DOMAIN_EVENT } from "@/components/features/dashboard/workspace-domain-events";
 import type { CrmBookingWorkspaceProps } from "@/components/features/bookings/booking-modal/booking-modal-types";
 const service="11111111-1111-4111-8111-111111111111",branch="22222222-2222-4222-8222-222222222222";
 const props:CrmBookingWorkspaceProps={branchId:branch,branchName:"LOCAL Synthetic Branch",initialMode:"phone",initialName:"Synthetic Customer",
@@ -136,6 +137,20 @@ describe("CRM durable intake and recovery",()=>{
       paymentReceived:false,
     }));
     unmount();
+  });
+  it("refreshes the visible intake from a same-branch live event and ignores another branch",async()=>{
+    const item={id:"req-live",branchId:branch,revision:1,status:"pending" as const,dependencies:["arrangement" as const],updatedAt:"2026-12-14T00:00:00Z",confirmedOrderId:null,
+      input:{branchId:branch,fullName:"New Live Customer",phone:"09171234567",serviceIds:[service],date:"2027-01-10",startTime:"10:07:00",type:"walkin" as const,crmBookingMode:"phone" as const}};
+    mocks.list.mockResolvedValueOnce({ok:true,requests:[],totalCount:0,hasMore:false});
+    mocks.list.mockResolvedValueOnce({ok:true,requests:[item],totalCount:1,hasMore:false});
+    const view=render(<PendingBookingRequests />);
+    await waitFor(()=>expect(screen.getByText("No clients awaiting arrangements.")).toBeTruthy());
+    act(()=>window.dispatchEvent(new CustomEvent(WORKSPACE_DOMAIN_EVENT,{detail:{name:"booking.request_changed",branchId:"other",payload:{}}})));
+    expect(mocks.list).toHaveBeenCalledTimes(1);
+    act(()=>{for(let i=0;i<5;i++) window.dispatchEvent(new CustomEvent(WORKSPACE_DOMAIN_EVENT,{detail:{name:"booking.request_changed",branchId:branch,payload:{}}}));});
+    await waitFor(()=>expect(screen.getByText(/New Live Customer/)).toBeTruthy());
+    expect(mocks.list).toHaveBeenCalledTimes(2);
+    view.unmount();
   });
   it("paginates older pending customer requests cleanly without truncating beyond page size",async()=>{
     const makeItem=(id:string,fullName:string)=>({

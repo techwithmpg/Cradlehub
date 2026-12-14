@@ -18,6 +18,7 @@ import {
 import { notifyBookingsChanged } from "@/lib/bookings/bookings-client-events";
 import { notifyOptimizationChanged } from "@/lib/optimization/client-events";
 import { createClient } from "@/lib/supabase/client";
+import { emitWorkspaceDomainEvent } from "@/components/features/dashboard/workspace-domain-events";
 
 const RECONCILE_DEBOUNCE_MS = 200;
 const FOCUS_RECOVERY_COOLDOWN_MS = 30_000;
@@ -111,6 +112,24 @@ export function CrmBookingsRealtimeBridge({ branchId }: { branchId: string }) {
 
     const channel = supabase
       .channel(`crm-booking-reconciliation:${branchId}`)
+      // Intake must synchronize even when retained workspaces are disabled.
+      // Only invalidate authorized reads; never trust a realtime row as a booking.
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "crm_booking_requests",
+          filter,
+        },
+        () => {
+          if (!disposed) emitWorkspaceDomainEvent({
+            name: "booking.request_changed",
+            branchId,
+            payload: {},
+          });
+        }
+      )
       .on(
         "postgres_changes",
         {

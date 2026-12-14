@@ -24,6 +24,7 @@ const crmAvailabilitySchema = z.object({
   bookingMode: z.enum(["walkin", "phone", "home_service", "standard_future"]),
   deliveryType: z.enum(["in_spa", "home_service"]),
   includeDebug: z.boolean().optional(),
+  advisoryOnly: z.boolean().optional(),
 });
 
 async function assertCrmAccess(branchId: string) {
@@ -175,7 +176,8 @@ export async function POST(request: NextRequest) {
 
     // QuickBookingForm only uses `slots` when mode is phone or standard_future
     const needsAlternativeSlots =
-      parsed.data.bookingMode === "phone" || parsed.data.bookingMode === "standard_future";
+      !parsed.data.advisoryOnly &&
+      (parsed.data.bookingMode === "phone" || parsed.data.bookingMode === "standard_future");
 
     const [exactAvailability, slots, unifiedInsight] = await Promise.all([
       resolveExactCrmBookingTime({
@@ -211,7 +213,7 @@ export async function POST(request: NextRequest) {
         deliveryType: parsed.data.deliveryType,
         preferredStaffId: parsed.data.staffId,
         excludeBookingId: authorizedExcludeBookingId,
-        findAlternatives: true,
+        findAlternatives: !parsed.data.advisoryOnly,
       }).catch(() => ({ roomSummary: null, alternatives: [] })),
     ]);
 
