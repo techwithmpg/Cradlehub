@@ -84,6 +84,17 @@ export const recordBookingFollowupSchema = bookingIdSchema.extend({
 });
 
 export const rescheduleBookingSchema = bookingIdSchema.extend({
+  customerNotes: z.string().max(1000).optional(),
+  expected: z
+    .object({
+      date: z.string(),
+      startTime: z.string(),
+      staffId: z.string().nullable(),
+      resourceId: z.string().nullable(),
+      notes: z.string(),
+    })
+    .strict()
+    .optional(),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid booking date"),
   startTime: z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/, "Invalid start time"),
   note: z.string().max(500).optional(),
@@ -404,6 +415,23 @@ export function normalizeActionTime(value: string): string {
 
 export function shortTime(value: string): string {
   return value.slice(0, 5);
+}
+
+function clockMinutes(value: string): number | null {
+  const match = /^(\d{2}):(\d{2})(?::\d{2})?$/.exec(value.trim());
+  if (!match) return null;
+  const hour = Number(match[1]);
+  const minute = Number(match[2]);
+  if (!Number.isInteger(hour) || hour < 0 || hour > 23 || !Number.isInteger(minute) || minute < 0 || minute > 59) {
+    return null;
+  }
+  return hour * 60 + minute;
+}
+
+function formatClockMinutes(totalMinutes: number): string {
+  const hour = Math.floor(totalMinutes / 60);
+  const minute = totalMinutes % 60;
+  return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}:00`;
 }
 
 export async function insertBookingAuditEvent(params: {
@@ -792,6 +820,24 @@ export async function rescheduleBooking(
     booking.metadata && typeof booking.metadata === "object" && !Array.isArray(booking.metadata)
       ? (booking.metadata as Record<string, unknown>)
       : {};
+  const expected = parsed.data.expected;
+  if (
+    expected &&
+    (expected.date !== booking.booking_date ||
+      shortTime(expected.startTime) !== shortTime(currentStartTime) ||
+      expected.staffId !== (booking.staff_id ?? null) ||
+      expected.resourceId !== (booking.resource_id ?? null) ||
+      expected.notes.trim() !== String(currentMetadata.customer_notes ?? "").trim())
+  ) {
+    return {
+      success: false,
+      code: "BOOKING_REVISION_CONFLICT",
+      error: "Another staff member changed this booking. Reopen it before saving.",
+    };
+  }
+  const notesChanged =
+    parsed.data.customerNotes !== undefined &&
+    parsed.data.customerNotes.trim() !== String(currentMetadata.customer_notes ?? "").trim();
   const currentHomeAddressRaw = currentMetadata.home_service_address;
   const currentHomeAddress =
     currentHomeAddressRaw &&
@@ -862,7 +908,7 @@ export async function rescheduleBooking(
     return { success: false, error: "Room assignment does not apply to home-service bookings." };
   }
 
-  if (!scheduleChanged && !addressChanged && !staffChanged && !roomChanged) {
+  if (!scheduleChanged && !addressChanged && !staffChanged && !roomChanged && !notesChanged) {
     return {
       success: false,
       error: "Choose a new date, time, therapist, room, or home-service address before saving.",
@@ -875,14 +921,29 @@ export async function rescheduleBooking(
 
   let nextEndTime = booking.end_time ?? nextStartTime;
   if (scheduleChanged || staffChanged || (roomChanged && !booking.end_time)) {
-    try {
-      nextEndTime = await computeEndTime(nextStartTime, booking.service_id, ctx.supabase);
-    } catch {
-      return {
-        success: false,
-        ...(ctx.allowOwnerCrossBranch === false ? { code: "SERVER_ERROR" } : {}),
-        error: "Could not calculate the new booking end time.",
-      };
+    const startMins = clockMinutes(currentStartTime);
+    const endMins = booking.end_time ? clockMinutes(normalizeActionTime(booking.end_time)) : null;
+    const nextStartMins = clockMinutes(nextStartTime);
+    if (startMins !== null && endMins !== null && endMins > startMins && nextStartMins !== null) {
+      const preservedEndMins = nextStartMins + (endMins - startMins);
+      if (preservedEndMins >= 24 * 60) {
+        return {
+          success: false,
+          ...(ctx.allowOwnerCrossBranch === false ? { code: "SERVER_ERROR" } : {}),
+          error: "The moved booking extends past midnight. Choose an earlier start time.",
+        };
+      }
+      nextEndTime = formatClockMinutes(preservedEndMins);
+    } else {
+      try {
+        nextEndTime = await computeEndTime(nextStartTime, booking.service_id, ctx.supabase);
+      } catch {
+        return {
+          success: false,
+          ...(ctx.allowOwnerCrossBranch === false ? { code: "SERVER_ERROR" } : {}),
+          error: "Could not calculate the new booking end time.",
+        };
+      }
     }
   }
 
@@ -1114,6 +1175,9 @@ export async function rescheduleBooking(
     homeServiceLocation,
   }) as Record<string, unknown>;
 
+  if (parsed.data.customerNotes !== undefined)
+    updatedMetadata.customer_notes = parsed.data.customerNotes.trim() || null;
+
   if (staffChanged && targetStaffId) {
     const previousStaffId = booking.staff_id ?? null;
     const assignmentAudit = Array.isArray(updatedMetadata.assignment_audit)
@@ -1161,12 +1225,33 @@ export async function rescheduleBooking(
     metadata: updatedMetadata as Database["public"]["Tables"]["bookings"]["Update"]["metadata"],
   };
 
-  const { data: updatedRows, error } = await admin
-    .from("bookings")
-    .update(updatePayload)
-    .eq("id", booking.id)
-    .eq("branch_id", booking.branch_id)
-    .select("id");
+  const { data: updatedRows, error } = await (
+    admin as unknown as {
+      rpc: (
+        name: string,
+        args: Record<string, unknown>
+      ) => Promise<{
+        data: { booking_id: string } | null;
+        error: { code?: string; message?: string } | null;
+      }>;
+    }
+  ).rpc("revise_crm_booking_atomic", {
+    p_actor_auth_user_id: ctx.authUserId,
+    p_booking_id: booking.id,
+    p_expected: {
+      booking_date: booking.booking_date,
+      start_time: booking.start_time,
+      end_time: booking.end_time,
+      staff_id: booking.staff_id ?? null,
+      resource_id: booking.resource_id,
+      status: booking.status,
+      booking_progress_status: booking.booking_progress_status,
+      metadata: booking.metadata,
+      driver_id: booking.driver_id ?? null,
+      payment_status: booking.payment_status,
+    },
+    p_patch: updatePayload,
+  });
 
   if (error)
     return {
@@ -1176,42 +1261,20 @@ export async function rescheduleBooking(
         : ctx.allowOwnerCrossBranch === false
           ? { code: "SERVER_ERROR" }
           : {}),
-      error: mapBookingConflictError(error),
+      error: error.message?.includes("BOOKING_REVISION_CONFLICT")
+        ? "Another staff member changed this booking. Reopen it before saving."
+        : error.message?.includes("BOOKING_REVISION_")
+          ? "This booking is already active or dispatched. Use its authorized lifecycle workflow."
+          : mapBookingConflictError(error),
     };
-  if (!updatedRows || updatedRows.length === 0) {
+  if (!updatedRows?.booking_id) {
     return {
       success: false,
       error: "Booking could not be rescheduled. You may not have permission.",
     };
   }
 
-  const previousStaffName = firstRelation(booking.staff)?.full_name ?? "Unassigned";
-  const isOnlyReassignment = staffChanged && !scheduleChanged && !addressChanged && !roomChanged;
-  const auditResult = isOnlyReassignment ? "staff_reassigned" : "rescheduled";
-
-  const auditNote = [
-    scheduleChanged
-      ? `Rescheduled from ${booking.booking_date} ${shortTime(currentStartTime)} to ${nextDate} ${shortTime(nextStartTime)}.`
-      : null,
-    staffChanged
-      ? `Assigned therapist changed from ${previousStaffName}. Reason: ${parsed.data.overrideReason ?? "reschedule_reassignment"}.`
-      : null,
-    roomChanged ? "Room assignment updated." : null,
-    addressChanged ? "Home-service address updated." : null,
-    parsed.data.note?.trim() || null,
-  ]
-    .filter(Boolean)
-    .join(" ");
-
-  await insertBookingAuditEvent({
-    actorId,
-    admin,
-    bookingId: booking.id,
-    fromStatus: booking.status,
-    note: auditNote,
-    result: auditResult,
-    toStatus: booking.status,
-  });
+  // The booking update and audit event were committed together by the revision RPC.
 
   const notifyStaff = shouldNotifyBookingStaff(booking);
   if (staffChanged) {

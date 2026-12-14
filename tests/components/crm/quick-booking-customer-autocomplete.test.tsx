@@ -18,6 +18,14 @@ vi.mock("@/lib/actions/administrative-booking", () => ({
 vi.mock("@/lib/actions/inhouse-booking", () => ({
   createInhouseBookingMultiAction: mocks.createBooking,
 }));
+vi.mock("@/lib/actions/pending-booking-requests", () => ({
+  savePendingBookingRequestAction: vi.fn(async (input: { requestId: string; expectedRevision: number }) => ({
+    ok: true,
+    id: input.requestId,
+    revision: Math.max(1, input.expectedRevision),
+    updatedAt: "2026-12-14T00:00:00Z",
+  })),
+}));
 vi.mock("@/lib/actions/attendance-queue", () => ({
   getAttendanceQueueSuggestionAction: async () => ({ success: true, suggestion: null }),
 }));
@@ -226,7 +234,7 @@ describe("Quick Booking customer name autocomplete", () => {
       target: { value: "Second Guest" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Copy to Guest 2" }));
-    fireEvent.click(screen.getByRole("button", { name: "Save Booking" }));
+    fireEvent.click(screen.getByRole("button", { name: /^(Confirm booking|Confirm \d+ guest\(s\)|Save Booking)$/i }));
     await waitFor(() => expect(mocks.createBooking).toHaveBeenCalledOnce());
     expect(mocks.createBooking.mock.calls[0]?.[0].staffId).toBe("staff-1");
     expect(mocks.createBooking.mock.calls[0]?.[0].customerRequestedTherapist).toBe(false);
@@ -274,7 +282,7 @@ describe("Quick Booking customer name autocomplete", () => {
     expect(screen.queryByRole("tablist", { name: "Guest sessions" })).toBeNull();
     expect(screen.queryByRole("combobox", { name: "Room" })).toBeNull();
     expect(second.getAllByText(/Assigned automatically/).length).toBeGreaterThanOrEqual(1);
-    fireEvent.click(screen.getByRole("button", { name: "Save Booking" }));
+    fireEvent.click(screen.getByRole("button", { name: /^(Confirm booking|Confirm \d+ guest\(s\)|Save Booking)$/i }));
     await waitFor(() => expect(mocks.createBooking).toHaveBeenCalledOnce());
     expect(mocks.createBooking.mock.calls[0]?.[0]).toMatchObject({
       bookingFor: "me_and_others",
@@ -347,7 +355,7 @@ describe("Quick Booking customer name autocomplete", () => {
     expect(
       mocks.fetch.mock.calls.filter(([url]) => String(url).startsWith("/api/customers/search"))
     ).toHaveLength(1);
-    fireEvent.click(screen.getByRole("button", { name: "Save Booking" }));
+    fireEvent.click(screen.getByRole("button", { name: /^(Confirm booking|Confirm \d+ guest\(s\)|Save Booking)$/i }));
     await waitFor(() => expect(mocks.createBooking).toHaveBeenCalled());
     expect(mocks.createBooking.mock.calls[0]?.[0]).toMatchObject({
       branchId: "sm",
@@ -368,7 +376,7 @@ describe("Quick Booking customer name autocomplete", () => {
     const phone = screen.getByPlaceholderText("Phone number") as HTMLInputElement;
     expect(phone.value).toBe("");
     fireEvent.change(phone, { target: { value: "09123456789" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save Booking" }));
+    fireEvent.click(screen.getByRole("button", { name: /^(Confirm booking|Confirm \d+ guest\(s\)|Save Booking)$/i }));
     await waitFor(() => expect(mocks.createBooking).toHaveBeenCalled());
     expect(mocks.createBooking.mock.calls[0]?.[0]).toMatchObject({
       branchId: "sm",
@@ -432,7 +440,7 @@ describe("Quick Booking customer name autocomplete", () => {
     fireEvent.change(screen.getByPlaceholderText("Phone number"), {
       target: { value: "09123456789" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Save Booking" }));
+    fireEvent.click(screen.getByRole("button", { name: /^(Confirm booking|Confirm \d+ guest\(s\)|Save Booking)$/i }));
     await waitFor(() => expect(mocks.createBooking).toHaveBeenCalled());
     expect(mocks.createBooking.mock.calls[0]?.[0]).toMatchObject({
       branchId: "sm",

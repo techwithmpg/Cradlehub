@@ -19,7 +19,11 @@ const mocks = vi.hoisted(() => ({
   assignTherapists: vi.fn(),
   exactTime: vi.fn(),
   businessDate: vi.fn(),
+  prospectiveDriverContext: vi.fn(),
+  scoreDrivers: vi.fn(),
 }));
+vi.mock("@/lib/queries/assignment-recommendations",()=>({buildProspectiveDriverRecommendationContext:mocks.prospectiveDriverContext}));
+vi.mock("@/lib/assignments/recommendation-engine",()=>({scoreDriverCandidates:mocks.scoreDrivers}));
 
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: mocks.admin }));
 vi.mock("@/lib/notifications/create", () => ({
@@ -162,6 +166,8 @@ describe("In-house home-service booking + driver integration", () => {
       warnings: [],
     });
     mocks.assignDriver.mockResolvedValue({ ok: true });
+    mocks.prospectiveDriverContext.mockResolvedValue({});
+    mocks.scoreDrivers.mockReturnValue([{staffId:DRIVER_MV,status:"recommended"}]);
   });
 
   it("validates driverId only for home_service in strict Zod schema", () => {
@@ -234,7 +240,7 @@ describe("In-house home-service booking + driver integration", () => {
     expect(db.client.rpc).not.toHaveBeenCalled();
   });
 
-  it("commits booking and assigns eligible driver cleanly through assignHomeServiceDriver", async () => {
+  it.each(["manual","automatic"] as const)("commits booking with %s eligible driver through the existing dispatch authority", async (driverArrangement) => {
     const createdBookingId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1";
     const createdOrderId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1";
     const db = fakeDatabase({
@@ -304,7 +310,7 @@ describe("In-house home-service booking + driver integration", () => {
       error: null,
     });
 
-    const res = await executeInhouseBookingCreation(basePayload({ driverId: DRIVER_MV }), {
+    const res = await executeInhouseBookingCreation(basePayload({ driverId: driverArrangement === "manual" ? DRIVER_MV : undefined,driverArrangement }), {
       authUserId: "auth-1",
       staff: { id: CRM_STAFF_ID, branch_id: BRANCH_ID, system_role: "crm" },
       staffRole: "crm",

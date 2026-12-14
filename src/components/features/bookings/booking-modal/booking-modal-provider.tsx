@@ -282,7 +282,13 @@ export function AdministrativeBookingModalProvider({
         }}
         size="xl"
         placement="center"
-        ariaLabel={request?.rescheduleBookingId ? "Reschedule booking" : "New booking"}
+        ariaLabel={
+          request?.rescheduleBookingId
+            ? "Reschedule booking"
+            : request?.rebookedFromBookingId
+              ? "Rebook cancelled appointment"
+              : "New booking"
+        }
         showCloseButton={false}
         className={cn(
           "top-0 left-0 h-[100dvh] max-h-[100dvh] w-full max-w-full translate-x-0 translate-y-0 rounded-none border-0 bg-[var(--cs-surface)] sm:top-1/2 sm:left-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl sm:border sm:!h-auto sm:!max-h-[96dvh]",
@@ -293,14 +299,21 @@ export function AdministrativeBookingModalProvider({
       >
         <AdminOverlayBody
           padded={false}
-          className="flex min-h-0 flex-1 flex-col overflow-visible bg-[var(--cs-surface)]"
+          className={cn(
+            "flex min-h-0 flex-1 flex-col bg-[var(--cs-surface)]",
+            !bookingContext || loadingCustomer ? "overflow-y-auto" : "overflow-visible"
+          )}
         >
           {!bookingContext || loadingCustomer ? (
             <div className="flex min-h-[320px] flex-1 flex-col">
               <div className="flex items-center justify-between border-b border-[var(--cs-border)] px-5 py-3">
                 <div>
                   <h2 className="text-[15px] font-bold text-[var(--cs-text)]">
-                    {request?.rescheduleBookingId ? "Reschedule Booking" : "New Booking"}
+                    {request?.rescheduleBookingId
+                      ? "Reschedule Booking"
+                      : request?.rebookedFromBookingId
+                        ? "Rebook Cancelled Appointment"
+                        : "New Booking"}
                   </h2>
                   <p className="text-xs text-[var(--cs-text-muted)]">{branchName}</p>
                 </div>
@@ -343,6 +356,7 @@ export function AdministrativeBookingModalProvider({
           ) : (
             <CrmBookingWorkspace
               key={modalKey}
+              pendingRequest={request?.pendingRequest}
               branchId={branchId}
               branchName={branchName}
               bookingRules={bookingContext.bookingRules}
@@ -360,6 +374,8 @@ export function AdministrativeBookingModalProvider({
               initialHomeServiceAccessNote={request?.homeServiceAccessNote}
               rescheduleBookingId={request?.rescheduleBookingId}
               rescheduleOrderId={request?.rescheduleOrderId}
+              rebookedFromBookingId={request?.rebookedFromBookingId}
+              rebookedGuestName={request?.rebookedGuestName}
               services={bookingContext.services}
               staff={bookingContext.staff}
               resources={bookingContext.resources}
@@ -367,6 +383,7 @@ export function AdministrativeBookingModalProvider({
               onDirtyChange={setDirty}
               onGroupBookingChange={setGroupBooking}
               onCancel={requestClose}
+              onRequestSaved={closeBookingModal}
               onSuccess={(result) => {
                 if (result.driverAssignmentStatus === "attention_required") {
                   toast.warning("Booking created. Driver assignment requires attention.", {
@@ -483,4 +500,3 @@ export function OpenAdministrativeBookingButton({
     </Button>
   );
 }
-

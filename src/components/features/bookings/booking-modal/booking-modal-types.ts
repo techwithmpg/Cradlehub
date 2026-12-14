@@ -11,6 +11,7 @@ import type {
 } from "@/lib/optimization/onsite-availability-adapter";
 import type { ServiceLineQuote } from "@/lib/services/service-line-quote";
 import type { BranchBookingRules } from "@/lib/validations/booking-rules";
+import type { PendingBookingRequest } from "@/lib/bookings/pending-request-contract";
 
 export type CrmBookingMode = "walkin" | "phone" | "standard_future" | "home_service";
 
@@ -72,6 +73,7 @@ export type BookingRulesSummary = Pick<
 >;
 
 export type BookingModalRequest = {
+  pendingRequest?: PendingBookingRequest;
   mode?: AdministrativeBookingMode;
   customerId?: string;
   branchId?: string;
@@ -85,6 +87,8 @@ export type BookingModalRequest = {
   notes?: string;
   rescheduleBookingId?: string;
   rescheduleOrderId?: string | null;
+  rebookedFromBookingId?: string;
+  rebookedGuestName?: string;
   homeServiceAddress?: string;
   homeServiceAccessNote?: string;
 };
@@ -102,6 +106,7 @@ export type BookingSuccessResult = {
 };
 
 export type CrmBookingWorkspaceProps = {
+  pendingRequest?: PendingBookingRequest;
   branchId: string;
   branchName: string;
   bookingRules: BookingRulesSummary;
@@ -120,11 +125,14 @@ export type CrmBookingWorkspaceProps = {
   initialHomeServiceAccessNote?: string;
   rescheduleBookingId?: string;
   rescheduleOrderId?: string | null;
+  rebookedFromBookingId?: string;
+  rebookedGuestName?: string;
   services: BookingServiceOption[];
   staff: BookingStaffOption[];
   resources: BookingResourceOption[];
   successBehavior?: "redirect" | "stay";
   onCancel?: () => void;
+  onRequestSaved?: () => void;
   onSuccess?: (result: BookingSuccessResult) => void;
   onDirtyChange?: (dirty: boolean) => void;
   onGroupBookingChange?: (groupBooking: boolean) => void;

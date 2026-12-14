@@ -143,6 +143,12 @@ export function BookingCustomerSection({ state }: BookingCustomerSectionProps) {
         <h3 className="text-xs font-bold tracking-wide text-[var(--cs-text)] uppercase">
           Customer
         </h3>
+        {state.rebookedFromBookingId ? (
+          <p className="w-full rounded-md border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-950">
+            Rebooking from cancelled appointment — creates a fresh booking and payment record while preserving organizer
+            {state.rebookedGuestName ? ` and guest (${state.rebookedGuestName})` : ""} identity.
+          </p>
+        ) : null}
         {loadingCustomerIdentity ? (
           <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#1F4E33]">
             <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />

@@ -313,14 +313,26 @@ export function BookingSummaryPanel({ state }: BookingSummaryPanelProps) {
                   .map((svc) => quotedService(guest.id, svc));
                 const guestTotal = guestServices.reduce((sum, svc) => sum + svc.price, 0);
                 const guestStaff = provisionalGuestStaff.get(guest.id);
+                const isAlreadyBooked = state.confirmedAttendeeIds.includes(guest.id);
+                const isSelectedForConfirmation = state.confirmationGuests.some(
+                  (selected) => selected.id === guest.id
+                );
                 return (
                   <div
                     key={guest.id}
-                    className="rounded-lg border border-[var(--cs-border)] bg-[var(--cs-surface)] px-2.5 py-1.5 text-xs"
+                    className={cn(
+                      "rounded-lg border border-[var(--cs-border)] bg-[var(--cs-surface)] px-2.5 py-1.5 text-xs",
+                      isAlreadyBooked && "opacity-70"
+                    )}
                   >
                     <div className="flex items-baseline justify-between gap-2">
                       <span className="truncate font-semibold text-[var(--cs-text)]">
                         {overallIdx + 1}. {guest.name?.trim() || `Guest ${overallIdx + 1}`}
+                        {isAlreadyBooked
+                          ? " · Booked"
+                          : !isSelectedForConfirmation
+                            ? " · Pending"
+                            : ""}
                       </span>
                       <span className="shrink-0 font-semibold tabular-nums text-[var(--cs-text)]">
                         {formatCurrency(guestTotal)}
@@ -357,7 +369,13 @@ export function BookingSummaryPanel({ state }: BookingSummaryPanelProps) {
         <div className="flex items-baseline justify-between gap-2">
           <div>
             <p className="text-xs font-semibold text-[var(--cs-text)]">Total amount</p>
-            <p className="text-[11px] text-[var(--cs-text-muted)]">Provisional until Save</p>
+            <p className="text-[11px] text-[var(--cs-text-muted)]">
+              {groupBooking &&
+              (state.confirmedAttendeeIds.length > 0 ||
+                state.confirmationGuests.length !== attendeeDrafts.length)
+                ? `Selected ${state.confirmationGuests.length} guest(s) · Provisional until Save`
+                : "Provisional until Save"}
+            </p>
           </div>
           <p className="text-base font-bold tabular-nums text-[#1F4E33]">
             {formatCurrency(grandTotal)}

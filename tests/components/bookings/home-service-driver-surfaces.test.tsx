@@ -33,6 +33,14 @@ vi.mock("sonner", () => ({
 vi.mock("@/lib/actions/inhouse-booking", () => ({
   createInhouseBookingMultiAction: uiMocks.createBooking,
 }));
+vi.mock("@/lib/actions/pending-booking-requests", () => ({
+  savePendingBookingRequestAction: vi.fn(async (input: { requestId: string; expectedRevision: number }) => ({
+    ok: true,
+    id: input.requestId,
+    revision: Math.max(1, input.expectedRevision),
+    updatedAt: "2026-12-14T00:00:00Z",
+  })),
+}));
 vi.mock("@/lib/actions/assignment-recommendations", () => ({
   getProspectiveDriverRecommendationsAction: uiMocks.prospectiveDrivers,
   getAssignmentRecommendationsAction: vi.fn(),
@@ -272,7 +280,7 @@ describe("Home-service driver UI in QuickBookingForm & Cradle Intake", () => {
     });
 
     const select = screen.getByLabelText("Home-service driver") as HTMLSelectElement;
-    expect(select.value).toBe("");
+    expect(select.value).toBe("__automatic__");
 
     await waitFor(() => {
       expect(screen.getByText(/malcom patem · Available for selected time/i)).toBeTruthy();
@@ -330,7 +338,7 @@ describe("Home-service driver UI in QuickBookingForm & Cradle Intake", () => {
       target: { value: DRIVER_MV },
     });
 
-    fireEvent.click(screen.getByRole("button", { name: /Save Booking/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^(Confirm booking|Confirm \d+ guest\(s\)|Save Booking)$/i }));
 
     await waitFor(() => {
       expect(screen.getByTestId("driver-assignment-attention-card")).toBeTruthy();
@@ -341,7 +349,7 @@ describe("Home-service driver UI in QuickBookingForm & Cradle Intake", () => {
 
     expect(uiMocks.createBooking).toHaveBeenCalledTimes(1);
     expect(
-      (screen.getByRole("button", { name: /Save Booking/i }) as HTMLButtonElement).disabled
+      (screen.getByRole("button", { name: /^(Confirm booking|Confirm \d+ guest\(s\)|Save Booking)$/i }) as HTMLButtonElement).disabled
     ).toBe(true);
 
     fireEvent.click(screen.getByRole("button", { name: /Retry Driver Assignment/i }));

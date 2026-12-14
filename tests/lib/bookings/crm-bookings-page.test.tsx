@@ -21,7 +21,6 @@ vi.mock("@/lib/queries/bookings", () => ({
 vi.mock("@/lib/engine/slot-time", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/engine/slot-time")>()),
   getBranchBusinessDate: () => "2026-10-13",
-
 }));
 vi.mock("@/app/(dashboard)/crm/waitlist/actions", () => ({
   getWaitlistAction: vi.fn(async () => ({ ok: true, data: [] })),
@@ -59,11 +58,7 @@ function adminLookup(row: { booking_date: string; branch_id: string } | null) {
   query.select.mockReturnValue(query);
   query.eq.mockReturnValue(query);
   mocks.admin.mockReturnValue({
-    from: vi.fn((table: string) =>
-      table === "waitlist_requests"
-        ? waitlistQuery()
-        : query
-    ),
+    from: vi.fn((table: string) => (table === "waitlist_requests" ? waitlistQuery() : query)),
   });
   return query;
 }
@@ -86,7 +81,7 @@ describe("CRM Bookings date context", () => {
     });
     expect(query.eq).toHaveBeenCalledWith("branch_id", "branch-a");
     expect(mocks.schedule).toHaveBeenCalledWith("branch-a", "2026-10-16");
-    expect(page.props.children.props.initialData.date).toBe("2026-10-16");
+    expect(page.props.children[1].props.initialData.date).toBe("2026-10-16");
   });
 
   it("does not resolve a cross-branch booking date", async () => {
@@ -143,7 +138,7 @@ describe("CRM Bookings date context", () => {
     });
     const page = await CrmBookingsPage({ searchParams: Promise.resolve({ tab: "upcoming" }) });
     expect(mocks.orderLines).toHaveBeenCalledWith("branch-a", ["order-1"]);
-    expect(page.props.children.props.initialData.bookings).toEqual([
+    expect(page.props.children[1].props.initialData.bookings).toEqual([
       expect.objectContaining({ id: "line-1", order_total_amount: 2400, order_amount_paid: 800 }),
       expect.objectContaining({ id: "line-2", order_total_amount: 2400, order_amount_paid: 800 }),
     ]);
@@ -164,9 +159,9 @@ describe("CRM Bookings date context", () => {
     });
     expect(mocks.upcoming).toHaveBeenCalledWith("branch-a", "2026-10-13");
     expect(mocks.schedule).toHaveBeenCalledWith("branch-a", "2026-10-30");
-    expect(page.props.children.props.initialData.bookings).toContainEqual(
+    expect(page.props.children[1].props.initialData.bookings).toContainEqual(
       expect.objectContaining({ id: "far-future" })
     );
-    expect(page.props.children.props.initialData.selectedOutsideWindow).toBe(true);
+    expect(page.props.children[1].props.initialData.selectedOutsideWindow).toBe(true);
   });
 });

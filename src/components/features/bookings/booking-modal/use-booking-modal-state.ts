@@ -3,25 +3,25 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import {
-  rescheduleBookingAction,
-  updateBookingNotesAction,
-} from "@/app/(dashboard)/crm/bookings/actions";
-import {
-  getPlacesComponentsForResult,
-} from "./booking-location-helpers";
+import { rescheduleBookingAction } from "@/app/(dashboard)/crm/bookings/actions";
+import { getPlacesComponentsForResult } from "./booking-location-helpers";
 import type { PlaceSelectResult } from "@/components/public/places-autocomplete";
 import { getAdministrativeBookingCustomerPrefillAction } from "@/lib/actions/administrative-booking";
 import { getProspectiveDriverRecommendationsAction } from "@/lib/actions/assignment-recommendations";
 import { getAttendanceQueueSuggestionAction } from "@/lib/actions/attendance-queue";
 import { assignBookingDriverAction } from "@/lib/actions/driver-actions";
 import { createInhouseBookingMultiAction } from "@/lib/actions/inhouse-booking";
+import { savePendingBookingRequestAction } from "@/lib/actions/pending-booking-requests";
 import type { ScoredStaff } from "@/lib/assignments/recommendation-engine";
 import { parseBookingTime } from "@/lib/bookings/booking-clock-time";
 import { notifyBookingsChanged } from "@/lib/bookings/bookings-client-events";
+import { emitWorkspaceDomainEvent } from "@/components/features/dashboard/workspace-domain-events";
 import type { BookingOrderAttendeeInput } from "@/lib/bookings/booking-order-contract";
 import { isConsultationOnlyService } from "@/lib/bookings/consultation-only-service";
-import type { CrmNextBestAlternative, CrmRoomCapacitySummary } from "@/lib/optimization/onsite-availability-adapter";
+import type {
+  CrmNextBestAlternative,
+  CrmRoomCapacitySummary,
+} from "@/lib/optimization/onsite-availability-adapter";
 import type { ServiceLineQuote } from "@/lib/services/service-line-quote";
 import {
   addDaysYmd,
@@ -101,6 +101,35 @@ async function requestCrmAvailability(params: {
 }
 
 export function useBookingModalState(props: CrmBookingWorkspaceProps) {
+  const pendingInput = props.pendingRequest?.input;
+  const seededProps = pendingInput
+    ? {
+        ...props,
+        initialMode:
+          pendingInput.crmBookingMode ??
+          (pendingInput.type === "home_service" ? ("home_service" as const) : ("walkin" as const)),
+        initialCustomer: pendingInput.customerId
+          ? {
+              id: pendingInput.customerId,
+              fullName: pendingInput.fullName,
+              phone: pendingInput.phone ?? "",
+              email: pendingInput.email ?? null,
+            }
+          : null,
+        initialName: pendingInput.fullName,
+        initialPhone: pendingInput.phone,
+        initialServiceId: pendingInput.attendees?.[0]?.serviceIds[0] ?? pendingInput.serviceIds[0],
+        initialStaffId: pendingInput.staffId,
+        initialDriverId: pendingInput.driverId ?? "",
+        initialResourceId: pendingInput.resourceId ?? "",
+        initialDate: pendingInput.date,
+        initialTime: pendingInput.startTime,
+        initialNotes: pendingInput.notes,
+        initialHomeServiceAddress:
+          pendingInput.homeServiceAddress ?? pendingInput.homeServiceFormattedAddress,
+        initialHomeServiceAccessNote: pendingInput.homeServiceAccessNote,
+      }
+    : props;
   const {
     branchId,
     branchName,
@@ -120,6 +149,8 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
     initialHomeServiceAccessNote = "",
     rescheduleBookingId,
     rescheduleOrderId,
+    rebookedFromBookingId,
+    rebookedGuestName,
     services,
     staff,
     resources,
@@ -128,7 +159,7 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
     onSuccess,
     onDirtyChange,
     onGroupBookingChange,
-  } = props;
+  } = seededProps;
 
   const router = useRouter();
   const formId = useId();
@@ -164,13 +195,39 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
   const [emailExpanded, setEmailExpanded] = useState(Boolean(initialCustomer?.email));
 
   // Guests & services
-  const [selectedServiceIds, setSelectedServiceIds] = useState<string[]>(() =>
-    initialServiceId ? [initialServiceId] : []
+  const [selectedServiceIds, setSelectedServiceIds] = useState<string[]>(
+    () =>
+      pendingInput?.attendees?.[0]?.serviceIds ??
+      pendingInput?.serviceIds ??
+      (initialServiceId ? [initialServiceId] : [])
   );
   const [lineQuotes, setLineQuotes] = useState<Record<string, ServiceLineQuote>>({});
-  const [firstAttendeeId] = useState(() => crypto.randomUUID());
-  const [additionalGuests, setAdditionalGuests] = useState<BookingOrderAttendeeInput[]>([]);
-  const [activeGuestId, setActiveGuestId] = useState(firstAttendeeId);
+  const [firstAttendeeId] = useState(() => pendingInput?.attendees?.[0]?.id ?? crypto.randomUUID());
+  const savedLineRequests = useMemo(
+    () =>
+      pendingInput?.attendees
+        ? Object.fromEntries(
+            pendingInput.attendees.flatMap((guest) =>
+              (guest.serviceLines ?? []).map((line) => [`${guest.id}:${line.serviceId}`, line])
+            )
+          )
+        : Object.fromEntries(
+            (pendingInput?.serviceLines ?? []).map((line) => [
+              `${firstAttendeeId}:${line.serviceId}`,
+              line,
+            ])
+          ),
+    [pendingInput, firstAttendeeId]
+  );
+  const [additionalGuests, setAdditionalGuests] = useState<BookingOrderAttendeeInput[]>(
+    () => pendingInput?.attendees?.slice(1) ?? []
+  );
+  const [activeGuestId, setActiveGuestId] = useState(
+    () =>
+      pendingInput?.attendees?.find(
+        (guest) => !(props.pendingRequest?.confirmedAttendeeIds ?? []).includes(guest.id)
+      )?.id ?? firstAttendeeId
+  );
   const [durationEditorServiceByGuest, setDurationEditorServiceByGuest] = useState<
     Record<string, string>
   >({});
@@ -185,7 +242,9 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
   const [therapistSelectionMode, setTherapistSelectionMode] = useState<"automatic" | "manual">(
     initialStaffId ? "manual" : "automatic"
   );
-  const [customerRequestedTherapist, setCustomerRequestedTherapist] = useState(false);
+  const [customerRequestedTherapist, setCustomerRequestedTherapist] = useState(
+    pendingInput?.customerRequestedTherapist ?? false
+  );
   const [resourceId, setResourceId] = useState(initialResourceId);
 
   // Availability & suggestions
@@ -196,7 +255,21 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
     Record<string, CrmProviderAvailability[]>
   >({});
   const [guestAvailabilityPending, setGuestAvailabilityPending] = useState(false);
-  const [guestSelectedStaffIds, setGuestSelectedStaffIds] = useState<Record<string, string>>({});
+  const [guestSelectedStaffIds, setGuestSelectedStaffIds] = useState<Record<string, string>>(() =>
+    Object.fromEntries(
+      (pendingInput?.attendees ?? []).map((guest) => [guest.id, guest.staffId ?? ""])
+    )
+  );
+  const [guestStartTimes, setGuestStartTimes] = useState<Record<string, string>>(() =>
+    Object.fromEntries(
+      (pendingInput?.attendees ?? []).map((guest) => [guest.id, guest.startTime ?? ""])
+    )
+  );
+  const [guestResourceIds, setGuestResourceIds] = useState<Record<string, string>>(() =>
+    Object.fromEntries(
+      (pendingInput?.attendees ?? []).map((guest) => [guest.id, guest.resourceId ?? ""])
+    )
+  );
   const [availableTimeSlots, setAvailableTimeSlots] = useState<string[]>([]);
   const [roomSummary, setRoomSummary] = useState<CrmRoomCapacitySummary | null>(null);
   const [nextBestAlternatives, setNextBestAlternatives] = useState<CrmNextBestAlternative[]>([]);
@@ -207,9 +280,26 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
 
   // Home service location, distance & driver
   const [homeServiceAddress, setHomeServiceAddress] = useState(initialHomeServiceAddress);
-  const [homeServicePlace, setHomeServicePlace] = useState<PlaceSelectResult | null>(null);
-  const [homeServiceBarangay, setHomeServiceBarangay] = useState("");
-  const [homeServiceCity, setHomeServiceCity] = useState("");
+  const [homeServicePlace, setHomeServicePlace] = useState<PlaceSelectResult | null>(() =>
+    pendingInput?.homeServicePlaceId &&
+    typeof pendingInput.homeServiceLat === "number" &&
+    typeof pendingInput.homeServiceLng === "number"
+      ? {
+          placeId: pendingInput.homeServicePlaceId,
+          lat: pendingInput.homeServiceLat,
+          lng: pendingInput.homeServiceLng,
+          formattedAddress:
+            pendingInput.homeServiceFormattedAddress ?? pendingInput.homeServiceAddress ?? "",
+          addressComponents: pendingInput.homeServiceAddressComponents ?? [],
+          mapUrl: pendingInput.homeServiceMapUrl ?? "",
+          source: "google_places",
+        }
+      : null
+  );
+  const [homeServiceBarangay, setHomeServiceBarangay] = useState(
+    pendingInput?.homeServiceBarangay ?? ""
+  );
+  const [homeServiceCity, setHomeServiceCity] = useState(pendingInput?.homeServiceCity ?? "");
   const [homeServiceAccessNote, setHomeServiceAccessNote] = useState(initialHomeServiceAccessNote);
   const [placesStatus, setPlacesStatus] = useState<
     "idle" | "missing_key" | "loading" | "ready" | "failed" | "place_missing_coordinates"
@@ -223,10 +313,14 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
   const [savedCustomerPlaces, setSavedCustomerPlaces] = useState<SavedCustomerPlace[]>([]);
 
   const [driverId, setDriverId] = useState(initialDriverId ?? "");
+  const [driverArrangement,setDriverArrangement]=useState<"automatic"|"manual"|"later">(
+    pendingInput?.driverArrangement ?? (initialDriverId ? "manual" : "automatic"));
   const [driverRecommendations, setDriverRecommendations] = useState<ScoredStaff[]>([]);
   const [driverLoading, setDriverLoading] = useState(false);
   const [driverFetchError, setDriverFetchError] = useState("");
-  const [pendingDriverRetry, setPendingDriverRetry] = useState<PendingDriverRetryState | null>(null);
+  const [pendingDriverRetry, setPendingDriverRetry] = useState<PendingDriverRetryState | null>(
+    null
+  );
   const driverRequestSeq = useRef(0);
 
   // Payment, errors & submission
@@ -236,12 +330,17 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
   const [formError, setFormError] = useState("");
   const [formDiagnostic, setFormDiagnostic] = useState<BookingFailureDiagnostic | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const mutationInFlight = useRef(false);
+  const pendingIdentity = useRef({
+    id: props.pendingRequest?.id ?? crypto.randomUUID(),
+    revision: props.pendingRequest?.revision ?? 0,
+  });
+  const [pendingSaveMessage, setPendingSaveMessage] = useState("");
   const [slotChecking, setSlotChecking] = useState(false);
 
   const submissionKey = useRef<{ fingerprint: string; key: string } | null>(null);
-  const [unresolvedSubmission, setUnresolvedSubmission] = useState<UnresolvedSubmissionState | null>(
-    null
-  );
+  const [unresolvedSubmission, setUnresolvedSubmission] =
+    useState<UnresolvedSubmissionState | null>(null);
 
   const groupBooking = additionalGuests.length > 0;
   const attendeeDrafts = useMemo<BookingOrderAttendeeInput[]>(
@@ -256,8 +355,66 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
     ],
     [firstAttendeeId, fullName, selectedServiceIds, additionalGuests]
   );
+  const [extraConfirmedAttendeeIds, setExtraConfirmedAttendeeIds] = useState<string[]>([]);
+  const confirmedAttendeeIds = useMemo(
+    () => [
+      ...new Set([
+        ...(props.pendingRequest?.confirmedAttendeeIds ?? []),
+        ...extraConfirmedAttendeeIds,
+      ]),
+    ],
+    [extraConfirmedAttendeeIds, props.pendingRequest]
+  );
+  const [selectedConfirmationIds,setSelectedConfirmationIds]=useState<string[]|null>(null);
+  const confirmationGuests=useMemo(()=>attendeeDrafts.filter((guest)=>!confirmedAttendeeIds.includes(guest.id) &&
+    (selectedConfirmationIds===null || selectedConfirmationIds.includes(guest.id))),[attendeeDrafts,confirmedAttendeeIds,selectedConfirmationIds]);
+  function setConfirmationGuestChecked(id:string,checked:boolean) {
+    const current=confirmationGuests.map((guest)=>guest.id);
+    setSelectedConfirmationIds(checked?[...new Set([...current,id])]:current.filter((value)=>value!==id));
+  }
 
-  const visibleSummaryPage = Math.min(summaryGuestPage, Math.max(0, Math.ceil(attendeeDrafts.length / 2) - 1));
+  useEffect(() => {
+    if (!pendingInput) return;
+    const controller = new AbortController();
+    const byService = [...new Set(Object.values(savedLineRequests).map((line) => line.serviceId))];
+    void Promise.allSettled(
+      byService.map(async (serviceId) => {
+        const response = await fetch("/api/booking/service-line-quotes", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            branchId,
+            serviceId,
+            audience: "crm",
+            deliveryMode: pendingInput.deliveryType ?? "in_spa",
+          }),
+          signal: controller.signal,
+        });
+        if (!response.ok) throw new Error("Saved service durations require review.");
+        const result = (await response.json()) as { options: ServiceLineQuote[] };
+        if (controller.signal.aborted) return;
+        setLineQuotes((current) => {
+          const next = { ...current };
+          for (const [key, line] of Object.entries(savedLineRequests)) {
+            if (line.serviceId !== serviceId || next[key]) continue;
+            const quote = result.options.find(
+              (option) =>
+                option.selectedDurationMinutes === line.requestedDurationMinutes &&
+                (!line.expectedQuoteVersion || option.quoteVersion === line.expectedQuoteVersion)
+            );
+            if (quote) next[key] = quote;
+          }
+          return next;
+        });
+      })
+    );
+    return () => controller.abort();
+  }, [pendingInput, branchId, savedLineRequests]);
+
+  const visibleSummaryPage = Math.min(
+    summaryGuestPage,
+    Math.max(0, Math.ceil(attendeeDrafts.length / 2) - 1)
+  );
   const allSelectedServiceIds = useMemo(
     () => [...new Set(attendeeDrafts.flatMap((attendee) => attendee.serviceIds))],
     [attendeeDrafts]
@@ -310,14 +467,14 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
   const groupServices = useMemo(
     () =>
       groupBooking
-        ? attendeeDrafts.flatMap((attendee) =>
+        ? confirmationGuests.flatMap((attendee) =>
             attendee.serviceIds
               .map((id) => services.find((service) => service.id === id))
               .filter((service): service is BookingServiceOption => Boolean(service))
               .map((service) => quotedService(attendee.id, service))
           )
         : selectedQuotedServices,
-    [attendeeDrafts, groupBooking, quotedService, selectedQuotedServices, services]
+    [confirmationGuests, groupBooking, quotedService, selectedQuotedServices, services]
   );
 
   const groupTotalPrice = groupServices.reduce((sum, service) => sum + service.price, 0);
@@ -330,7 +487,7 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
 
   const groupMaxDurationMinutes = useMemo(() => {
     if (!groupBooking) return totalDurationMinutes > 0 ? totalDurationMinutes : 60;
-    const durations = attendeeDrafts.map((attendee) =>
+    const durations = confirmationGuests.map((attendee) =>
       attendee.serviceIds.reduce((sum, id) => {
         const svc = services.find((service) => service.id === id);
         if (!svc) return sum;
@@ -339,7 +496,7 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
       }, 0)
     );
     return Math.max(...durations, 60);
-  }, [attendeeDrafts, groupBooking, lineQuotes, services, totalDurationMinutes]);
+  }, [confirmationGuests, groupBooking, lineQuotes, services, totalDurationMinutes]);
 
   const selectedStaff = staff.find((member) => member.id === staffId) ?? null;
   const selectedResource = resources.find((resource) => resource.id === resourceId) ?? null;
@@ -371,20 +528,29 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
         attendee.id === firstAttendeeId
           ? providerAvailability
           : (guestProviderAvailability[attendee.id] ?? []);
-      const exactId = attendee.id === firstAttendeeId ? staffId : guestSelectedStaffIds[attendee.id];
+      const exactId =
+        attendee.id === firstAttendeeId ? staffId : guestSelectedStaffIds[attendee.id];
       const provisional = exactId
         ? providers.find((provider) => provider.staffId === exactId && provider.selectable)
         : (providers.find(
             (provider) =>
               provider.selectable && provider.recommended && !reserved.has(provider.staffId)
-          ) ?? providers.find((provider) => provider.selectable && !reserved.has(provider.staffId)));
+          ) ??
+          providers.find((provider) => provider.selectable && !reserved.has(provider.staffId)));
       if (provisional) {
         map.set(attendee.id, provisional);
         reserved.add(provisional.staffId);
       }
     }
     return map;
-  }, [attendeeDrafts, firstAttendeeId, guestProviderAvailability, guestSelectedStaffIds, providerAvailability, staffId]);
+  }, [
+    attendeeDrafts,
+    firstAttendeeId,
+    guestProviderAvailability,
+    guestSelectedStaffIds,
+    providerAvailability,
+    staffId,
+  ]);
 
   const therapistPrerequisitesReady =
     selectedServiceIds.length > 0 && Boolean(date) && Boolean(time);
@@ -577,7 +743,9 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
               addressComponents.push({
                 long_name: component.long_name,
                 short_name: component.short_name,
-                types: component.types.filter((value): value is string => typeof value === "string"),
+                types: component.types.filter(
+                  (value): value is string => typeof value === "string"
+                ),
               });
             }
           }
@@ -624,7 +792,9 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
       bookingDate: date,
       startTime: parsedTime.value.canonicalTime,
       durationMinutes: Math.max(15, groupMaxDurationMinutes || 60),
-      attendeeCount: groupBooking ? Math.max(1, attendeeDrafts.length) : 1,
+      attendeeCount: groupBooking
+        ? Math.max(1, confirmationGuests.length || attendeeDrafts.length)
+        : 1,
     })
       .then((res) => {
         if (seq !== driverRequestSeq.current) return;
@@ -651,6 +821,7 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
     time,
     groupMaxDurationMinutes,
     groupBooking,
+    confirmationGuests.length,
     attendeeDrafts.length,
     homeServicePlace?.placeId,
   ]);
@@ -685,9 +856,11 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
         serviceLines: selectedServiceIds.map((serviceId) => ({
           serviceId,
           requestedDurationMinutes:
-            lineQuotes[`${firstAttendeeId}:${serviceId}`]?.selectedDurationMinutes,
+            lineQuotes[`${firstAttendeeId}:${serviceId}`]?.selectedDurationMinutes ??
+            savedLineRequests[`${firstAttendeeId}:${serviceId}`]?.requestedDurationMinutes,
           expectedQuoteVersion:
             lineQuotes[`${firstAttendeeId}:${serviceId}`]?.quoteVersion ??
+            savedLineRequests[`${firstAttendeeId}:${serviceId}`]?.expectedQuoteVersion ??
             services.find((service) => service.id === serviceId)?.quoteVersion,
         })),
         date,
@@ -787,6 +960,7 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
     isHomeService,
     isPhoneFuture,
     lineQuotes,
+    savedLineRequests,
     mode,
     rescheduleBookingId,
     selectedServiceIds,
@@ -819,13 +993,15 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
             serviceLines: guest.serviceIds.map((serviceId) => ({
               serviceId,
               requestedDurationMinutes:
-                lineQuotes[`${guest.id}:${serviceId}`]?.selectedDurationMinutes,
+                lineQuotes[`${guest.id}:${serviceId}`]?.selectedDurationMinutes ??
+                savedLineRequests[`${guest.id}:${serviceId}`]?.requestedDurationMinutes,
               expectedQuoteVersion:
                 lineQuotes[`${guest.id}:${serviceId}`]?.quoteVersion ??
+                savedLineRequests[`${guest.id}:${serviceId}`]?.expectedQuoteVersion ??
                 services.find((service) => service.id === serviceId)?.quoteVersion,
             })),
             date,
-            time,
+            time: guestStartTimes[guest.id] || time,
             excludeBookingId: rescheduleBookingId || undefined,
             bookingMode: mode,
             deliveryType: isHomeService ? "home_service" : "in_spa",
@@ -859,11 +1035,13 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
   }, [
     activeGuestId,
     additionalGuests,
+    guestStartTimes,
     branchId,
     date,
     groupBooking,
     isHomeService,
     lineQuotes,
+    savedLineRequests,
     mode,
     rescheduleBookingId,
     services,
@@ -1117,7 +1295,13 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
   }
 
   function removeGuest(id: string) {
-    if (activeGuestId === id) setActiveGuestId(firstAttendeeId);
+    if (confirmedAttendeeIds.includes(id)) return;
+    if (activeGuestId === id) {
+      const nextActive = attendeeDrafts.find(
+        (guest) => guest.id !== id && !confirmedAttendeeIds.includes(guest.id)
+      );
+      setActiveGuestId(nextActive?.id ?? firstAttendeeId);
+    }
     setSummaryGuestPage(0);
     setLineQuotes((current) =>
       Object.fromEntries(Object.entries(current).filter(([key]) => !key.startsWith(`${id}:`)))
@@ -1132,6 +1316,7 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
   }
 
   function returnToSingleBooking() {
+    if (confirmedAttendeeIds.length > 0) return;
     setActiveGuestId(firstAttendeeId);
     setSummaryGuestPage(0);
     setAdditionalGuests([]);
@@ -1167,6 +1352,7 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
   }
 
   function clearBookingGuests() {
+    if (confirmedAttendeeIds.length > 0) return;
     setActiveGuestId(firstAttendeeId);
     setSummaryGuestPage(0);
     setSelectedServiceIds([]);
@@ -1347,6 +1533,20 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
 
   function validate(): BookingFieldErrors {
     const nextErrors: BookingFieldErrors = {};
+    if (
+      Object.entries(savedLineRequests).some(
+        ([key, line]) =>
+          line.requestedDurationMinutes !== undefined &&
+          !lineQuotes[key] &&
+          confirmationGuests.some(
+            (guest) =>
+              key === `${guest.id}:${line.serviceId}` && guest.serviceIds.includes(line.serviceId)
+          )
+      )
+    ) {
+      nextErrors.service =
+        "Review saved service durations and current prices before confirming. Your pending request remains saved.";
+    }
     if (!fullName.trim()) nextErrors.fullName = "Enter the customer's name.";
     const isWalkIn = mode === "walkin";
     if (isWalkIn) {
@@ -1393,9 +1593,10 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
     if (!date) nextErrors.date = "Choose a valid date and time.";
     if (!time) nextErrors.time = "Choose a valid date and time.";
 
-    if (groupBooking && customerRequestedTherapist) {
+    if (groupBooking && confirmationGuests.length===0) nextErrors.service="Select at least one unconfirmed guest to confirm.";
+    if (groupBooking && confirmationGuests.length > 1 && customerRequestedTherapist) {
       nextErrors.staffId =
-        "Exact therapist allocation is unsupported for group bookings. Proceed with a non-guaranteed preference after customer agreement, or return to single booking.";
+        "Exact therapist allocation is unsupported for group bookings. Proceed with a non-guaranteed preference or return to single booking.";
     } else if (hasConsultationService && !staffId) {
       nextErrors.staffId = "Select a coordinating provider for this package.";
     } else if (!groupBooking && therapistSelectionMode === "manual" && !staffId) {
@@ -1435,9 +1636,11 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
       serviceLines: selectedServiceIds.map((serviceId) => ({
         serviceId,
         requestedDurationMinutes:
-          lineQuotes[`${firstAttendeeId}:${serviceId}`]?.selectedDurationMinutes,
+          lineQuotes[`${firstAttendeeId}:${serviceId}`]?.selectedDurationMinutes ??
+          savedLineRequests[`${firstAttendeeId}:${serviceId}`]?.requestedDurationMinutes,
         expectedQuoteVersion:
           lineQuotes[`${firstAttendeeId}:${serviceId}`]?.quoteVersion ??
+          savedLineRequests[`${firstAttendeeId}:${serviceId}`]?.expectedQuoteVersion ??
           services.find((service) => service.id === serviceId)?.quoteVersion,
       })),
       date: availabilityDate,
@@ -1489,38 +1692,52 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
 
   function buildBookingInputDraft() {
     return {
+      ...pendingInput,
       branchId,
+      ...(groupBooking ? {confirmAttendeeIds:confirmationGuests.map((guest)=>guest.id)}:{}),
       customerId: selectedCustomer?.id,
       serviceIds: groupBooking ? allSelectedServiceIds : selectedServiceIds,
       ...(!groupBooking && {
         serviceLines: selectedServiceIds.map((serviceId) => ({
           serviceId,
           requestedDurationMinutes:
-            lineQuotes[`${firstAttendeeId}:${serviceId}`]?.selectedDurationMinutes,
+            lineQuotes[`${firstAttendeeId}:${serviceId}`]?.selectedDurationMinutes ??
+            savedLineRequests[`${firstAttendeeId}:${serviceId}`]?.requestedDurationMinutes,
           expectedQuoteVersion:
             lineQuotes[`${firstAttendeeId}:${serviceId}`]?.quoteVersion ??
+            savedLineRequests[`${firstAttendeeId}:${serviceId}`]?.expectedQuoteVersion ??
             services.find((service) => service.id === serviceId)?.quoteVersion,
         })),
       }),
       ...(groupBooking && {
         bookingFor: "me_and_others" as const,
-        attendees: attendeeDrafts.map((attendee) => ({
+        attendees: attendeeDrafts.map((attendee) => confirmedAttendeeIds.includes(attendee.id)
+          ? pendingInput!.attendees!.find((guest)=>guest.id===attendee.id)! : ({
           id: attendee.id,
           name: attendee.name?.trim() ?? "",
           isOrganizer: attendee.isOrganizer ?? false,
           serviceIds: attendee.serviceIds,
+          staffId:
+            (attendee.id === firstAttendeeId ? staffId : guestSelectedStaffIds[attendee.id]) ||
+            undefined,
+          resourceId: guestResourceIds[attendee.id] || undefined,
+          startTime: guestStartTimes[attendee.id]
+            ? normalizeClockTime(guestStartTimes[attendee.id]!)
+            : undefined,
           serviceLines: attendee.serviceIds.map((serviceId) => ({
             serviceId,
             requestedDurationMinutes:
-              lineQuotes[`${attendee.id}:${serviceId}`]?.selectedDurationMinutes,
+              lineQuotes[`${attendee.id}:${serviceId}`]?.selectedDurationMinutes ??
+              savedLineRequests[`${attendee.id}:${serviceId}`]?.requestedDurationMinutes,
             expectedQuoteVersion:
               lineQuotes[`${attendee.id}:${serviceId}`]?.quoteVersion ??
+              savedLineRequests[`${attendee.id}:${serviceId}`]?.expectedQuoteVersion ??
               services.find((service) => service.id === serviceId)?.quoteVersion,
           })),
         })),
       }),
       staffId: staffId || undefined,
-      ...(isHomeService ? { driverId: driverId || null } : {}),
+      ...(isHomeService ? { driverId: driverArrangement === "manual" ? driverId || null : null, driverArrangement } : {}),
       customerRequestedTherapist: groupBooking
         ? false
         : Boolean(staffId && customerRequestedTherapist),
@@ -1632,8 +1849,61 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
     setFormError("");
   }
 
+  async function persistPendingDraft() {
+    const result = await savePendingBookingRequestAction({
+      requestId: pendingIdentity.current.id,
+      expectedRevision: pendingIdentity.current.revision,
+      input: buildBookingInputDraft(),
+      dependencies: ["arrangement"],
+    });
+    if (result.ok) {
+      pendingIdentity.current = { id: result.id, revision: result.revision };
+      setPendingSaveMessage(
+        "Request saved. It remains pending until its arrangements are confirmed."
+      );
+      emitWorkspaceDomainEvent({
+        name: "booking.request_changed",
+        branchId,
+        payload: { requestId: result.id },
+      });
+    } else setPendingSaveMessage(result.message);
+    return result;
+  }
+
+  async function savePendingRequest() {
+    if (mutationInFlight.current || isReschedule || pendingDriverRetry || unresolvedSubmission)
+      return;
+    mutationInFlight.current = true;
+    setIsSaving(true);
+    try {
+      const result = await persistPendingDraft();
+      if (result.ok) {
+        toast.success("Customer request saved");
+        (props.onRequestSaved ?? onCancel)?.();
+      } else toast.error(result.message);
+    } catch {
+      setPendingSaveMessage(
+        "Save could not be verified. Keep this form open and retry the same request."
+      );
+    } finally {
+      mutationInFlight.current = false;
+      setIsSaving(false);
+    }
+  }
+
   async function submit() {
+    if (mutationInFlight.current) return;
+    mutationInFlight.current = true;
+    try {
+      await submitOnce();
+    } finally {
+      mutationInFlight.current = false;
+    }
+  }
+
+  async function submitOnce() {
     if (isSaving || slotChecking || loadingCustomerIdentity || isDraftModifiedSinceSubmission) {
+      mutationInFlight.current = false;
       return;
     }
 
@@ -1662,9 +1932,26 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
       } else if (nextErrors.service && guestScrollRef.current) {
         guestScrollRef.current.scrollTop = 0;
       }
+      mutationInFlight.current = false;
       return;
     }
     setFormDiagnostic(null);
+
+    // Receive the request before allocation. A failed availability check cannot discard it.
+    if (!isReschedule && !unresolvedSubmission) {
+      try {
+        const saved = await persistPendingDraft();
+        if (!saved.ok) {
+          setFormError(saved.message);
+          return;
+        }
+      } catch {
+        setFormError(
+          "Request save could not be verified. Keep this form open and retry with the same request."
+        );
+        return;
+      }
+    }
 
     if (!groupBooking) {
       setSlotChecking(true);
@@ -1703,7 +1990,8 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
       setSlotChecking(true);
       try {
         const guestResults = await Promise.all(
-          attendeeDrafts.map(async (attendee, idx) => {
+          confirmationGuests.map(async (attendee) => {
+            const idx=attendeeDrafts.findIndex((guest)=>guest.id===attendee.id);
             const attendeeStaffId =
               idx === 0 ? staffId || undefined : guestSelectedStaffIds[attendee.id] || undefined;
             const res = await requestCrmAvailability({
@@ -1712,13 +2000,15 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
               serviceLines: attendee.serviceIds.map((serviceId) => ({
                 serviceId,
                 requestedDurationMinutes:
-                  lineQuotes[`${attendee.id}:${serviceId}`]?.selectedDurationMinutes,
+                  lineQuotes[`${attendee.id}:${serviceId}`]?.selectedDurationMinutes ??
+                  savedLineRequests[`${attendee.id}:${serviceId}`]?.requestedDurationMinutes,
                 expectedQuoteVersion:
                   lineQuotes[`${attendee.id}:${serviceId}`]?.quoteVersion ??
+                  savedLineRequests[`${attendee.id}:${serviceId}`]?.expectedQuoteVersion ??
                   services.find((service) => service.id === serviceId)?.quoteVersion,
               })),
               date,
-              time,
+              time: guestStartTimes[attendee.id] || time,
               staffId: attendeeStaffId,
               excludeBookingId: rescheduleBookingId || undefined,
               bookingMode: mode,
@@ -1807,12 +2097,20 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
           addressChanged;
         const noteChanged = trimmedNotes !== baseline.notes;
 
-        if (scheduleOrAssignmentChanged || !noteChanged) {
+        if (scheduleOrAssignmentChanged || noteChanged) {
           const rescheduleResult = await rescheduleBookingAction({
             bookingId: rescheduleBookingId,
             date,
             startTime: normalizedTime,
             note: trimmedNotes || undefined,
+            customerNotes: trimmedNotes,
+            expected: {
+              date: baseline.date,
+              startTime: baseline.time,
+              staffId: baseline.staffId || null,
+              resourceId: baseline.resourceId || null,
+              notes: baseline.notes,
+            },
             ...(therapistChanged ? { therapistId: staffId, overrideReason: "other" } : {}),
             ...(roomChanged ? { resourceId: resourceId || null } : {}),
             homeServiceAddress: isHomeService ? trimmedAddress : undefined,
@@ -1839,20 +2137,6 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
           baseline.homeServiceAccessNote = trimmedAccessNote;
           if (therapistChanged) baseline.staffId = staffId;
           if (roomChanged) baseline.resourceId = resourceId;
-        }
-
-        if (noteChanged) {
-          const notesRes = await updateBookingNotesAction({
-            bookingId: rescheduleBookingId,
-            notes: trimmedNotes,
-          });
-          if (!notesRes.success) {
-            if (scheduleOrAssignmentChanged) notifyBookingsChanged();
-            const message = notesRes.error || "Could not save booking notes.";
-            setFormError(message);
-            toast.error("Notes update failed", { description: message });
-            return;
-          }
           baseline.notes = trimmedNotes;
         }
 
@@ -1905,6 +2189,14 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
       const result = await createInhouseBookingMultiAction({
         ...bookingInput,
         idempotencyKey: activeSubmissionKey,
+        ...(rebookedFromBookingId ? { rebookedFromBookingId } : {}),
+        ...(rebookedGuestName ? { rebookedRecipientName: rebookedGuestName } : {}),
+        ...(pendingIdentity.current.revision > 0
+          ? {
+              pendingRequestId: pendingIdentity.current.id,
+              pendingRequestRevision: pendingIdentity.current.revision,
+            }
+          : {}),
       });
 
       if (!result.ok) {
@@ -1953,6 +2245,20 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
 
       submissionKey.current = null;
       setUnresolvedSubmission(null);
+      if (result.requestRevision) pendingIdentity.current.revision = result.requestRevision;
+      if (result.remainingAttendeeIds) {
+        const remainingSet = new Set(result.remainingAttendeeIds);
+        const newlyConfirmed = attendeeDrafts
+          .map((guest) => guest.id)
+          .filter((id) => !remainingSet.has(id));
+        if (newlyConfirmed.length > 0) {
+          setExtraConfirmedAttendeeIds((current) => [...new Set([...current, ...newlyConfirmed])]);
+          setSelectedConfirmationIds(null);
+          if (result.remainingAttendeeIds[0]) {
+            setActiveGuestId(result.remainingAttendeeIds[0]);
+          }
+        }
+      }
       notifyBookingsChanged();
 
       if (result.driverAssignmentStatus === "attention_required") {
@@ -2074,8 +2380,7 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
           ? {
               ...prev,
               retrying: false,
-              errorMessage:
-                retryErr instanceof Error ? retryErr.message : "Driver retry failed.",
+              errorMessage: retryErr instanceof Error ? retryErr.message : "Driver retry failed.",
             }
           : prev
       );
@@ -2118,6 +2423,15 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
       : `${selectedServices.length} service${selectedServices.length === 1 ? "" : "s"} · ${formatDurationLabel(totalDurationMinutes)} · ₱${totalPrice.toLocaleString("en-PH")}`;
 
   return {
+    confirmedAttendeeIds,confirmationGuests,setConfirmationGuestChecked,
+    driverArrangement,setDriverArrangement,
+    savePendingRequest,
+    pendingSaveMessage,
+    guestStartTimes,
+    setGuestStartTimes,
+    guestResourceIds,
+    setGuestResourceIds,
+    setGuestSelectedStaffIds,
     // Context & identity
     formId,
     branchId,
@@ -2257,6 +2571,8 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
     setPaymentMethod,
 
     // Errors & Submission
+    rebookedFromBookingId,
+    rebookedGuestName,
     fieldErrors,
     setFieldErrors,
     formError,

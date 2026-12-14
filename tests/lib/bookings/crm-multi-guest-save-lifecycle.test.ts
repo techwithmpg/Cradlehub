@@ -19,31 +19,50 @@ vi.mock("@/lib/services/service-catalog", () => ({
   validateBranchServiceEligibility: vi.fn().mockResolvedValue({ ok: true }),
 }));
 vi.mock("@/lib/services/resolve-booking-line-quotes", () => ({
-  resolveBookingLineQuotes: vi.fn().mockImplementation(async ({ serviceIds, serviceLines }: {
-    serviceIds: string[];
-    serviceLines?: Array<{ requestedDurationMinutes?: number }>;
-  }) => serviceIds.map((id, index) => {
-    const baseDuration = id === "cccccccc-cccc-4ccc-8ccc-cccccccccccc" ? 30
-      : id === "dddddddd-dddd-4ddd-8ddd-dddddddddddd" ? 90
-      : id === "55555555-5555-4555-8555-555555555555" ? 120 : 60;
-    const basePrice = id === "cccccccc-cccc-4ccc-8ccc-cccccccccccc" ? 300
-      : id === "dddddddd-dddd-4ddd-8ddd-dddddddddddd" ? 800
-      : id === "55555555-5555-4555-8555-555555555555" ? 2500 : 600;
-    const selectedDurationMinutes = serviceLines?.[index]?.requestedDurationMinutes ?? baseDuration;
-    return {
-      serviceId: id,
-      durationPolicy: "fixed",
-      baseDurationMinutes: baseDuration,
-      selectedDurationMinutes,
-      basePrice,
-      extensionIncrementMinutes: null,
-      extensionPrice: null,
-      maximumDurationMinutes: null,
-      extensionUnits: 0,
-      calculatedPrice: basePrice,
-      quoteVersion: "fixture-quote-v1",
-    };
-  })),
+  resolveBookingLineQuotes: vi
+    .fn()
+    .mockImplementation(
+      async ({
+        serviceIds,
+        serviceLines,
+      }: {
+        serviceIds: string[];
+        serviceLines?: Array<{ requestedDurationMinutes?: number }>;
+      }) =>
+        serviceIds.map((id, index) => {
+          const baseDuration =
+            id === "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+              ? 30
+              : id === "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+                ? 90
+                : id === "55555555-5555-4555-8555-555555555555"
+                  ? 120
+                  : 60;
+          const basePrice =
+            id === "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+              ? 300
+              : id === "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+                ? 800
+                : id === "55555555-5555-4555-8555-555555555555"
+                  ? 2500
+                  : 600;
+          const selectedDurationMinutes =
+            serviceLines?.[index]?.requestedDurationMinutes ?? baseDuration;
+          return {
+            serviceId: id,
+            durationPolicy: "fixed",
+            baseDurationMinutes: baseDuration,
+            selectedDurationMinutes,
+            basePrice,
+            extensionIncrementMinutes: null,
+            extensionPrice: null,
+            maximumDurationMinutes: null,
+            extensionUnits: 0,
+            calculatedPrice: basePrice,
+            quoteVersion: "fixture-quote-v1",
+          };
+        })
+    ),
 }));
 vi.mock("@/lib/engine/exact-crm-booking-time", () => ({
   resolveExactCrmBookingTime: vi.fn().mockResolvedValue({
@@ -54,20 +73,31 @@ vi.mock("@/lib/engine/exact-crm-booking-time", () => ({
 vi.mock("@/lib/engine/resource-availability", () => ({
   autoAssignBookingResource: vi.fn().mockResolvedValue("room-1"),
   isResourceAvailable: vi.fn().mockResolvedValue(true),
-  allocateResourcesForAttendees: vi.fn().mockImplementation(async ({ windows }: { windows: unknown[] }) =>
-    windows.map((_, idx) => `room-${idx + 1}`)
-  ),
+  allocateResourcesForAttendees: vi
+    .fn()
+    .mockImplementation(async ({ windows }: { windows: unknown[] }) =>
+      windows.map((_, idx) => `room-${idx + 1}`)
+    ),
 }));
 vi.mock("@/lib/engine/availability", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/engine/availability")>();
   return {
     ...actual,
-    assignTherapistsForOrder: vi.fn().mockImplementation(async ({ attendees, preferredStaffId }: { attendees: Array<{ id: string }>; preferredStaffId?: string }) =>
-      attendees.map((attendee, index) => ({
-        attendeeId: attendee.id,
-        staffId: index === 0 && preferredStaffId ? preferredStaffId : `staff-${index + 1}`,
-      }))
-    ),
+    assignTherapistsForOrder: vi
+      .fn()
+      .mockImplementation(
+        async ({
+          attendees,
+          preferredStaffId,
+        }: {
+          attendees: Array<{ id: string }>;
+          preferredStaffId?: string;
+        }) =>
+          attendees.map((attendee, index) => ({
+            attendeeId: attendee.id,
+            staffId: index === 0 && preferredStaffId ? preferredStaffId : `staff-${index + 1}`,
+          }))
+      ),
   };
 });
 vi.mock("@/lib/home-service/distance-service", () => ({
@@ -121,10 +151,50 @@ function setupMockDatabase(options?: {
   bookingRows?: unknown[];
 }) {
   const services = [
-    { id: serviceA, name: "Massage 60", price: 600, duration_minutes: 60, buffer_before: 0, buffer_after: 0, is_active: true, metadata: null, service_categories: { name: "Massages" } },
-    { id: serviceB, name: "Massage 30", price: 300, duration_minutes: 30, buffer_before: 0, buffer_after: 0, is_active: true, metadata: null, service_categories: { name: "Massages" } },
-    { id: serviceC, name: "Facial 90", price: 800, duration_minutes: 90, buffer_before: 0, buffer_after: 0, is_active: true, metadata: null, service_categories: { name: "Facials" } },
-    { id: serviceConsultation, name: "Heavenly Harmony Couples or Besties Spa", price: 2500, duration_minutes: 120, buffer_before: 0, buffer_after: 0, is_active: true, metadata: null, service_categories: { name: "Spa Packages" } },
+    {
+      id: serviceA,
+      name: "Massage 60",
+      price: 600,
+      duration_minutes: 60,
+      buffer_before: 0,
+      buffer_after: 0,
+      is_active: true,
+      metadata: null,
+      service_categories: { name: "Massages" },
+    },
+    {
+      id: serviceB,
+      name: "Massage 30",
+      price: 300,
+      duration_minutes: 30,
+      buffer_before: 0,
+      buffer_after: 0,
+      is_active: true,
+      metadata: null,
+      service_categories: { name: "Massages" },
+    },
+    {
+      id: serviceC,
+      name: "Facial 90",
+      price: 800,
+      duration_minutes: 90,
+      buffer_before: 0,
+      buffer_after: 0,
+      is_active: true,
+      metadata: null,
+      service_categories: { name: "Facials" },
+    },
+    {
+      id: serviceConsultation,
+      name: "Heavenly Harmony Couples or Besties Spa",
+      price: 2500,
+      duration_minutes: 120,
+      buffer_before: 0,
+      buffer_after: 0,
+      is_active: true,
+      metadata: null,
+      service_categories: { name: "Spa Packages" },
+    },
   ];
   const overrides = services.map((s) => ({
     service_id: s.id,
@@ -144,20 +214,26 @@ function setupMockDatabase(options?: {
         return queryObj;
       });
       queryObj.maybeSingle = vi.fn().mockImplementation(async () => {
-        if (table === "booking_orders") return { data: options?.existingOrder ?? null, error: null };
+        if (table === "booking_orders")
+          return { data: options?.existingOrder ?? null, error: null };
         if (table === "customers") return { data: { id: customerId }, error: null };
         return { data: null, error: null };
       });
       queryObj.then = (resolve: (v: unknown) => void) => {
         if (table === "services") {
-          const result = filteredIds ? services.filter((s) => filteredIds!.includes(s.id)) : services;
+          const result = filteredIds
+            ? services.filter((s) => filteredIds!.includes(s.id))
+            : services;
           return resolve({ data: result, error: null });
         }
         if (table === "branch_services") {
-          const result = filteredIds ? overrides.filter((o) => filteredIds!.includes(o.service_id)) : overrides;
+          const result = filteredIds
+            ? overrides.filter((o) => filteredIds!.includes(o.service_id))
+            : overrides;
           return resolve({ data: result, error: null });
         }
-        if (table === "booking_attendees") return resolve({ data: options?.attendeeRows ?? [], error: null });
+        if (table === "booking_attendees")
+          return resolve({ data: options?.attendeeRows ?? [], error: null });
         if (table === "bookings") return resolve({ data: options?.bookingRows ?? [], error: null });
         return resolve({ data: [], error: null });
       };
@@ -182,35 +258,44 @@ beforeEach(() => {
 });
 
 describe("CRM Multi-Guest Booking Save Lifecycle", () => {
-  it("requires current check-ins when assigning today's group walk-in", async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-11-02T01:00:00Z"));
-    try {
-      const result = await executeInhouseBookingCreation({
-        idempotencyKey: "123e4567-e89b-12d3-a456-426614174099",
-        branchId,
-        customerId,
-        bookingFor: "me_and_others",
-        serviceIds: [serviceA, serviceB],
-        date: "2026-11-02",
-        startTime: "14:00",
-        type: "walkin",
-        fullName: "Organizer Name",
-        phone: "09171234567",
-        attendees: [
-          { id: att1, name: "Organizer Name", isOrganizer: true, serviceIds: [serviceA] },
-          { id: att2, name: "Guest 2", isOrganizer: false, serviceIds: [serviceB] },
-        ],
-      }, operator);
-      expect(result.ok).toBe(true);
-      expect(assignTherapistsForOrder).toHaveBeenCalledWith(
-        expect.objectContaining({ requireCurrentCheckIn: true })
-      );
-    } finally {
-      vi.useRealTimers();
-      vi.clearAllMocks();
+  it.each([
+    ["2026-11-02T01:00:00Z", false],
+    ["2026-11-02T06:00:00Z", true],
+  ])(
+    "uses current attendance only for immediate group work (%s)",
+    async (now, requireCurrentCheckIn) => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date(now));
+      try {
+        const result = await executeInhouseBookingCreation(
+          {
+            idempotencyKey: "123e4567-e89b-12d3-a456-426614174099",
+            branchId,
+            customerId,
+            bookingFor: "me_and_others",
+            serviceIds: [serviceA, serviceB],
+            date: "2026-11-02",
+            startTime: "14:00",
+            type: "walkin",
+            fullName: "Organizer Name",
+            phone: "09171234567",
+            attendees: [
+              { id: att1, name: "Organizer Name", isOrganizer: true, serviceIds: [serviceA] },
+              { id: att2, name: "Guest 2", isOrganizer: false, serviceIds: [serviceB] },
+            ],
+          },
+          operator
+        );
+        expect(result.ok).toBe(true);
+        expect(assignTherapistsForOrder).toHaveBeenCalledWith(
+          expect.objectContaining({ requireCurrentCheckIn })
+        );
+      } finally {
+        vi.useRealTimers();
+        vi.clearAllMocks();
+      }
     }
-  });
+  );
 
   it("creates a 2-guest booking under one atomic order with distinct staff and rooms", async () => {
     const input = {
@@ -242,10 +327,18 @@ describe("CRM Multi-Guest Booking Save Lifecycle", () => {
     expect(allocateResourcesForAttendees).toHaveBeenCalledOnce();
     expect(rpc).toHaveBeenCalledOnce();
 
-    const [, rpcArgs] = rpc.mock.calls[0] as [string, {
-      p_attendees: Array<{ display_name: string; sequence: number }>;
-      p_service_lines: Array<{ attendee_sequence: number; line_sequence: number; staff_id: string; resource_id: string }>;
-    }];
+    const [, rpcArgs] = rpc.mock.calls[0] as [
+      string,
+      {
+        p_attendees: Array<{ display_name: string; sequence: number }>;
+        p_service_lines: Array<{
+          attendee_sequence: number;
+          line_sequence: number;
+          staff_id: string;
+          resource_id: string;
+        }>;
+      },
+    ];
     expect(rpcArgs.p_attendees).toEqual([
       { sequence: 1, display_name: "Organizer Name", customer_id: customerId },
       { sequence: 2, display_name: "Guest 2", customer_id: null },
@@ -289,15 +382,18 @@ describe("CRM Multi-Guest Booking Save Lifecycle", () => {
     const result = await executeInhouseBookingCreation(input, operator);
     expect(result.ok).toBe(true);
 
-    const [, rpcArgs] = rpc.mock.calls[0] as [string, {
-      p_service_lines: Array<{
-        attendee_sequence: number;
-        line_sequence: number;
-        start_time: string;
-        end_time: string;
-        staff_id: string;
-      }>;
-    }];
+    const [, rpcArgs] = rpc.mock.calls[0] as [
+      string,
+      {
+        p_service_lines: Array<{
+          attendee_sequence: number;
+          line_sequence: number;
+          start_time: string;
+          end_time: string;
+          staff_id: string;
+        }>;
+      },
+    ];
 
     expect(rpcArgs.p_service_lines).toHaveLength(3);
     // Guest 1 Line 1: 14:00 to 15:00
@@ -326,59 +422,65 @@ describe("CRM Multi-Guest Booking Save Lifecycle", () => {
     });
   });
 
-  it.each([4, 8, 12])("creates %i simultaneous guests through one atomic group writer", async (guestCount) => {
-    const attendeeIds = Array.from({ length: guestCount }, (_, index) =>
-      `00000000-aaaa-4aaa-8aaa-${String(index + 1).padStart(12, "0")}`
-    );
-    rpc.mockResolvedValueOnce({
-      data: {
-        order_id: "order-uuid-4",
-        order_number: "CRD-202611-004",
-        service_line_ids: attendeeIds.map((_, index) => `line-${index + 1}`),
-        attendee_ids: attendeeIds,
-        idempotency_status: "created",
-      },
-      error: null,
-    });
+  it.each([4, 8, 12])(
+    "creates %i simultaneous guests through one atomic group writer",
+    async (guestCount) => {
+      const attendeeIds = Array.from(
+        { length: guestCount },
+        (_, index) => `00000000-aaaa-4aaa-8aaa-${String(index + 1).padStart(12, "0")}`
+      );
+      rpc.mockResolvedValueOnce({
+        data: {
+          order_id: "order-uuid-4",
+          order_number: "CRD-202611-004",
+          service_line_ids: attendeeIds.map((_, index) => `line-${index + 1}`),
+          attendee_ids: attendeeIds,
+          idempotency_status: "created",
+        },
+        error: null,
+      });
 
-    const input = {
-      idempotencyKey: "123e4567-e89b-12d3-a456-426614174004",
-      branchId,
-      customerId,
-      bookingFor: "me_and_others" as const,
-      serviceIds: [serviceA],
-      date: "2026-11-02",
-      startTime: "14:00",
-      type: "walkin" as const,
-      fullName: "Organizer Name",
-      phone: "09171234567",
-      attendees: attendeeIds.map((id, index) => ({
-        id,
-        name: index === 0 ? "Organizer Name" : `Guest ${index + 1}`,
-        isOrganizer: index === 0,
+      const input = {
+        idempotencyKey: "123e4567-e89b-12d3-a456-426614174004",
+        branchId,
+        customerId,
+        bookingFor: "me_and_others" as const,
         serviceIds: [serviceA],
-      })),
-    };
+        date: "2026-11-02",
+        startTime: "14:00",
+        type: "walkin" as const,
+        fullName: "Organizer Name",
+        phone: "09171234567",
+        attendees: attendeeIds.map((id, index) => ({
+          id,
+          name: index === 0 ? "Organizer Name" : `Guest ${index + 1}`,
+          isOrganizer: index === 0,
+          serviceIds: [serviceA],
+        })),
+      };
 
-    const result = await executeInhouseBookingCreation(input, operator);
-    expect(result.ok).toBe(true);
-    expect(result).toMatchObject({
-      attendeeCount: guestCount,
-      serviceCount: guestCount,
-    });
-    expect(rpc).toHaveBeenCalledOnce();
-    expect(rpc.mock.calls[0]?.[0]).toBe("create_inhouse_order_with_payment_atomic");
-    const lines = rpc.mock.calls[0]?.[1].p_service_lines as Array<{
-      start_time: string;
-      end_time: string;
-      staff_id: string;
-      resource_id: string;
-    }>;
-    expect(lines).toHaveLength(guestCount);
-    expect(lines.every((line) => line.start_time === "14:00:00" && line.end_time === "15:00:00")).toBe(true);
-    expect(new Set(lines.map((line) => line.staff_id)).size).toBe(guestCount);
-    expect(new Set(lines.map((line) => line.resource_id)).size).toBe(guestCount);
-  });
+      const result = await executeInhouseBookingCreation(input, operator);
+      expect(result.ok).toBe(true);
+      expect(result).toMatchObject({
+        attendeeCount: guestCount,
+        serviceCount: guestCount,
+      });
+      expect(rpc).toHaveBeenCalledOnce();
+      expect(rpc.mock.calls[0]?.[0]).toBe("create_inhouse_order_with_payment_atomic");
+      const lines = rpc.mock.calls[0]?.[1].p_service_lines as Array<{
+        start_time: string;
+        end_time: string;
+        staff_id: string;
+        resource_id: string;
+      }>;
+      expect(lines).toHaveLength(guestCount);
+      expect(
+        lines.every((line) => line.start_time === "14:00:00" && line.end_time === "15:00:00")
+      ).toBe(true);
+      expect(new Set(lines.map((line) => line.staff_id)).size).toBe(guestCount);
+      expect(new Set(lines.map((line) => line.resource_id)).size).toBe(guestCount);
+    }
+  );
 
   it("fails with SLOT_UNAVAILABLE when distinct qualified therapists cannot cover all guests", async () => {
     vi.mocked(assignTherapistsForOrder).mockRejectedValueOnce(new SlotUnavailableError());
@@ -404,7 +506,8 @@ describe("CRM Multi-Guest Booking Save Lifecycle", () => {
     expect(result).toMatchObject({
       ok: false,
       code: "SLOT_UNAVAILABLE",
-      message: "No scheduled therapist is available at this time. Try another time or check staff schedules.",
+      message:
+        "No scheduled therapist is available at this time. Try another time or check staff schedules.",
     });
     expect(rpc).not.toHaveBeenCalled();
   });
@@ -588,7 +691,7 @@ describe("CRM Multi-Guest Booking Save Lifecycle", () => {
     // 1. Verify bipartite matching solver directly
     const candidates = [
       [staffA, staffB], // Guest 1 can take A or B (A is preferred)
-      [staffA],         // Guest 2 can only take A
+      [staffA], // Guest 2 can only take A
     ];
     const assigned = findDistinctStaffAssignment(candidates);
     expect(assigned).toEqual([staffB, staffA]);
@@ -757,7 +860,8 @@ describe("CRM Multi-Guest Booking Save Lifecycle", () => {
     expect(result).toMatchObject({
       ok: false,
       code: "SLOT_UNAVAILABLE",
-      message: "No scheduled therapist is available at this time. Try another time or check staff schedules.",
+      message:
+        "No scheduled therapist is available at this time. Try another time or check staff schedules.",
     });
     expect(rpc).not.toHaveBeenCalled();
   });
@@ -789,7 +893,8 @@ describe("CRM Multi-Guest Booking Save Lifecycle", () => {
     expect(result).toMatchObject({
       ok: false,
       code: "BOOKING_ATOMIC_PERSISTENCE_FAILED",
-      message: "Could not verify whether the booking was created. Please check existing bookings before trying again.",
+      message:
+        "Could not verify whether the booking was created. Please check existing bookings before trying again.",
       retrySafety: "verify_first",
     });
   });

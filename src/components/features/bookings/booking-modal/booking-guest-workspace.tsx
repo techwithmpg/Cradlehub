@@ -92,6 +92,15 @@ export function BookingGuestWorkspace({ state }: BookingGuestWorkspaceProps) {
   );
   const activeGuest = attendeeDrafts[activeGuestIndex] ?? attendeeDrafts[0];
   if (!activeGuest) return null;
+  if(state.confirmedAttendeeIds.includes(activeGuest.id)) return <section className="mt-3 rounded-lg border border-[var(--cs-border)] p-3 text-xs">
+    <p className="font-semibold">{activeGuest.name} is already booked.</p>
+    <p className="mt-1">This guest is retained for request history. Revise the existing booking through its normal booking controls.</p>
+    <label className="mt-2 block">Arrange another guest
+      <select value={activeGuest.id} onChange={(event)=>setActiveGuestId(event.target.value)} className="ml-2 rounded border p-1.5">
+        {attendeeDrafts.map((guest)=><option key={guest.id} value={guest.id}>{guest.name}{state.confirmedAttendeeIds.includes(guest.id)?" · booked":" · awaiting arrangement"}</option>)}
+      </select>
+    </label>
+  </section>;
 
   const isOrganizer = activeGuestIndex === 0;
   const guestLabelNum = activeGuestIndex + 1;
@@ -149,6 +158,31 @@ export function BookingGuestWorkspace({ state }: BookingGuestWorkspaceProps) {
   return (
     <section aria-label="Booking details workspace" className="min-w-0 space-y-2.5 pt-2.5">
       {/* Toolbar */}
+      {groupBooking ? (
+        <div className="flex flex-wrap items-end gap-3 rounded-lg border border-[var(--cs-border)] p-2 text-xs">
+          <label className="space-y-1">
+            <span className="block">Guest {guestLabelNum} start · optional stagger</span>
+            <input
+              type="time"
+              step={60}
+              value={state.guestStartTimes[activeGuest.id] ?? ""}
+              disabled={isSaving}
+              aria-label={`Guest ${guestLabelNum} arranged start time`}
+              onChange={(event) =>
+                state.setGuestStartTimes((current) => ({
+                  ...current,
+                  [activeGuest.id]: event.target.value,
+                }))
+              }
+              className="rounded border border-[var(--cs-border)] p-1.5"
+            />
+          </label>
+          <p className="max-w-sm text-[var(--cs-text-muted)]">
+            Blank uses the shared start. Services for each guest run sequentially. Every guest must
+            fit before the group can be confirmed.
+          </p>
+        </div>
+      ) : null}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <Users className="h-4 w-4 text-[#1F4E33]" aria-hidden="true" />
@@ -158,7 +192,9 @@ export function BookingGuestWorkspace({ state }: BookingGuestWorkspaceProps) {
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          {groupBooking && attendeeDrafts.length >= 2 && attendeeDrafts[0]!.serviceIds.length > 0 ? (
+          {groupBooking &&
+          attendeeDrafts.length >= 2 &&
+          attendeeDrafts[0]!.serviceIds.length > 0 ? (
             <button
               type="button"
               disabled={isSaving || isReschedule}
@@ -172,7 +208,7 @@ export function BookingGuestWorkspace({ state }: BookingGuestWorkspaceProps) {
           {groupBooking || selectedServiceIds.length > 0 ? (
             <button
               type="button"
-              disabled={isSaving || isReschedule}
+              disabled={isSaving || isReschedule || state.confirmedAttendeeIds.length > 0}
               onClick={clearBookingGuests}
               className="inline-flex h-7 items-center rounded-md border border-[var(--cs-border)] bg-[var(--cs-surface)] px-2.5 text-xs font-medium text-[var(--cs-text-muted)] transition hover:text-[var(--cs-text)] disabled:opacity-50"
             >
@@ -356,7 +392,10 @@ export function BookingGuestWorkspace({ state }: BookingGuestWorkspaceProps) {
               className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950"
             >
               <div className="flex items-start gap-2">
-                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" aria-hidden="true" />
+                <AlertTriangle
+                  className="mt-0.5 h-4 w-4 shrink-0 text-amber-700"
+                  aria-hidden="true"
+                />
                 <p className="leading-snug">
                   Exact therapist allocation is unsupported for group bookings. Proceed with a
                   non-guaranteed preference after customer agreement, or return to single booking.
@@ -486,7 +525,8 @@ export function BookingGuestWorkspace({ state }: BookingGuestWorkspaceProps) {
           {therapistAvailabilityStatus === "empty" && nextBestAlternatives.length > 0 ? (
             <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-200/90 bg-amber-50/75 px-2.5 py-1.5 text-xs">
               <span className="font-medium text-amber-950">
-                Requested slot is full — {nextBestAlternatives.length} nearby open slot{nextBestAlternatives.length === 1 ? "" : "s"} found.
+                Requested slot is full — {nextBestAlternatives.length} nearby open slot
+                {nextBestAlternatives.length === 1 ? "" : "s"} found.
               </span>
               <Popover defaultOpen>
                 <PopoverTrigger
@@ -511,7 +551,9 @@ export function BookingGuestWorkspace({ state }: BookingGuestWorkspaceProps) {
                         className="inline-flex min-h-8 items-center justify-between rounded-lg border border-amber-300/90 bg-white px-3 py-1.5 text-left text-[11px] font-semibold text-amber-950 transition hover:bg-amber-100"
                       >
                         <span>{alt.summary || formatBookingClock(alt.startTime)}</span>
-                        <span className="ml-2 shrink-0 text-[10px] font-bold text-[#1F4E33]">Apply</span>
+                        <span className="ml-2 shrink-0 text-[10px] font-bold text-[#1F4E33]">
+                          Apply
+                        </span>
                       </button>
                     ))}
                   </div>
@@ -584,7 +626,10 @@ export function BookingGuestWorkspace({ state }: BookingGuestWorkspaceProps) {
                         ))}
                   </select>
 
-                  {groupBooking && !customerRequestedTherapist && staffId && !hasConsultationService ? (
+                  {groupBooking &&
+                  !customerRequestedTherapist &&
+                  staffId &&
+                  !hasConsultationService ? (
                     <p className="mt-1 text-[11px] font-medium text-[var(--cs-text-muted)]">
                       Soft preference for Organizer — not guaranteed
                     </p>
@@ -640,8 +685,9 @@ export function BookingGuestWorkspace({ state }: BookingGuestWorkspaceProps) {
                       }}
                       className="mt-1 text-left text-[11px] font-medium text-[#1F4E33] hover:underline"
                     >
-                      Queue suggestion: {eligibleAttendanceHint.nickname || eligibleAttendanceHint.fullName} (
-                      Checked in {formatAttendanceTime(eligibleAttendanceHint.checkedInAt)}) — Use
+                      Queue suggestion:{" "}
+                      {eligibleAttendanceHint.nickname || eligibleAttendanceHint.fullName} ( Checked
+                      in {formatAttendanceTime(eligibleAttendanceHint.checkedInAt)}) — Use
                     </button>
                   ) : null}
                 </>
@@ -655,6 +701,29 @@ export function BookingGuestWorkspace({ state }: BookingGuestWorkspaceProps) {
                   <span className="font-medium text-[var(--cs-text)]">
                     Assigned automatically on Save
                   </span>
+                  <select
+                    aria-label={`Guest ${guestLabelNum} manual therapist`}
+                    disabled={isSaving}
+                    value={state.guestSelectedStaffIds[activeGuest.id] ?? ""}
+                    onChange={(event) =>
+                      state.setGuestSelectedStaffIds((current) => ({
+                        ...current,
+                        [activeGuest.id]: event.target.value,
+                      }))
+                    }
+                    className="mt-1 block w-full rounded border border-[var(--cs-border)] p-1.5"
+                  >
+                    <option value="">Automatic qualified therapist</option>
+                    {staff
+                      .filter((person) =>
+                        activeGuest.serviceIds.every((id) => person.serviceIds.includes(id))
+                      )
+                      .map((person) => (
+                        <option key={person.id} value={person.id}>
+                          {person.nickname || person.name}
+                        </option>
+                      ))}
+                  </select>
                   {provisionalGuestStaff.get(activeGuest.id) ? (
                     <span className="block text-[11px]">
                       Provisional match:{" "}
@@ -669,13 +738,27 @@ export function BookingGuestWorkspace({ state }: BookingGuestWorkspaceProps) {
             {/* Room (In-Spa) OR Driver (Home Service) */}
             {!isHomeService ? (
               <div className="min-w-0">
-                <label className="mb-1 block text-xs font-medium text-[var(--cs-text)]">
-                  Room
-                </label>
+                <label className="mb-1 block text-xs font-medium text-[var(--cs-text)]">Room</label>
                 {groupBooking ? (
-                  <div className="flex h-9 items-center rounded-lg border border-[var(--cs-border)] bg-[var(--cs-surface-warm)]/60 px-2.5 text-xs text-[var(--cs-text-muted)]">
-                    Auto-allocated per guest upon saving
-                  </div>
+                  <select
+                    aria-label={`Guest ${guestLabelNum} room`}
+                    disabled={isSaving}
+                    value={state.guestResourceIds[activeGuest.id] ?? ""}
+                    onChange={(event) =>
+                      state.setGuestResourceIds((current) => ({
+                        ...current,
+                        [activeGuest.id]: event.target.value,
+                      }))
+                    }
+                    className="h-9 w-full rounded-lg border border-[var(--cs-border)] px-2.5 text-xs"
+                  >
+                    <option value="">Automatic room</option>
+                    {filteredRooms.map((room) => (
+                      <option key={room.id} value={room.id}>
+                        {room.name}
+                      </option>
+                    ))}
+                  </select>
                 ) : (
                   <>
                     <select
@@ -695,7 +778,8 @@ export function BookingGuestWorkspace({ state }: BookingGuestWorkspaceProps) {
                     {roomSummary ? (
                       <p className="mt-1 text-[11px] text-[var(--cs-text-muted)]">
                         {roomSummary.availableRooms} of {roomSummary.totalActiveRooms} rooms open (
-                        {roomSummary.availableRoomSpots} bed{roomSummary.availableRoomSpots === 1 ? "" : "s"})
+                        {roomSummary.availableRoomSpots} bed
+                        {roomSummary.availableRoomSpots === 1 ? "" : "s"})
                         {roomSummary.recommendedRoomName
                           ? ` · Suggested: ${roomSummary.recommendedRoomName}`
                           : ""}
@@ -724,15 +808,18 @@ export function BookingGuestWorkspace({ state }: BookingGuestWorkspaceProps) {
                 </div>
                 <select
                   aria-label="Home-service driver"
-                  value={driverId}
+                  value={state.driverArrangement === "automatic" ? "__automatic__" : state.driverArrangement === "later" ? "" : driverId}
                   disabled={isSaving || driverLoading}
                   onChange={(event) => {
-                    setDriverId(event.target.value);
+                    const value=event.target.value;
+                    state.setDriverArrangement(value === "__automatic__" ? "automatic" : value ? "manual" : "later");
+                    setDriverId(value === "__automatic__" ? "" : value);
                     setFieldErrors((current) => ({ ...current, driverId: undefined }));
                   }}
                   className="h-9 w-full rounded-lg border border-[var(--cs-border)] bg-[var(--cs-surface)] px-2.5 text-sm text-[var(--cs-text)] focus:outline-none focus:ring-2 focus:ring-[#1F4E33]/25 disabled:bg-[var(--cs-surface-warm)]"
                 >
-                  <option value="">Assign driver later</option>
+                  <option value="__automatic__">Automatic eligible driver</option>
+                  <option value="">Arrange driver later · not dispatch-ready</option>
                   {driverRecommendations.map((driver) => (
                     <option
                       key={driver.staffId}
@@ -752,12 +839,11 @@ export function BookingGuestWorkspace({ state }: BookingGuestWorkspaceProps) {
                     Checking driver availability…
                   </p>
                 ) : driverFetchError ? (
-                  <p className="mt-1 text-[11px] font-medium text-amber-800">
-                    {driverFetchError}
-                  </p>
+                  <p className="mt-1 text-[11px] font-medium text-amber-800">{driverFetchError}</p>
                 ) : selectedDriverUnavailable ? (
                   <p className="mt-1 text-[11px] font-medium text-red-700">
-                    Selected driver is unavailable at this time. Choose another driver or assign later.
+                    Selected driver is unavailable at this time. Choose another driver or assign
+                    later.
                   </p>
                 ) : null}
               </div>
@@ -768,4 +854,3 @@ export function BookingGuestWorkspace({ state }: BookingGuestWorkspaceProps) {
     </section>
   );
 }
-

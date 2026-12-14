@@ -16,6 +16,14 @@ vi.mock("@/lib/actions/administrative-booking", () => ({
 vi.mock("@/lib/actions/inhouse-booking", () => ({
   createInhouseBookingMultiAction: mocks.createBooking,
 }));
+vi.mock("@/lib/actions/pending-booking-requests", () => ({
+  savePendingBookingRequestAction: vi.fn(async (input: { requestId: string; expectedRevision: number }) => ({
+    ok: true,
+    id: input.requestId,
+    revision: Math.max(1, input.expectedRevision),
+    updatedAt: "2026-12-14T00:00:00Z",
+  })),
+}));
 vi.mock("@/lib/actions/attendance-queue", () => ({
   getAttendanceQueueSuggestionAction: async () => ({ success: true, suggestion: null }),
 }));
@@ -130,7 +138,7 @@ describe("Quick Booking payment intent", () => {
       fireEvent.click(modeButton(label));
       expectUnpaid();
     }
-    fireEvent.click(screen.getByRole("button", { name: /Save Booking/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^(Confirm booking|Confirm \d+ guest\(s\)|Save Booking)$/i }));
     await waitFor(() => expect(mocks.createBooking).toHaveBeenCalledOnce());
     expect(mocks.createBooking.mock.calls[0]?.[0]).toMatchObject({
       crmBookingMode: "walkin",
@@ -152,7 +160,7 @@ describe("Quick Booking payment intent", () => {
     expect(screen.queryByRole("group", { name: "Booking source" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Call or message" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Scheduled in advance" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Save Booking" }));
+    fireEvent.click(screen.getByRole("button", { name: /^(Confirm booking|Confirm \d+ guest\(s\)|Save Booking)$/i }));
     await waitFor(() => expect(mocks.createBooking).toHaveBeenCalledOnce());
     expect(mocks.createBooking.mock.calls[0]?.[0]).toMatchObject({
       crmBookingMode: "phone",
@@ -167,7 +175,7 @@ describe("Quick Booking payment intent", () => {
   it("uses the same Phone / Future flow for a future-date booking", async () => {
     render(<QuickBookingForm {...props} initialMode="walkin" initialDate="2026-10-27" initialTime="14:00" />);
     fireEvent.click(modeButton("Phone / Future"));
-    fireEvent.click(screen.getByRole("button", { name: "Save Booking" }));
+    fireEvent.click(screen.getByRole("button", { name: /^(Confirm booking|Confirm \d+ guest\(s\)|Save Booking)$/i }));
     await waitFor(() => expect(mocks.createBooking).toHaveBeenCalledOnce());
     expect(mocks.createBooking.mock.calls[0]?.[0]).toMatchObject({
       crmBookingMode: "phone", date: "2026-10-27", markArrived: false,
@@ -180,7 +188,7 @@ describe("Quick Booking payment intent", () => {
     window.addEventListener(BOOKINGS_CHANGED_EVENT, onBookingsChanged);
     try {
       render(<QuickBookingForm {...props} initialMode="phone" onSuccess={onSuccess} />);
-      fireEvent.click(screen.getByRole("button", { name: "Save Booking" }));
+      fireEvent.click(screen.getByRole("button", { name: /^(Confirm booking|Confirm \d+ guest\(s\)|Save Booking)$/i }));
       await waitFor(() => expect(onSuccess).toHaveBeenCalledOnce());
       expect(onSuccess).toHaveBeenCalledWith(expect.objectContaining({
         bookingId: "booking-sm", mode: "phone", isHomeService: false,
@@ -197,7 +205,7 @@ describe("Quick Booking payment intent", () => {
     fireEvent.click(modeButton("Phone / Future"));
     expect(modeButton("Phone / Future").getAttribute("aria-pressed")).toBe("true");
     expect(screen.queryByRole("group", { name: "Booking source" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Save Booking" }));
+    fireEvent.click(screen.getByRole("button", { name: /^(Confirm booking|Confirm \d+ guest\(s\)|Save Booking)$/i }));
     await waitFor(() => expect(mocks.createBooking).toHaveBeenCalledOnce());
     expect(mocks.createBooking.mock.calls[0]?.[0]).toMatchObject({
       crmBookingMode: "standard_future", markArrived: false,
@@ -207,7 +215,7 @@ describe("Quick Booking payment intent", () => {
   it("still rejects incomplete Phone / Future details", () => {
     render(<QuickBookingForm {...props} initialMode="walkin" initialPhone="" />);
     fireEvent.click(modeButton("Phone / Future"));
-    fireEvent.click(screen.getByRole("button", { name: "Save Booking" }));
+    fireEvent.click(screen.getByRole("button", { name: /^(Confirm booking|Confirm \d+ guest\(s\)|Save Booking)$/i }));
     expect(screen.getByText("Enter the customer's phone number.")).toBeTruthy();
     expect(mocks.createBooking).not.toHaveBeenCalled();
   });
@@ -220,7 +228,7 @@ describe("Quick Booking payment intent", () => {
     });
     renderMode("walkin");
     fireEvent.click(modeButton("Phone / Future"));
-    fireEvent.click(screen.getByRole("button", { name: "Save Booking" }));
+    fireEvent.click(screen.getByRole("button", { name: /^(Confirm booking|Confirm \d+ guest\(s\)|Save Booking)$/i }));
     await waitFor(() =>
       expect(screen.getAllByText("Selected time is unavailable.").length).toBeGreaterThan(0)
     );
@@ -233,14 +241,14 @@ describe("Quick Booking payment intent", () => {
     expect(
       (screen.getByRole("combobox", { name: "Payment method" }) as HTMLSelectElement).value
     ).toBe("");
-    fireEvent.click(screen.getByRole("button", { name: /Save Booking/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^(Confirm booking|Confirm \d+ guest\(s\)|Save Booking)$/i }));
     expect(screen.getByText("Please select a payment method.")).toBeTruthy();
     expect(mocks.createBooking).not.toHaveBeenCalled();
 
     fireEvent.change(screen.getByRole("combobox", { name: "Payment method" }), {
       target: { value: "cash" },
     });
-    fireEvent.click(screen.getByRole("button", { name: /Save Booking/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^(Confirm booking|Confirm \d+ guest\(s\)|Save Booking)$/i }));
     await waitFor(() => expect(mocks.createBooking).toHaveBeenCalledOnce());
     expect(mocks.createBooking.mock.calls[0]?.[0]).toMatchObject({
       paymentReceived: true,
@@ -257,7 +265,7 @@ describe("Quick Booking payment intent", () => {
     });
     fireEvent.click(paymentCheckbox());
     expectUnpaid();
-    fireEvent.click(screen.getByRole("button", { name: /Save Booking/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^(Confirm booking|Confirm \d+ guest\(s\)|Save Booking)$/i }));
     await waitFor(() => expect(mocks.createBooking).toHaveBeenCalledOnce());
     expect(mocks.createBooking.mock.calls[0]?.[0]).toMatchObject({
       paymentReceived: false,

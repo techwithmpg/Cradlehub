@@ -12,6 +12,14 @@ vi.mock("@/lib/actions/administrative-booking", () => ({
 vi.mock("@/lib/actions/inhouse-booking", () => ({
   createInhouseBookingMultiAction: mocks.createBooking,
 }));
+vi.mock("@/lib/actions/pending-booking-requests", () => ({
+  savePendingBookingRequestAction: vi.fn(async (input: { requestId: string; expectedRevision: number }) => ({
+    ok: true,
+    id: input.requestId,
+    revision: Math.max(1, input.expectedRevision),
+    updatedAt: "2026-12-14T00:00:00Z",
+  })),
+}));
 vi.mock("@/lib/actions/attendance-queue", () => ({
   getAttendanceQueueSuggestionAction: async () => ({ success: true, suggestion: null }),
 }));
@@ -167,7 +175,7 @@ describe("Unified CRM booking modes", () => {
     );
     await waitFor(() => expect(screen.getByText("Transportation fee")).toBeTruthy());
     await waitFor(() => expect(screen.getAllByText(/₱175/).length).toBeGreaterThan(0));
-    fireEvent.click(screen.getByRole("button", { name: "Save Booking" }));
+    fireEvent.click(screen.getByRole("button", { name: /^(Confirm booking|Confirm \d+ guest\(s\)|Save Booking)$/i }));
     await waitFor(() => expect(mocks.createBooking).toHaveBeenCalledOnce());
     expect(mocks.createBooking.mock.calls[0]?.[0]).toMatchObject({
       type: "home_service",
@@ -203,7 +211,7 @@ describe("Unified CRM booking modes", () => {
       ).toBeTruthy()
     );
     fireEvent.change(selector, { target: { value: staffId } });
-    fireEvent.click(screen.getByRole("button", { name: "Save Booking" }));
+    fireEvent.click(screen.getByRole("button", { name: /^(Confirm booking|Confirm \d+ guest\(s\)|Save Booking)$/i }));
     await waitFor(() => expect(mocks.createBooking).toHaveBeenCalledOnce());
     expect(mocks.createBooking.mock.calls[0]?.[0]).toMatchObject({
       staffId,
@@ -218,7 +226,7 @@ describe("Unified CRM booking modes", () => {
     await waitFor(() => expect(selector.hasAttribute("disabled")).toBe(false));
     fireEvent.change(selector, { target: { value: staffId } });
     fireEvent.change(selector, { target: { value: "" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save Booking" }));
+    fireEvent.click(screen.getByRole("button", { name: /^(Confirm booking|Confirm \d+ guest\(s\)|Save Booking)$/i }));
     await waitFor(() => expect(mocks.createBooking).toHaveBeenCalledOnce());
     expect(mocks.createBooking.mock.calls[0]?.[0].staffId).toBeUndefined();
   });
@@ -235,7 +243,7 @@ describe("Unified CRM booking modes", () => {
     expect(second.getByText(/Assigned automatically on Save/)).toBeTruthy();
     fireEvent.click(within(screen.getByLabelText("Guest list")).getByRole("button", { name: /^1\./ }));
     expect(within(screen.getByRole("region", { name: "Guest 1 booking details" })).getByRole("combobox", { name: "Guest 1 therapist" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Save Booking" }));
+    fireEvent.click(screen.getByRole("button", { name: /^(Confirm booking|Confirm \d+ guest\(s\)|Save Booking)$/i }));
     await waitFor(() => expect(mocks.createBooking).toHaveBeenCalledOnce());
     expect(mocks.createBooking.mock.calls[0]?.[0]).toMatchObject({
       bookingFor: "me_and_others",
@@ -255,7 +263,7 @@ describe("Unified CRM booking modes", () => {
     expect(screen.getByText("Guests 1–2 of 4")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Next summary guests" }));
     expect(screen.getByText("Guests 3–4 of 4")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Save Booking" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^(Confirm booking|Confirm \d+ guest\(s\)|Save Booking)$/i })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Previous summary guests" }));
     expect(screen.getByText("Guests 1–2 of 4")).toBeTruthy();
   });
@@ -263,7 +271,7 @@ describe("Unified CRM booking modes", () => {
   it("requires a real name for every added guest", () => {
     render(<QuickBookingForm {...props} initialMode="walkin" />);
     fireEvent.click(screen.getByRole("button", { name: "Add Guest" }));
-    fireEvent.click(screen.getByRole("button", { name: "Save Booking" }));
+    fireEvent.click(screen.getByRole("button", { name: /^(Confirm booking|Confirm \d+ guest\(s\)|Save Booking)$/i }));
     expect(screen.getByText(/Enter each guest's name/)).toBeTruthy();
     expect(mocks.createBooking).not.toHaveBeenCalled();
   });
@@ -282,7 +290,7 @@ describe("Unified CRM booking modes", () => {
         "lg:overflow-y-auto"
       );
       expect(screen.getByText(new RegExp(`Guests & services \\(${count}\\)`))).toBeTruthy();
-      expect(screen.getByRole("button", { name: "Save Booking" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: /^(Confirm booking|Confirm \d+ guest\(s\)|Save Booking)$/i })).toBeTruthy();
       console.info(
         `Guest editor ${count}: ${(performance.now() - started).toFixed(0)} ms in jsdom`
       );

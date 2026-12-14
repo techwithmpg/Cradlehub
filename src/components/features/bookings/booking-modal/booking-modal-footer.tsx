@@ -58,10 +58,15 @@ export function BookingModalFooter({ state }: BookingModalFooterProps) {
               : "Verify & Replay Booking"
             : isReschedule
               ? "Save Changes"
-              : "Save Booking";
+              : state.groupBooking ? `Confirm ${state.confirmationGuests.length} guest(s)` : "Confirm booking";
 
   return (
     <footer className="shrink-0 space-y-2.5 border-t border-[var(--cs-border)] bg-[var(--cs-surface)] px-4 py-3 sm:px-5">
+      {state.pendingSaveMessage ? (
+        <p role="status" className="text-xs text-[var(--cs-text-muted)]">
+          {state.pendingSaveMessage}
+        </p>
+      ) : null}
       {pendingDriverRetry ? (
         <div
           role="alert"
@@ -171,12 +176,27 @@ export function BookingModalFooter({ state }: BookingModalFooterProps) {
         <div className="text-xs text-[var(--cs-text-muted)]">
           <span>
             {state.groupBooking
-              ? `${state.attendeeDrafts.length} guests · ₱${state.groupTotalPrice.toLocaleString("en-PH")}`
+              ? `${state.confirmationGuests.length} selected guests · ₱${state.groupTotalPrice.toLocaleString("en-PH")}`
               : state.serviceSummaryLabel}
           </span>
         </div>
 
         <div className="flex items-center gap-2">
+          {!isReschedule ? (
+            <button
+              type="button"
+              disabled={
+                isSaving ||
+                slotChecking ||
+                Boolean(pendingDriverRetry) ||
+                Boolean(unresolvedSubmission)
+              }
+              onClick={() => void state.savePendingRequest()}
+              className="inline-flex h-9 items-center rounded-lg border border-[var(--cs-border)] px-3 text-xs font-semibold disabled:opacity-55"
+            >
+              Save request · arrange later
+            </button>
+          ) : null}
           <button
             type="button"
             disabled={isSaving}
@@ -193,6 +213,7 @@ export function BookingModalFooter({ state }: BookingModalFooterProps) {
               slotChecking ||
               loadingCustomerIdentity ||
               isDraftModifiedSinceSubmission ||
+              (state.groupBooking && state.confirmationGuests.length===0) ||
               Boolean(pendingDriverRetry)
             }
             onClick={() => void submit()}

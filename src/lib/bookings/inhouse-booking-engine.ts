@@ -1,6 +1,10 @@
 import "server-only";
 import { captureBookingSmsConsent, capturePromotionalSmsConsent } from "@/lib/sms/consent";
 import { createHash } from "node:crypto";
+import {
+  parsePendingBookingInput,
+  pendingRequestErrorMessage,
+} from "@/lib/bookings/pending-request-contract";
 
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { Json } from "@/types/supabase";
@@ -95,6 +99,8 @@ export type CreateInhouseBookingResult =
       driverId?: string | null;
       driverAssignmentStatus?: "assigned" | "attention_required" | "unassigned";
       driverAssignmentError?: string | null;
+      remainingAttendeeIds?: string[];
+      requestRevision?: number;
     }
   | BookingFailureDiagnostics;
 
@@ -202,7 +208,15 @@ export async function executeInhouseBookingCreation(
     };
   }
 
+  const fullRequestInput=structuredClone(parsed.data);
+  const originalGroupBooking=(parsed.data.attendees?.length??0)>1;
   const d: CreateInhouseBookingMultiInput = parsed.data;
+  if (d.confirmAttendeeIds && d.attendees) {
+    d.attendees=d.attendees.filter((guest)=>d.confirmAttendeeIds!.includes(guest.id));
+    d.serviceIds=[...new Set(d.attendees.flatMap((guest)=>guest.serviceIds))];
+    if (!d.attendees.some((guest)=>guest.isOrganizer)) { d.staffId=undefined; d.customerRequestedTherapist=false; }
+    d.startTime=d.attendees.map((guest)=>guest.startTime??d.startTime).sort()[0]??d.startTime;
+  }
   if (d.customerRequestedTherapist && !d.staffId) {
     return {
       ok: false,
@@ -222,8 +236,8 @@ export async function executeInhouseBookingCreation(
       serviceIds: d.serviceIds,
     },
   ];
-  const groupBooking = attendees.length > 1;
-  if (groupBooking && d.customerRequestedTherapist) {
+  const groupBooking = originalGroupBooking || attendees.length > 1;
+  if (attendees.length > 1 && d.customerRequestedTherapist) {
     return {
       ok: false,
       code: "EXACT_THERAPIST_UNSUPPORTED_FOR_GROUP",
@@ -237,7 +251,7 @@ export async function executeInhouseBookingCreation(
     };
   }
   const groupInputHash = groupBooking
-    ? createHash("sha256").update(JSON.stringify(d)).digest("hex")
+    ? createHash("sha256").update(JSON.stringify(fullRequestInput)).digest("hex")
     : null;
   const allServiceIds = [...new Set(attendees.flatMap((attendee) => attendee.serviceIds))];
   const orderedServiceIds = attendees.flatMap((attendee) => attendee.serviceIds);
@@ -351,8 +365,147 @@ export async function executeInhouseBookingCreation(
     operatorId: staff?.id ?? (isDevBypass ? "dev-bypass" : operator.authUserId),
     operatorRole: staff?.system_role ?? (isDevBypass ? "dev-bypass" : (staffRole ?? "unknown")),
   };
+  const pendingRequestPayload = d.pendingRequestId ? parsePendingBookingInput(fullRequestInput,resolvedBranchId).data : undefined;
+
+  let rebookedFromOrderId: string | null = null;
+  if (d.rebookedFromBookingId) {
+    if (isDevBypass) {
+      return {
+        ok: false,
+        code: "REQUEST_FORBIDDEN",
+        message: "An authorized staff session is required.",
+        retrySafety: "do_not_retry",
+      };
+    }
+    const { data: sourceRow, error: sourceError } = await createAdminClient()
+      .from("bookings")
+      .select("id, branch_id, order_id, status")
+      .eq("id", d.rebookedFromBookingId)
+      .maybeSingle();
+    if (sourceError) throw sourceError;
+    if (
+      !sourceRow ||
+      sourceRow.branch_id !== resolvedBranchId ||
+      sourceRow.status !== "cancelled"
+    ) {
+      return {
+        ok: false,
+        code: "REBOOK_SOURCE_INVALID",
+        title: "Cancelled booking unavailable",
+        message:
+          "Only cancelled appointments from this branch can be rebooked with provenance.",
+        field: "general",
+        correctiveAction:
+          "Create a standard new booking or reopen a valid cancelled appointment.",
+        retrySafety: "do_not_retry",
+      };
+    }
+    rebookedFromOrderId = sourceRow.order_id ?? null;
+  }
 
   try {
+    if (d.pendingRequestId) {
+      if (isDevBypass)
+        return {
+          ok: false,
+          code: "REQUEST_FORBIDDEN",
+          message: "An authorized staff session is required.",
+          retrySafety: "do_not_retry",
+        };
+      const client = createAdminClient();
+      const { data: request, error } = await (
+        client as unknown as {
+          from: (table: string) => {
+            select: (columns: string) => {
+              eq: (
+                key: string,
+                value: string
+              ) => {
+                eq: (
+                  key: string,
+                  value: string
+                ) => {
+                  maybeSingle: () => Promise<{
+                    data: {
+                      status: string;
+                      revision: number;
+                      confirmation_key: string | null;
+                      confirmed_segments: Array<{ key:string; attendee_ids:string[]; result:{service_line_ids?:string[];order_id?:string;order_number?:string;remaining_attendee_ids?:string[];request_revision?:number} }>;
+                      confirmation_result: {
+                        service_line_ids?: string[];
+                        order_id?: string;
+                        order_number?: string;
+                      } | null;
+                    } | null;
+                    error: { code: string } | null;
+                  }>;
+                };
+              };
+            };
+          };
+        }
+      )
+        .from("crm_booking_requests")
+        .select("status,revision,confirmation_key,confirmation_result,confirmed_segments")
+        .eq("id", d.pendingRequestId)
+        .eq("branch_id", resolvedBranchId)
+        .maybeSingle();
+      if (error || !request)
+        return {
+          ok: false,
+          code: "REQUEST_UNAVAILABLE",
+          message: pendingRequestErrorMessage(error?.code ?? ""),
+          retrySafety: "do_not_retry",
+        };
+      const previousSegment=request.confirmed_segments?.find((segment)=>segment.key===d.idempotencyKey)?.result;
+      if (previousSegment?.service_line_ids?.[0]) return {ok:true,bookingId:previousSegment.service_line_ids[0],orderId:previousSegment.order_id,
+        orderNumber:previousSegment.order_number,serviceLineIds:previousSegment.service_line_ids,
+        remainingAttendeeIds:fullRequestInput.attendees?.map((guest)=>guest.id).filter((id)=>!request.confirmed_segments.some((segment)=>segment.attendee_ids.includes(id)))??[],requestRevision:request.revision,
+        warning:"This guest selection was already confirmed. Reopen the request to review the latest remaining arrangements."};
+      if (request.status === "confirmed") {
+        const receipt = request.confirmation_result;
+        if (request.confirmation_key === d.idempotencyKey && receipt?.service_line_ids?.[0]) {
+          return {
+            ok: true,
+            bookingId: receipt.service_line_ids[0],
+            orderId: receipt.order_id,
+            orderNumber: receipt.order_number,
+            serviceLineIds: receipt.service_line_ids,
+            warning:
+              "This saved request was already confirmed. Open the existing booking to review its current arrangements.",
+          };
+        }
+        return {
+          ok: false,
+          code: "REQUEST_ALREADY_CONFIRMED",
+          message: pendingRequestErrorMessage("REQUEST_ALREADY_CONFIRMED"),
+          retrySafety: "do_not_retry",
+        };
+      }
+      if (request.status !== "pending" || request.revision !== d.pendingRequestRevision) {
+        return {
+          ok: false,
+          code: "REQUEST_REVISION_CONFLICT",
+          message: pendingRequestErrorMessage("REQUEST_REVISION_CONFLICT"),
+          retrySafety: "do_not_retry",
+        };
+      }
+      const targetAttendeeIds =
+        d.confirmAttendeeIds ?? fullRequestInput.attendees?.map((guest) => guest.id) ?? [];
+      if (
+        targetAttendeeIds.some((id) =>
+          request.confirmed_segments?.some((segment) => segment.attendee_ids.includes(id))
+        )
+      ) {
+        return {
+          ok: false,
+          code: "REQUEST_ALREADY_CONFIRMED",
+          message:
+            "Some selected guests are already confirmed. Reopen the request to arrange the remaining guests.",
+          retrySafety: "do_not_retry",
+        };
+      }
+    }
     if (groupBooking && d.idempotencyKey) {
       const replayClient = createAdminClient();
       const { data: existingOrder, error: replayError } = await replayClient
@@ -525,7 +678,7 @@ export async function executeInhouseBookingCreation(
         metadata: service.metadata,
       });
     });
-    if (requiresManualArrangement && !d.staffId) {
+    if (requiresManualArrangement && !d.staffId && !d.attendees?.every((guest)=>guest.staffId)) {
       return {
         ok: false,
         code: "MANUAL_ARRANGEMENT_REQUIRED",
@@ -544,27 +697,37 @@ export async function executeInhouseBookingCreation(
       | Awaited<ReturnType<typeof resolveExactCrmBookingTime>>["providers"][number]
       | undefined;
     let availabilityWarning: string | undefined;
+    const attendeeStartTimes = attendees.map(
+      (_, index) => d.attendees?.[index]?.startTime ?? startTime
+    );
     if (groupBooking) {
       const assignments = await assignTherapistsForOrder({
         branchId: resolvedBranchId,
+        date: d.date,
+        startTime,
+        deliveryMode: deliveryType,
+        preferredStaffId: d.staffId,
+        crmBookingMode,
+        requireStaffServiceAssignment: true,
+        requireCurrentCheckIn: getCrmReservationClockPolicy({
+          date: d.date,
+          startTime,
+          bookingMode: crmBookingMode,
+          openingTime: rulesCheck.rules.inSpaStartTime ?? "00:00:00",
+        }).requireCurrentCheckIn,
+        travelBufferMins:
+          deliveryType === "home_service"
+            ? (d.travelBufferMins ?? rulesCheck.rules.travelBufferMins)
+            : 0,
         attendees: attendees.map((attendee, index) => ({
           id: attendee.id,
           serviceIds: attendee.serviceIds,
           selectedDurationMinutes: attendeeQuotes[index]!.map(
             (quote) => quote.selectedDurationMinutes
           ),
+          startTime: attendeeStartTimes[index],
+          staffId: d.attendees?.[index]?.staffId,
         })),
-        date: d.date,
-        startTime,
-        deliveryMode: deliveryType,
-        preferredStaffId: d.staffId,
-        requireStaffServiceAssignment: true,
-        requireCurrentCheckIn: getCrmReservationClockPolicy({
-          date: d.date,
-          startTime,
-          bookingMode: crmBookingMode,
-          openingTime: rulesCheck.rules.inSpaStartTime,
-        }).requireCurrentCheckIn,
       });
       attendeeStaffIds = attendees.map((attendee) => {
         const assignment = assignments.find((item) => item.attendeeId === attendee.id);
@@ -707,9 +870,17 @@ export async function executeInhouseBookingCreation(
         );
       }, 0)
     );
-    const combinedEndTime = computeEndTimeLocal(startTime, Math.max(...attendeeDurations));
-    const attendeeEndTimes = attendeeDurations.map((minutes) =>
-      computeEndTimeLocal(startTime, minutes)
+    const combinedEndTime = computeEndTimeLocal(
+      startTime,
+      Math.max(
+        ...attendeeDurations.map(
+          (minutes, index) =>
+            timeToMinutes(attendeeStartTimes[index]!) - timeToMinutes(startTime) + minutes
+        )
+      )
+    );
+    const attendeeEndTimes = attendeeDurations.map((minutes, index) =>
+      computeEndTimeLocal(attendeeStartTimes[index]!, minutes)
     );
     if (!combinedEndTime) {
       return {
@@ -724,6 +895,18 @@ export async function executeInhouseBookingCreation(
       };
     }
 
+    if (deliveryType === "home_service" && d.driverArrangement === "automatic" && !d.driverId) {
+      try {
+        const [{buildProspectiveDriverRecommendationContext},{scoreDriverCandidates}]=await Promise.all([
+          import("@/lib/queries/assignment-recommendations"),import("@/lib/assignments/recommendation-engine")]);
+        const context=await buildProspectiveDriverRecommendationContext({branchId:resolvedBranchId,bookingDate:d.date,
+          startTime,endTime:combinedEndTime,attendeeCount:attendees.length,travelBufferMins:d.travelBufferMins ?? rulesCheck.rules.travelBufferMins},{supabase:admin,throwOnError:true,branchId:resolvedBranchId});
+        d.driverId=scoreDriverCandidates(context).find((candidate) => candidate.status !== "unavailable")?.staffId ?? null;
+      } catch {
+        return {ok:false,code:"DRIVER_AVAILABILITY_UNVERIFIED",message:"Driver availability could not be verified. The customer request remains pending; retry or explicitly arrange transport later.",field:"driverId",retrySafety:"safe"};
+      }
+      if (!d.driverId) return {ok:false,code:"DRIVER_ARRANGEMENT_REQUIRED",message:"No eligible driver can cover this visit. Keep the request pending, choose another time, or explicitly arrange transport later.",field:"driverId",retrySafety:"safe"};
+    }
     if (deliveryType === "home_service" && d.driverId) {
       const { data: driverRowRaw, error: driverRowError } = await admin
         .from("staff")
@@ -895,8 +1078,12 @@ export async function executeInhouseBookingCreation(
       const allocated = await allocateResourcesForAttendees({
         branchId: resolvedBranchId,
         date: d.date,
-        windows: attendeeEndTimes.map((endTime) => ({ startTime, endTime: endTime ?? startTime })),
+        windows: attendeeEndTimes.map((endTime, index) => ({
+          startTime: attendeeStartTimes[index]!,
+          endTime: endTime ?? startTime,
+        })),
         eligibleResourceIdsByWindow: attendeeResourceEligibility.map((entry) => entry?.resourceIds),
+        preferredResourceIdsByWindow: attendees.map((_, index) => d.attendees?.[index]?.resourceId),
       });
       if (!allocated) {
         return {
@@ -1246,7 +1433,7 @@ export async function executeInhouseBookingCreation(
 
     const serviceLines: Array<Record<string, unknown>> = [];
     for (const [attendeeIndex, attendee] of attendees.entries()) {
-      let currentStart = startTime;
+      let currentStart = attendeeStartTimes[attendeeIndex]!;
       for (const [serviceIndex, serviceId] of attendee.serviceIds.entries()) {
         const service = servicesById.get(serviceId);
         if (!service) {
@@ -1299,10 +1486,19 @@ export async function executeInhouseBookingCreation(
               overtime_minutes: selectedExactProvider.overtimeMinutes,
               operational_overtime_minutes: selectedExactProvider.operationalOvertimeMinutes,
               operational_starts_before_shift: selectedExactProvider.operationalStartsBeforeShift,
-              policy: "start_inside_schedule_finish_after_allowed",
+              policy: "authorized_schedule_window",
             },
           }),
           payment_received: false,
+          ...(d.rebookedFromBookingId
+            ? {
+                rebooked_from_booking_id: d.rebookedFromBookingId,
+                ...(rebookedFromOrderId ? { rebooked_from_order_id: rebookedFromOrderId } : {}),
+                ...(d.rebookedRecipientName
+                  ? { rebooked_recipient_name: d.rebookedRecipientName }
+                  : {}),
+              }
+            : {}),
           ...(hsAddressData && { home_service_address: hsAddressData }),
           ...(homeServiceQuote && {
             home_service_distance_km: homeServiceQuote.distanceKm,
@@ -1357,6 +1553,15 @@ export async function executeInhouseBookingCreation(
       crm_booking_mode: crmBookingMode,
       source: "crm_quick_booking",
       payment_received: paymentReceived,
+      ...(d.rebookedFromBookingId
+        ? {
+            rebooked_from_booking_id: d.rebookedFromBookingId,
+            ...(rebookedFromOrderId ? { rebooked_from_order_id: rebookedFromOrderId } : {}),
+            ...(d.rebookedRecipientName
+              ? { rebooked_recipient_name: d.rebookedRecipientName }
+              : {}),
+          }
+        : {}),
       ...(groupBooking && {
         booking_for: d.bookingFor,
         total_attendees: attendees.length,
@@ -1405,7 +1610,7 @@ export async function executeInhouseBookingCreation(
       admin as unknown as {
         rpc: (
           name: string,
-          args: typeof rpcArgs
+          args: Record<string, unknown>
         ) => Promise<{
           data: {
             service_line_ids?: string[];
@@ -1413,13 +1618,39 @@ export async function executeInhouseBookingCreation(
             order_id?: string;
             order_number?: string;
             idempotency_status?: string;
+            remaining_attendee_ids?: string[];
+            request_revision?: number;
           } | null;
           error: { message: string; code?: string } | null;
         }>;
       }
-    ).rpc("create_inhouse_order_with_payment_atomic", rpcArgs);
+    ).rpc(
+      d.pendingRequestId
+        ? "confirm_crm_booking_request_atomic"
+        : "create_inhouse_order_with_payment_atomic",
+      {
+        ...rpcArgs,
+        ...(d.pendingRequestId
+          ? {
+              p_request_id: d.pendingRequestId,
+              p_request_revision: d.pendingRequestRevision,
+            p_request_payload: pendingRequestPayload,
+            p_confirm_attendee_ids: d.confirmAttendeeIds ?? null,
+            }
+          : {}),
+      }
+    );
     if (atomicError || !atomicData?.service_line_ids?.length) {
       const message = atomicError?.message ?? "Atomic booking creation returned no service lines";
+      if (/REQUEST_(REVISION_CONFLICT|ALREADY_CONFIRMED|CANCELLED|FORBIDDEN)/.test(message)) {
+        return {
+          ok: false,
+          code: "REQUEST_CONFLICT",
+          message: pendingRequestErrorMessage(message),
+          retrySafety: "do_not_retry",
+          correctiveAction: "Reopen the saved request and review its current state.",
+        };
+      }
       const knownCodes = [
         "ACCOUNT_SELECTION_REQUIRED",
         "ACCOUNT_NOT_CONFIGURED",
@@ -1750,9 +1981,11 @@ export async function executeInhouseBookingCreation(
       orderNumber: atomicData.order_number,
       serviceLineIds: insertedIds,
       attendeeIds: atomicData.attendee_ids,
+      remainingAttendeeIds: atomicData.remaining_attendee_ids,
+      requestRevision: atomicData.request_revision,
       serviceCount: insertedIds.length,
       attendeeCount: attendees.length,
-      warning: availabilityWarning,
+      warning: [availabilityWarning,atomicData.remaining_attendee_ids?.length ? `${atomicData.remaining_attendee_ids.length} guest(s) remain on the pending request. This order and payment cover only the confirmed selection.` : null].filter(Boolean).join(" ")||undefined,
       driverId: assignedDriverId,
       driverAssignmentStatus,
       driverAssignmentError,

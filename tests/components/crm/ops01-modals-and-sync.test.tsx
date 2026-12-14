@@ -382,6 +382,31 @@ describe("OPS01 Pass 1 Modal, Sync & Settlement Regression Suite", () => {
       expect(screen.getByTestId("financial-entry-mock")).toBeTruthy();
     });
     expect(paymentAction).not.toHaveBeenCalled();
+
+    cleanup();
+    expect(screen.queryByTestId("rebook-cancelled-booking-button")).toBeNull();
+
+    const cancelledGroup = makeGroup({
+      status: "cancelled",
+      service_id: SERVICE_ID,
+      services: { id: SERVICE_ID, name: "Massage" },
+    });
+    const onRebook = vi.fn();
+    const onOpenChange = vi.fn();
+    render(
+      <BookingDetailsModal
+        open
+        group={cancelledGroup}
+        onOpenChange={onOpenChange}
+        onReschedule={vi.fn()}
+        onArrive={vi.fn()}
+        onRebook={onRebook}
+      />
+    );
+    const rebookBtn = screen.getByTestId("rebook-cancelled-booking-button");
+    fireEvent.click(rebookBtn);
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    expect(onRebook).toHaveBeenCalledWith(expect.objectContaining({ id: cancelledGroup.lines[0]!.id, status: "cancelled" }));
   });
 
   it("OPS01-D07: CradleFlowBookingDialog sends notes (not stripped cancellationReason) and AssignmentRecommendationCard guards rapid double-click", async () => {
@@ -995,9 +1020,8 @@ describe("OPS01 Pass 1 Modal, Sync & Settlement Regression Suite", () => {
     });
   });
 
-  it("OPS01-D14: QuickBookingForm notifies workspaces when schedule save succeeds before a failed notes save", async () => {
+  it("OPS01-D14: QuickBookingForm submits schedule and notes atomically via rescheduleBookingAction", async () => {
     mocks.rescheduleBooking.mockResolvedValue({ success: true });
-    mocks.updateBookingNotes.mockResolvedValue({ success: false, error: "Notes update denied" });
 
     render(
       <QuickBookingForm
@@ -1043,10 +1067,19 @@ describe("OPS01 Pass 1 Modal, Sync & Settlement Regression Suite", () => {
     fireEvent.click(screen.getByRole("button", { name: /Save/i }));
 
     await waitFor(() => {
-      expect(mocks.toastError).toHaveBeenCalledWith("Notes update failed", {
-        description: "Notes update denied",
-      });
+      expect(mocks.rescheduleBooking).toHaveBeenCalledWith(
+        expect.objectContaining({
+          bookingId: BOOKING_ID,
+          date: "2099-12-21",
+          customerNotes: "Updated note",
+          expected: expect.objectContaining({
+            date: "2099-12-20",
+            notes: "Old note",
+          }),
+        })
+      );
     });
+    expect(mocks.updateBookingNotes).not.toHaveBeenCalled();
     expect(mocks.notifyBookingsChanged).toHaveBeenCalledTimes(1);
   });
 
