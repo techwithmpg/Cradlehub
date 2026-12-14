@@ -3,6 +3,7 @@
 import {
   Activity,
   createContext,
+  memo,
   useCallback,
   useContext,
   useEffect,
@@ -118,7 +119,7 @@ function restoreWorkspaceScroll(scrollTop: number): void {
   });
 }
 
-function RetainedModuleFrame({
+const RetainedModuleFrame = memo(function RetainedModuleFrame({
   entry,
   active,
   pendingRefresh,
@@ -221,7 +222,7 @@ function RetainedModuleFrame({
       </WorkspaceModuleLifecycleContext.Provider>
     </Activity>
   );
-}
+});
 
 function ScopedRetainedWorkspace({
   workspace,
@@ -288,14 +289,15 @@ function ScopedRetainedWorkspace({
     });
   }, [branchId, descriptor, generations, moduleKey, role]);
 
+  const activeModuleRegistered = Boolean(
+    moduleKey && registry.entries.some((entry) => entry.key === moduleKey)
+  );
   const registration = useMemo<RetainedWorkspaceRegistration>(
     () => ({
       register,
-      isRegistered: (moduleId) =>
-        descriptor?.moduleId === moduleId &&
-        Boolean(moduleKey && registry.entries.some((entry) => entry.key === moduleKey)),
+      isRegistered: (moduleId) => descriptor?.moduleId === moduleId && activeModuleRegistered,
     }),
-    [descriptor?.moduleId, moduleKey, register, registry.entries]
+    [descriptor?.moduleId, activeModuleRegistered, register]
   );
 
   useLayoutEffect(() => {
@@ -500,9 +502,10 @@ function ScopedRetainedWorkspace({
     ? null
     : (effectivePendingNavigation?.key ?? actualActiveKey);
 
+  const activeModuleId = registry.entries.find((entry) => entry.key === activeKey)?.moduleId ?? null;
   useLayoutEffect(() => {
-    generations.setActive(registry.entries.find((entry) => entry.key === activeKey)?.moduleId ?? null);
-  }, [activeKey, generations, registry.entries]);
+    generations.setActive(activeModuleId);
+  }, [activeModuleId, generations]);
 
   const previousActiveKey = useRef<string | null>(null);
   useLayoutEffect(() => {
