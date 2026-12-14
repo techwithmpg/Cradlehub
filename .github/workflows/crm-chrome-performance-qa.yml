@@ -23,6 +23,13 @@ on:
       - 'src/components/features/bookings/booking-modal/booking-modal-footer.tsx'
       - 'src/components/features/bookings/booking-modal/crm-booking-workspace.tsx'
       - 'tests/components/crm/adaptive-booking-recovery.test.tsx'
+      - 'src/components/features/bookings/crm-bookings-realtime-bridge.tsx'
+      - 'src/components/features/dashboard/workspace-entity-delta-bridge.tsx'
+      - 'src/components/features/bookings/pending-booking-requests.tsx'
+      - 'src/app/api/booking/crm-availability/route.ts'
+      - 'src/components/features/bookings/pending-intake-advisory.tsx'
+      - 'tests/components/crm/crm-bookings-realtime-bridge.test.tsx'
+      - 'tests/components/crm/pending-intake-advisory.test.tsx'
       - '.github/workflows/crm-chrome-performance-qa.yml'
 permissions:
   contents: read
@@ -61,6 +68,8 @@ jobs:
           tests/components/crm/quick-booking-payment-intent.test.tsx
           tests/lib/bookings/pending-request-contract.test.ts
           tests/lib/bookings/inhouse-atomic-boundary.test.ts
+          tests/components/crm/crm-bookings-realtime-bridge.test.tsx
+          tests/components/crm/pending-intake-advisory.test.tsx
       - name: Lint changed files
         run: >-
           pnpm exec eslint
@@ -84,5 +93,12 @@ jobs:
           src/components/features/bookings/booking-modal/booking-modal-footer.tsx
           src/components/features/bookings/booking-modal/crm-booking-workspace.tsx
           tests/components/crm/adaptive-booking-recovery.test.tsx
+          src/components/features/bookings/crm-bookings-realtime-bridge.tsx
+          src/components/features/dashboard/workspace-entity-delta-bridge.tsx
+          src/components/features/bookings/pending-booking-requests.tsx
+          src/app/api/booking/crm-availability/route.ts
+          src/components/features/bookings/pending-intake-advisory.tsx
+          tests/components/crm/crm-bookings-realtime-bridge.test.tsx
+          tests/components/crm/pending-intake-advisory.test.tsx
       - name: Isolated production build
         run: node scripts/ci/isolated-build-fixture.mjs

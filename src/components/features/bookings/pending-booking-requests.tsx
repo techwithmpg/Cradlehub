@@ -10,6 +10,7 @@ import {
   type WorkspaceDomainEvent,
 } from "@/components/features/dashboard/workspace-domain-events";
 import { useAdministrativeBookingModal } from "./booking-modal/booking-modal-provider";
+import { PendingIntakeAdvisory } from "./pending-intake-advisory";
 
 const PENDING_PAGE_SIZE = 50;
 
@@ -20,7 +21,7 @@ export function PendingBookingRequests() {
   const [totalCount, setTotalCount] = useState<number>(0);
   const [hasMore, setHasMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [message, setMessage] = useState("");
+  const [message, setMessage] = useState("Loading client intake…");
   const refreshQueue = useRef<ReturnType<typeof createCoalescedRefresh> | null>(null);
   const readVersion = useRef(0);
   const refresh = useCallback(() => refreshQueue.current?.request(), []);
@@ -114,7 +115,7 @@ export function PendingBookingRequests() {
         </button>
       </div>
       <p className="mt-1 text-xs text-[var(--cs-text-muted)]">
-        Received clients awaiting arrangements. No resources reserved or payment collected.
+        Received clients awaiting arrangements. No resources reserved or payment collected. The newest request is checked in the background; older requests can be reviewed individually.
       </p>
       {message ? (
         <p role="status" className="mt-2 text-xs">
@@ -126,7 +127,7 @@ export function PendingBookingRequests() {
       ) : null}
       {requests.length ? (
         <ul className="mt-2 max-h-52 divide-y divide-[var(--cs-border)] overflow-y-auto">
-          {requests.map((request) => (
+          {requests.map((request, index) => (
             <li key={request.id} className="flex items-center justify-between gap-3 py-2 text-xs">
               <div>
                 <p className="font-medium">
@@ -139,6 +140,11 @@ export function PendingBookingRequests() {
                 <p className="text-[var(--cs-text-muted)]">
                   Needs {request.dependencies.join(", ")}
                 </p>
+                <PendingIntakeAdvisory
+                  key={`${request.id}:${request.revision}`}
+                  request={request}
+                  automatic={index === 0}
+                />
               </div>
               <button
                 type="button"
