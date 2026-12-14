@@ -2,6 +2,8 @@
 
 import {
   createContext,
+  Suspense,
+  use,
   useCallback,
   useContext,
   useEffect,
@@ -94,11 +96,10 @@ export function StaffNotificationsProvider({
   branchId?: string | null;
   workspace: StaffNotificationWorkspace;
   defaultNoticesHref?: string;
-  profileReminder?: StaffProfileReminderPayload | null;
+  profileReminder?: StaffProfileReminderPayload | Promise<StaffProfileReminderPayload | null> | null;
   children: ReactNode;
 }) {
   const router = useRouter();
-  const pathname = usePathname() ?? "";
   const [unreadCount, setUnreadCount] = useState(0);
   const [realtimeStatus, setRealtimeStatus] = useState<StaffRealtimeStatus>("connecting");
   const controllerRef = useRef<StaffNotificationToastController | null>(null);
@@ -423,6 +424,49 @@ export function StaffNotificationsProvider({
     };
   }, [staffId, branchId, workspace, refreshUnreadCount, presentNotificationToast]);
 
+  const value = useMemo<StaffNotificationsContextValue>(
+    () => ({
+      staffId,
+      branchId,
+      workspace,
+      unreadCount,
+      realtimeStatus,
+      setUnreadCount,
+      refreshUnreadCount,
+      presentNotificationToast,
+    }),
+    [
+      staffId,
+      branchId,
+      workspace,
+      unreadCount,
+      realtimeStatus,
+      refreshUnreadCount,
+      presentNotificationToast,
+    ]
+  );
+
+  return (
+    <StaffNotificationsContext.Provider value={value}>
+      {children}
+      <Suspense fallback={null}>
+        <StaffProfileReminder payload={profileReminder} defaultNoticesHref={defaultNoticesHref} />
+      </Suspense>
+    </StaffNotificationsContext.Provider>
+  );
+}
+
+function StaffProfileReminder({
+  payload,
+  defaultNoticesHref,
+}: {
+  payload: StaffProfileReminderPayload | Promise<StaffProfileReminderPayload | null> | null;
+  defaultNoticesHref: string;
+}) {
+  const profileReminder = payload && "then" in payload ? use(payload) : payload;
+  const { staffId, workspace, presentNotificationToast } = useContext(StaffNotificationsContext)!;
+  const pathname = usePathname() ?? "";
+
   useEffect(() => {
     if (!staffId || !profileReminder) return;
     const storageKey = `cradlehub:profile-reminder:${staffId}`;
@@ -454,37 +498,11 @@ export function StaffNotificationsProvider({
         body: profileReminder.summaryText,
         actionHref: profileReminder.primaryHref,
         workspace,
-        fallbackHref: defaultHrefRef.current,
+        fallbackHref: defaultNoticesHref,
       });
     }, 900);
     return () => window.clearTimeout(timer);
-  }, [staffId, profileReminder, pathname, presentNotificationToast, workspace]);
+  }, [staffId, profileReminder, pathname, presentNotificationToast, workspace, defaultNoticesHref]);
 
-  const value = useMemo<StaffNotificationsContextValue>(
-    () => ({
-      staffId,
-      branchId,
-      workspace,
-      unreadCount,
-      realtimeStatus,
-      setUnreadCount,
-      refreshUnreadCount,
-      presentNotificationToast,
-    }),
-    [
-      staffId,
-      branchId,
-      workspace,
-      unreadCount,
-      realtimeStatus,
-      refreshUnreadCount,
-      presentNotificationToast,
-    ]
-  );
-
-  return (
-    <StaffNotificationsContext.Provider value={value}>
-      {children}
-    </StaffNotificationsContext.Provider>
-  );
+  return null;
 }
