@@ -14,6 +14,7 @@ export function StaffBottomNav({
 }: StaffBottomNavProps) {
   const pathname = usePathname();
   const router = useRouter();
+  const isCanonicalStaff = pathname === "/staff" || pathname?.startsWith("/staff/");
 
   function isItemActive(item: StaffNavItem): boolean {
     if (activeKey) return activeKey === item.key;
@@ -157,8 +158,8 @@ export function StaffBottomNav({
             <Link
               key={item.key}
               href={item.href}
-              prefetch={true}
-              onPointerDown={() => handlePrefetchOnPointerDown(item.href, active)}
+              prefetch={isCanonicalStaff ? "auto" : true}
+              onPointerDown={isCanonicalStaff ? undefined : () => handlePrefetchOnPointerDown(item.href, active)}
               onClick={() => handleNavClick(item.href, active)}
               aria-label={item.label}
               aria-current={active ? "page" : undefined}

@@ -89,7 +89,7 @@ export async function loginAction(_prev: LoginState, formData: FormData): Promis
   const supabase = await createClient();
 
   // Sign in
-  const { error: authError } = await supabase.auth.signInWithPassword({
+  const { data: { user }, error: authError } = await supabase.auth.signInWithPassword({
     email: parsed.data.email,
     password: parsed.data.password,
   });
@@ -97,10 +97,6 @@ export async function loginAction(_prev: LoginState, formData: FormData): Promis
   if (authError) {
     return { error: LOGIN_FAILURE_MESSAGE };
   }
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
 
   if (!user) return { error: "Authentication failed. Please try again." };
 

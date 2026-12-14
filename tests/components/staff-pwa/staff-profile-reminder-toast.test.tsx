@@ -2,8 +2,9 @@
  * @vitest-environment jsdom
  */
 
-import { act, cleanup, render } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { StaffProfileReminderPayload } from "@/lib/staff-pwa/profile-readiness-server";
 import { StaffNotificationsProvider } from "@/components/features/staff-pwa/staff-notifications-provider";
 
 const pushMock = vi.fn();
@@ -71,6 +72,34 @@ describe("Staff PWA once-daily deduplicated profile reminder", () => {
     cleanup();
     vi.useRealTimers();
     vi.restoreAllMocks();
+  });
+
+  it("keeps the workspace visible while the profile reminder is pending", async () => {
+    const { promise, resolve } = Promise.withResolvers<StaffProfileReminderPayload>();
+    await act(async () => {
+      render(
+        <StaffNotificationsProvider staffId="stf-1" workspace="staff" profileReminder={promise}>
+          <button type="button">Open schedule</button>
+        </StaffNotificationsProvider>
+      );
+    });
+
+    expect(screen.getByRole("button", { name: "Open schedule" })).toBeTruthy();
+    expect(customToastMock).not.toHaveBeenCalled();
+
+    await act(async () => {
+      resolve({
+        outstandingCount: 1,
+        summaryText: "Missing setup: Profile picture.",
+        primaryHref: "/staff/profile",
+        signature: "avatar_url:incomplete",
+      });
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1200);
+    });
+
+    expect(customToastMock).toHaveBeenCalledTimes(1);
   });
 
   it("triggers once within 24 hours for the same missing setup items and skips /staff/scan", async () => {
