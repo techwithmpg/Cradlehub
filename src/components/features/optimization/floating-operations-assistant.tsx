@@ -379,6 +379,7 @@ export function PersistentOperationsAssistant({
 
   const { summary, isPending, busyActionKey, runManualCheck, applyRecommendedAction } =
     useCrmOptimizationAssistant({
+      enabled: isOperationalRoute,
       initialSummary: bridge.initialSummary ?? null,
       branchId,
       date,

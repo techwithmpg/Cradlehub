@@ -275,14 +275,37 @@ export function reduceWorkspaceRegistry(
     case "sync-generations": {
       const sync = (entry: RetainedWorkspaceEntry) => {
         const snapshot = action.snapshots.get(entry.moduleId);
-        if (!snapshot) return entry;
-        return { ...entry, dirty: snapshot.isDirty,
+        if (
+          !snapshot ||
+          (entry.dirty === snapshot.isDirty &&
+            entry.invalidationGeneration === snapshot.invalidationGeneration &&
+            entry.validatedGeneration === snapshot.validatedGeneration &&
+            entry.isRefreshing === snapshot.isRefreshing)
+        ) {
+          return entry;
+        }
+        return {
+          ...entry,
+          dirty: snapshot.isDirty,
           invalidationGeneration: snapshot.invalidationGeneration,
           validatedGeneration: snapshot.validatedGeneration,
-          isRefreshing: snapshot.isRefreshing };
+          isRefreshing: snapshot.isRefreshing,
+        };
       };
-      return { ...state, entries: state.entries.map(sync),
-        restoration: Object.fromEntries(Object.entries(state.restoration).map(([key, entry]) => [key, sync(entry)])) };
+      const entries = state.entries.map(sync);
+      const restoration = Object.fromEntries(
+        Object.entries(state.restoration).map(([key, entry]) => [key, sync(entry)])
+      );
+      const entriesChanged = entries.some((entry, index) => entry !== state.entries[index]);
+      const restorationChanged = Object.entries(restoration).some(
+        ([key, entry]) => entry !== state.restoration[key]
+      );
+      if (!entriesChanged && !restorationChanged) return state;
+      return {
+        ...state,
+        entries: entriesChanged ? entries : state.entries,
+        restoration: restorationChanged ? restoration : state.restoration,
+      };
     }
 
     case "clear":

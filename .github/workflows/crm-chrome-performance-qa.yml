@@ -11,6 +11,14 @@ on:
       - 'tests/lib/crm/coalesced-refresh.test.ts'
       - 'tests/components/dashboard/dashboard-layout-performance.test.ts'
       - 'tests/components/notifications/crm-operational-alert-bar.test.tsx'
+      - 'src/components/features/dashboard/workspace-generation.ts'
+      - 'src/components/features/dashboard/workspace-module-registry.ts'
+      - 'src/components/features/dashboard/retained-workspace-provider.tsx'
+      - 'src/components/features/optimization/floating-operations-assistant.tsx'
+      - 'src/components/features/optimization/use-crm-optimization-assistant.ts'
+      - 'tests/lib/navigation/workspace-generation.test.ts'
+      - 'tests/lib/navigation/workspace-module-registry.test.ts'
+      - 'tests/components/optimization/crm-assistant-background-reads.test.tsx'
       - '.github/workflows/crm-chrome-performance-qa.yml'
 permissions:
   contents: read
@@ -38,6 +46,11 @@ jobs:
           tests/components/crm/crm-station-header.test.tsx
           tests/components/dashboard/header-logout-cache.test.tsx
           tests/app/auth/login-actions.test.ts
+          tests/lib/navigation/workspace-generation.test.ts
+          tests/lib/navigation/workspace-module-registry.test.ts
+          tests/components/dashboard/retained-workspace-provider.test.tsx
+          tests/components/dashboard/workspace-generation-swr.test.tsx
+          tests/components/optimization/crm-assistant-background-reads.test.tsx
       - name: Lint changed files
         run: >-
           pnpm exec eslint
@@ -49,5 +62,13 @@ jobs:
           tests/lib/crm/coalesced-refresh.test.ts
           tests/components/dashboard/dashboard-layout-performance.test.ts
           tests/components/notifications/crm-operational-alert-bar.test.tsx
+          src/components/features/dashboard/workspace-generation.ts
+          src/components/features/dashboard/workspace-module-registry.ts
+          src/components/features/dashboard/retained-workspace-provider.tsx
+          src/components/features/optimization/floating-operations-assistant.tsx
+          src/components/features/optimization/use-crm-optimization-assistant.ts
+          tests/lib/navigation/workspace-generation.test.ts
+          tests/lib/navigation/workspace-module-registry.test.ts
+          tests/components/optimization/crm-assistant-background-reads.test.tsx
       - name: Isolated production build
         run: node scripts/ci/isolated-build-fixture.mjs

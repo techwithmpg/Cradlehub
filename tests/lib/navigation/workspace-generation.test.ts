@@ -11,6 +11,17 @@ function deferred<T>() {
 }
 
 describe("workspace generation contract", () => {
+  it("does not notify for an empty or out-of-scope invalidation", () => {
+    const store = createWorkspaceGenerationStore();
+    const listener = vi.fn();
+    const unsubscribe = store.subscribe(listener);
+    store.invalidateMany([]);
+    expect(listener).not.toHaveBeenCalled();
+    store.invalidate(id);
+    expect(listener).toHaveBeenCalledTimes(1);
+    unsubscribe();
+  });
+
   it("increments each affected module once per event and derives dirty state", () => {
     const store = createWorkspaceGenerationStore();
     expect(store.getSnapshot(id)).toMatchObject({ invalidationGeneration: 0, validatedGeneration: 0, isDirty: false });
