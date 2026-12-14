@@ -316,6 +316,9 @@ export function StaffNotificationsProvider({
         });
       }
       routerRef.current.refresh();
+      if (workspace === "driver") {
+        window.dispatchEvent(new Event("CRADLEHUB_DRIVER_DISPATCH_UPDATE"));
+      }
     }
 
     if (channel && workspace === "utility" && branchId) {
@@ -373,6 +376,8 @@ export function StaffNotificationsProvider({
         routerRef.current.refresh();
       } else if (data.type === "CRADLEHUB_DRIVER_DISPATCH_WAKE") {
         void refreshUnreadCount();
+        window.dispatchEvent(new Event("CRADLEHUB_DRIVER_DISPATCH_UPDATE"));
+        routerRef.current.refresh();
       }
     };
 

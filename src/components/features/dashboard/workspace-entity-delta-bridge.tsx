@@ -177,6 +177,24 @@ export function WorkspaceEntityDeltaBridge({ branchId }: { branchId: string }) {
           });
         }
       )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "staff_shift_checkins",
+          filter: `branch_id=eq.${branchId}`,
+        },
+        (payload) => {
+          const row = (payload.new ?? payload.old ?? null) as Record<string, unknown> | null;
+          if (!row) return;
+          emitWorkspaceDomainEvent({
+            name: "attendance.changed",
+            branchId,
+            payload: typeof row.staff_id === "string" ? { staffId: row.staff_id } : {},
+          });
+        }
+      )
       .subscribe((status) => {
         if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
           emitWorkspaceDomainEvent({

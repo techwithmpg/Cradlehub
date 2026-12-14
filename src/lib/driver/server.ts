@@ -211,12 +211,63 @@ export async function applyDriverEvent(raw: unknown) {
     "driver_unified_event" as never,
     { p_event: event.data } as never
   );
-  if (error)
+  if (error) {
+    const raw = (error.message ?? "").toLowerCase();
+    if (raw.includes("active_shift_required")) {
+      throw new DriverApiError(
+        409,
+        "active_shift_required",
+        "Clock in for your shift before starting navigation."
+      );
+    }
+    if (raw.includes("pickup_not_due_today")) {
+      throw new DriverApiError(
+        409,
+        "pickup_not_due_today",
+        "This scheduled trip starts on its appointment date."
+      );
+    }
+    if (raw.includes("one_active_journey")) {
+      throw new DriverApiError(
+        409,
+        "one_active_journey",
+        "Complete or arrive on your active journey before starting another trip."
+      );
+    }
+    if (raw.includes("collection_commitment_requires_dispatch_plan")) {
+      throw new DriverApiError(
+        409,
+        "collection_commitment_requires_dispatch_plan",
+        "Wait for CRM to confirm collection dispatch before starting a new trip."
+      );
+    }
+    if (raw.includes("destination_coordinates_required")) {
+      throw new DriverApiError(
+        400,
+        "destination_coordinates_required",
+        "CRM must verify destination coordinates before starting navigation."
+      );
+    }
+    if (raw.includes("arrival_outside_destination_geofence")) {
+      throw new DriverApiError(
+        409,
+        "arrival_outside_destination_geofence",
+        "Move closer to the destination to confirm GPS arrival."
+      );
+    }
+    if (raw.includes("accuracy_insufficient") || raw.includes("observation_stale")) {
+      throw new DriverApiError(
+        400,
+        "gps_observation_invalid",
+        "Waiting for a fresh precise GPS reading within 50m."
+      );
+    }
     throw new DriverApiError(
       409,
       "journey_changed",
       "The journey changed or could not be confirmed. Refresh before retrying."
     );
+  }
   const parsed = journeySchema.safeParse(data);
   if (!parsed.success)
     throw new DriverApiError(

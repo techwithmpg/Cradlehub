@@ -195,11 +195,13 @@ export function classifyDriverLocation(
     permissionMissing?: boolean;
     driverOffline?: boolean;
     connectionState?: RealtimeConnectionState;
+    trackingRequired?: boolean;
   }
 ): DriverReliabilityInfo {
   const nowMs = options?.nowMs ?? Date.now();
   const permissionMissing = options?.permissionMissing || location?.permissionMissing;
   const driverOffline = options?.driverOffline || location?.driverOffline;
+  const trackingRequired = options?.trackingRequired ?? true;
 
   if (permissionMissing) {
     return {
@@ -215,7 +217,22 @@ export function classifyDriverLocation(
     };
   }
 
+  const preDepartureInfo: DriverReliabilityInfo = {
+    state: "unavailable",
+    isLive: false,
+    isStale: false,
+    label: "Awaiting departure — GPS starts on navigation",
+    badgeText: "Pre-departure",
+    ageMinutes: null,
+    accuracyMeters: location?.accuracyMeters ?? null,
+    recordedAt: location?.recordedAt ?? null,
+    note: "GPS tracking is not required until this journey starts moving.",
+  };
+
   if (!location || !isValidGeoPoint({ lat: location.lat, lng: location.lng })) {
+    if (!trackingRequired) {
+      return preDepartureInfo;
+    }
     return {
       state: driverOffline ? "offline" : "unavailable",
       isLive: false,
@@ -231,6 +248,9 @@ export function classifyDriverLocation(
 
   const recordedMs = Date.parse(location.recordedAt);
   if (!Number.isFinite(recordedMs)) {
+    if (!trackingRequired) {
+      return preDepartureInfo;
+    }
     return {
       state: "unavailable",
       isLive: false,
@@ -252,6 +272,9 @@ export function classifyDriverLocation(
       : null;
 
   if (driverOffline) {
+    if (!trackingRequired) {
+      return { ...preDepartureInfo, ageMinutes, accuracyMeters: accuracy };
+    }
     return {
       state: "offline",
       isLive: false,
@@ -266,6 +289,9 @@ export function classifyDriverLocation(
   }
 
   if (ageMs > GPS_STALE_THRESHOLD_MS) {
+    if (!trackingRequired) {
+      return { ...preDepartureInfo, ageMinutes, accuracyMeters: accuracy };
+    }
     return {
       state: "stale",
       isLive: false,
@@ -1115,11 +1141,15 @@ export function buildLiveMapDriversViewModel(input: {
     );
     const activeStop = pickPrimaryActiveStop(group.stops);
     const perms = input.driverPermissions?.get(group.driverId);
+    const trackingRequired = group.stops.some(
+      (stop) => stop.statusLabel === "En route" || stop.statusLabel === "Collection en route"
+    );
     const reliability = classifyDriverLocation(group.latestLocation, {
       nowMs,
       permissionMissing: perms?.permissionMissing,
       driverOffline: perms?.offline,
       connectionState: input.connectionState,
+      trackingRequired,
     });
 
     const routeKey = buildRouteCacheKey({
@@ -1132,12 +1162,16 @@ export function buildLiveMapDriversViewModel(input: {
     });
 
     const routeMetrics = input.routeMetricsByDriver?.get(group.driverId);
-    const etaMinutes = reliability.isStale
-      ? null
+    const hideLiveRoute = reliability.isStale || !trackingRequired;
+    const etaMinutes = hideLiveRoute
+      ? trackingRequired
+        ? null
+        : activeStop?.etaMinutes ?? null
       : routeMetrics?.etaMinutes ?? activeStop?.etaMinutes ?? null;
-    const estimatedArrivalIso =
-      (reliability.isStale ? null : routeMetrics?.estimatedArrivalIso) ??
-      (etaMinutes !== null ? new Date(nowMs + etaMinutes * 60_000).toISOString() : null);
+    const estimatedArrivalIso = hideLiveRoute
+      ? null
+      : routeMetrics?.estimatedArrivalIso ??
+        (etaMinutes !== null ? new Date(nowMs + etaMinutes * 60_000).toISOString() : null);
 
     const statusLabel = activeStop?.statusLabel ?? "Awaiting Travel";
     const category = statusCategoryForLabel(statusLabel, reliability.state);
@@ -1167,7 +1201,7 @@ export function buildLiveMapDriversViewModel(input: {
       routeKey,
       etaMinutes,
       estimatedArrivalIso,
-      distanceMeters: reliability.isStale ? null : routeMetrics?.distanceMeters ?? null,
+      distanceMeters: hideLiveRoute ? null : routeMetrics?.distanceMeters ?? null,
     });
   }
 

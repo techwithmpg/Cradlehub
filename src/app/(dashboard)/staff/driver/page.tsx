@@ -42,6 +42,7 @@ export default async function StaffDriverTodayPage() {
       journeys={journeyResult.journeys}
       journeyError={journeyResult.error}
       verifiedAt={new Date().toISOString()}
+      shiftSummary={driverResult.shiftSummary ?? null}
     />
   );
 }

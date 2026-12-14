@@ -17,6 +17,7 @@ import { useMobileNavigationProgress } from "./mobile-navigation-progress-provid
 import { WorkspaceEntityDeltaBridge } from "@/components/features/dashboard/workspace-entity-delta-bridge";
 import { AutoPushSubscriptionManager } from "@/components/features/notifications/auto-push-subscription-manager";
 import { useWorkspaceEntityDelta } from "@/lib/workspace/entity-delta-bus";
+import { WORKSPACE_DOMAIN_EVENT } from "@/components/features/dashboard/workspace-domain-events";
 
 export const MOBILE_INSTANT_NAV_EVENT = "cradlehub:mobile-instant-nav";
 const PENDING_NAV_WATCHDOG_MS = 3500;
@@ -324,6 +325,20 @@ export function MobileRetainedTabHost({
     };
   }, [clearWatchdog, handleInstantNav]);
 
+  const invalidateAndRefresh = useCallback(() => {
+    const now = Date.now();
+    // Evict background retained tabs so switching back to Today or Trips renders fresh server state.
+    setEntriesState((prevState) => {
+      const onlyCurrent = prevState.entries.filter((item) => item.key === routeKey);
+      if (onlyCurrent.length === prevState.entries.length) return prevState;
+      return { ...prevState, entries: onlyCurrent };
+    });
+    if (now - lastRefreshRef.current > 1500) {
+      lastRefreshRef.current = now;
+      router.refresh();
+    }
+  }, [routeKey, router]);
+
   // Listen for live branch entity deltas and softly refresh active PWA data
   useWorkspaceEntityDelta(branchId, (delta) => {
     if (
@@ -331,13 +346,30 @@ export function MobileRetainedTabHost({
       delta.kind === "booking.status_patched" ||
       delta.kind === "workflow.task_changed"
     ) {
-      const now = Date.now();
-      if (now - lastRefreshRef.current > 1500) {
-        lastRefreshRef.current = now;
-        router.refresh();
-      }
+      invalidateAndRefresh();
     }
   });
+
+  useEffect(() => {
+    const onDriverUpdate = () => invalidateAndRefresh();
+    const onDomainEvent = (event: Event) => {
+      const detail = (event as CustomEvent<{ name?: string }>).detail;
+      if (
+        detail?.name === "attendance.changed" ||
+        detail?.name === "schedule.shift_updated" ||
+        detail?.name === "schedule.assignment_changed" ||
+        detail?.name === "booking.assignment_changed"
+      ) {
+        invalidateAndRefresh();
+      }
+    };
+    window.addEventListener("CRADLEHUB_DRIVER_DISPATCH_UPDATE", onDriverUpdate);
+    window.addEventListener(WORKSPACE_DOMAIN_EVENT, onDomainEvent);
+    return () => {
+      window.removeEventListener("CRADLEHUB_DRIVER_DISPATCH_UPDATE", onDriverUpdate);
+      window.removeEventListener(WORKSPACE_DOMAIN_EVENT, onDomainEvent);
+    };
+  }, [invalidateAndRefresh]);
 
   const entries = useMemo(
     () => (entriesState.scope === scopedIdentity ? entriesState.entries : []),

@@ -112,6 +112,54 @@ describe("authenticated native journey boundary", () => {
     m.rpc.mockResolvedValue({ error: { message: "stale_revision" }, data: null });
     expect((await POST(post(event()))).status).toBe(409);
   });
+  it("maps shift, schedule-date, geofence, and GPS precision errors cleanly", async () => {
+    m.rpc.mockResolvedValueOnce({ error: { message: "active_shift_required" }, data: null });
+    const shiftRes = await POST(post(event()));
+    expect(shiftRes.status).toBe(409);
+    expect(await shiftRes.json()).toMatchObject({ code: "active_shift_required" });
+
+    m.rpc.mockResolvedValueOnce({ error: { message: "pickup_not_due_today" }, data: null });
+    const dateRes = await POST(post(event()));
+    expect(dateRes.status).toBe(409);
+    expect(await dateRes.json()).toMatchObject({ code: "pickup_not_due_today" });
+
+    m.rpc.mockResolvedValueOnce({
+      error: { message: "arrival_outside_destination_geofence" },
+      data: null,
+    });
+    const geofenceRes = await POST(
+      post({
+        ...event(),
+        action: "gps_arrival",
+        point: {
+          lat: 10.67,
+          lng: 122.95,
+          accuracyMeters: 10,
+          observedAt: "2026-12-14T02:00:00Z",
+        },
+      })
+    );
+    expect(geofenceRes.status).toBe(409);
+    expect(await geofenceRes.json()).toMatchObject({
+      code: "arrival_outside_destination_geofence",
+    });
+
+    m.rpc.mockResolvedValueOnce({ error: { message: "accuracy_insufficient" }, data: null });
+    const gpsRes = await POST(
+      post({
+        ...event(),
+        action: "location",
+        point: {
+          lat: 10.67,
+          lng: 122.95,
+          accuracyMeters: 25,
+          observedAt: "2026-12-14T02:00:00Z",
+        },
+      })
+    );
+    expect(gpsRes.status).toBe(400);
+    expect(await gpsRes.json()).toMatchObject({ code: "gps_observation_invalid" });
+  });
 });
 
 it("keeps enrolled transports out of legacy navigation", async () => {

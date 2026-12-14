@@ -24,19 +24,43 @@ export async function getAssignedDriverRouteAction(input: {
 
   // Existing server-side driver workspace path enforces authenticated driver
   // identity, branch, assigned booking ID, and acceptable booking status.
-  const jobResult = await getMyDriverJobByIdAction(input.bookingId);
-  if ("error" in jobResult) return { ok: false, message: "Trip is unavailable for this account." };
+  let destLat: number | null = null;
+  let destLng: number | null = null;
 
-  const job = jobResult.job;
-  if (
-    job.bookingStatus === "cancelled" || job.bookingStatus === "no_show" ||
-    job.dispatchStatus === "cancelled" || job.dispatchStatus === "completed"
-  ) return { ok: false, message: "This trip is no longer navigable." };
+  if (process.env.CRADLEHUB_DRIVER_JOURNEYS_ENABLED === "true") {
+    const { readDriverJourneys } = await import("@/lib/driver/server");
+    const journeys = await readDriverJourneys(input.bookingId).catch(() => []);
+    const activeJourney = journeys[0];
+    if (activeJourney) {
+      if (activeJourney.stage === "complete" || activeJourney.stage === "review") {
+        return { ok: false, message: "This trip is no longer navigable." };
+      }
+      const target = activeJourney.destination ?? activeJourney.customerCoords ?? null;
+      if (target && validPosition(target.lat, target.lng)) {
+        destLat = target.lat;
+        destLng = target.lng;
+      }
+    }
+  }
 
-  if (
-    job.needsLocationReview || job.lat === null || job.lng === null ||
-    !validPosition(job.lat, job.lng)
-  ) return { ok: false, message: "CRM must verify the customer's GPS location before routing." };
+  if (destLat === null || destLng === null) {
+    const jobResult = await getMyDriverJobByIdAction(input.bookingId);
+    if ("error" in jobResult) return { ok: false, message: "Trip is unavailable for this account." };
+
+    const job = jobResult.job;
+    if (
+      job.bookingStatus === "cancelled" || job.bookingStatus === "no_show" ||
+      job.dispatchStatus === "cancelled" || job.dispatchStatus === "completed"
+    ) return { ok: false, message: "This trip is no longer navigable." };
+
+    if (
+      job.needsLocationReview || job.lat === null || job.lng === null ||
+      !validPosition(job.lat, job.lng)
+    ) return { ok: false, message: "CRM must verify the customer's GPS location before routing." };
+
+    destLat = job.lat;
+    destLng = job.lng;
+  }
 
   const apiKey = process.env.GOOGLE_MAPS_SERVER_API_KEY;
   if (!apiKey) return { ok: false, message: "In-app routes are not configured. Use Open in Maps." };
@@ -51,7 +75,7 @@ export async function getAssignedDriverRouteAction(input: {
       },
       body: JSON.stringify({
         origin: { location: { latLng: { latitude: input.originLat, longitude: input.originLng } } },
-        destination: { location: { latLng: { latitude: job.lat, longitude: job.lng } } },
+        destination: { location: { latLng: { latitude: destLat, longitude: destLng } } },
         travelMode: "DRIVE",
         routingPreference: "TRAFFIC_AWARE",
         polylineQuality: "OVERVIEW",
