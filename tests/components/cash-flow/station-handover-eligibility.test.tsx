@@ -75,11 +75,13 @@ describe("station handover eligibility feedback", () => {
           role="crm"
         />
       );
+      expect(screen.getByTestId("station-intake-operator").textContent).toBe("Unassigned");
+      expect(screen.getByTestId("station-cashier-operator").textContent).toBe("Unassigned");
       fireEvent.click(screen.getByRole("button", { name: "Handover" }));
       fireEvent.click(screen.getByRole("button", { name: "Next Step" }));
       fireEvent.click(screen.getByRole("button", { name: "Next Step" }));
       const confirm = screen.getByRole("button", {
-        name: "Complete Station Handover",
+        name: "Accept handover & begin operations",
       }) as HTMLButtonElement;
       expect(confirm.disabled).toBe(true);
       expect((screen.getByLabelText("Incoming CRM Operator") as HTMLSelectElement).disabled).toBe(

@@ -80,36 +80,50 @@ const Toaster = ({ ...props }: ToasterProps) => {
 
   return (
     <Sonner
-      theme={theme as ToasterProps["theme"]}
+      theme="light"
+      position="bottom-left"
+      richColors={true}
+      visibleToasts={3}
+      gap={10}
       className="toaster group"
       icons={{
-        success: (
-          <CircleCheckIcon className="size-4" />
-        ),
-        info: (
-          <InfoIcon className="size-4" />
-        ),
-        warning: (
-          <TriangleAlertIcon className="size-4" />
-        ),
-        error: (
-          <OctagonXIcon className="size-4" />
-        ),
-        loading: (
-          <Loader2Icon className="size-4 animate-spin" />
-        ),
+        success: <CircleCheckIcon className="size-4 text-[#163A2B]" />,
+        info: <InfoIcon className="size-4 text-[#1E40AF]" />,
+        warning: <TriangleAlertIcon className="size-4 text-[#8F733D]" />,
+        error: <OctagonXIcon className="size-4 text-[#A44B3F]" />,
+        loading: <Loader2Icon className="size-4 animate-spin text-[#C8A96B]" />,
       }}
       style={
         {
-          "--normal-bg": "var(--popover)",
-          "--normal-text": "var(--popover-foreground)",
-          "--normal-border": "var(--border)",
-          "--border-radius": "var(--radius)",
+          "--normal-bg": "#FFFDF8",
+          "--normal-text": "#18221D",
+          "--normal-border": "#E2DDD5",
+          "--success-bg": "#F4FAF6",
+          "--success-text": "#163A2B",
+          "--success-border": "#B8CEBD",
+          "--error-bg": "#FDF3F2",
+          "--error-text": "#993B30",
+          "--error-border": "#E3C2BD",
+          "--warning-bg": "#FFF9EC",
+          "--warning-text": "#785925",
+          "--warning-border": "#E2CC9E",
+          "--info-bg": "#F3F7FD",
+          "--info-text": "#1E40AF",
+          "--info-border": "#C5D9F7",
+          "--border-radius": "16px",
         } as React.CSSProperties
       }
       toastOptions={{
+        duration: 5000,
         classNames: {
-          toast: "cn-toast",
+          toast:
+            "cn-toast font-sans text-[13px] shadow-[0_12px_30px_rgba(14,43,32,0.12)] border",
+          title: "font-bold text-[#0E2B20]",
+          description: "text-[#4A554E] leading-snug",
+          actionButton:
+            "rounded-lg bg-[#163A2B] px-3 py-1.5 text-xs font-bold text-[#FFFDF8] hover:bg-[#0E2B20]",
+          cancelButton:
+            "rounded-lg border border-[#DEDFD5] bg-[#F7F3EB] px-2.5 py-1.5 text-xs font-semibold text-[#163A2B]",
         },
       }}
       {...props}
@@ -118,3 +132,4 @@ const Toaster = ({ ...props }: ToasterProps) => {
 }
 
 export { Toaster }
+
