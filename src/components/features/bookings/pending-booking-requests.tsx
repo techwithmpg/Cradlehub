@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { createCoalescedRefresh } from "@/lib/crm/coalesced-refresh";
 import { listPendingBookingRequestsAction } from "@/lib/actions/pending-booking-requests";
 import type { PendingBookingRequest } from "@/lib/bookings/pending-request-contract";
 import { BOOKINGS_CHANGED_EVENT } from "@/lib/bookings/bookings-client-events";
@@ -20,37 +21,53 @@ export function PendingBookingRequests() {
   const [hasMore, setHasMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [message, setMessage] = useState("");
-  const [refreshKey, setRefreshKey] = useState(0);
-  const refresh = useCallback(() => setRefreshKey((value) => value + 1), []);
+  const refreshQueue = useRef<ReturnType<typeof createCoalescedRefresh> | null>(null);
+  const readVersion = useRef(0);
+  const refresh = useCallback(() => refreshQueue.current?.request(), []);
   useEffect(() => {
     let active = true;
-    void listPendingBookingRequestsAction({ limit: PENDING_PAGE_SIZE, offset: 0 })
-      .then((result) => {
-        if (!active) return;
+    const queue = createCoalescedRefresh(async () => {
+      const version = ++readVersion.current;
+      try {
+        const result = await listPendingBookingRequestsAction({ limit: PENDING_PAGE_SIZE, offset: 0 });
+        if (!active || version !== readVersion.current) return;
+        if (!result.ok) {
+          setMessage(result.message ?? "Pending requests could not be loaded.");
+          return;
+        }
         const scoped = result.requests.filter((request) => request.branchId === branchId);
         setRequests(scoped);
         setTotalCount(result.totalCount ?? scoped.length);
         setHasMore(Boolean(result.hasMore));
-        setMessage(result.ok ? "" : (result.message ?? "Pending requests could not be loaded."));
-      })
-      .catch(() => {
-        if (active)
-          setMessage(
-            "Pending requests could not be refreshed. Retry before confirming a saved request."
-          );
-      });
+        setMessage("");
+      } catch {
+        if (active && version === readVersion.current)
+          setMessage("Pending requests could not be refreshed. Retry before confirming a saved request.");
+      }
+    }, 200);
+    refreshQueue.current = queue;
+    queue.request(true);
     return () => {
       active = false;
+      readVersion.current += 1;
+      queue.dispose();
+      refreshQueue.current = null;
     };
-  }, [branchId, refreshKey]);
+  }, [branchId]);
   async function loadMore() {
     if (loadingMore || !hasMore) return;
     setLoadingMore(true);
+    const version = readVersion.current;
     try {
       const result = await listPendingBookingRequestsAction({
         limit: PENDING_PAGE_SIZE,
         offset: requests.length,
       });
+      if (version !== readVersion.current) return;
+      if (!result.ok) {
+        setMessage(result.message ?? "Older pending requests could not be loaded.");
+        return;
+      }
       const scoped = result.requests.filter((request) => request.branchId === branchId);
       setRequests((current) => {
         const seen = new Set(current.map((item) => item.id));
@@ -60,7 +77,8 @@ export function PendingBookingRequests() {
       setHasMore(Boolean(result.hasMore));
       if (!result.ok && result.message) setMessage(result.message);
     } catch {
-      setMessage("Older pending requests could not be loaded. Try again.");
+      if (version === readVersion.current)
+        setMessage("Older pending requests could not be loaded. Try again.");
     } finally {
       setLoadingMore(false);
     }
@@ -79,7 +97,6 @@ export function PendingBookingRequests() {
       window.removeEventListener("focus", refresh);
     };
   }, [refresh, branchId]);
-  if (!message && !requests.length) return null;
   return (
     <section
       aria-label="Pending customer requests"
@@ -87,7 +104,7 @@ export function PendingBookingRequests() {
     >
       <div className="flex items-center justify-between gap-3">
         <h2 className="text-sm font-semibold">
-          Pending customer requests{" "}
+          Live client intake{" "}
           {requests.length
             ? `(${requests.length}${totalCount > requests.length ? ` of ${totalCount}` : hasMore ? "+" : ""})`
             : ""}
@@ -97,12 +114,15 @@ export function PendingBookingRequests() {
         </button>
       </div>
       <p className="mt-1 text-xs text-[var(--cs-text-muted)]">
-        Awaiting arrangements. No resources reserved or payment collected.
+        Received clients awaiting arrangements. No resources reserved or payment collected.
       </p>
       {message ? (
         <p role="status" className="mt-2 text-xs">
           {message}
         </p>
+      ) : null}
+      {!requests.length && !message ? (
+        <p className="mt-2 text-xs text-[var(--cs-text-muted)]">No clients awaiting arrangements.</p>
       ) : null}
       {requests.length ? (
         <ul className="mt-2 max-h-52 divide-y divide-[var(--cs-border)] overflow-y-auto">

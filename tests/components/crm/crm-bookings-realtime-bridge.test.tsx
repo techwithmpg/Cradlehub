@@ -4,6 +4,7 @@ import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CrmBookingsRealtimeBridge } from "@/components/features/bookings/crm-bookings-realtime-bridge";
 import { BOOKINGS_CHANGED_EVENT } from "@/lib/bookings/bookings-client-events";
+import { WORKSPACE_DOMAIN_EVENT } from "@/components/features/dashboard/workspace-domain-events";
 
 const realtime = vi.hoisted(() => ({
   handlers: [] as Array<{
@@ -110,6 +111,7 @@ describe("CrmBookingsRealtimeBridge", () => {
       [
         "bookings:INSERT",
         "bookings:UPDATE",
+        "crm_booking_requests:*",
         "schedule_overrides:*",
         "blocked_times:*",
         "branch_resources:*",
@@ -137,6 +139,26 @@ describe("CrmBookingsRealtimeBridge", () => {
       channel: opsChannel,
       event: "ops_updated",
     });
+  });
+
+  it("broadcasts branch-scoped intake invalidation without a full optimizer refresh", () => {
+    const onIntake = vi.fn();
+    window.addEventListener(WORKSPACE_DOMAIN_EVENT, onIntake);
+    try {
+      render(<CrmBookingsRealtimeBridge branchId="branch-a" />);
+      act(() => {
+        getHandler("crm_booking_requests", "*")();
+        vi.advanceTimersByTime(200);
+      });
+      expect(onIntake).toHaveBeenCalledTimes(1);
+      expect(onIntake.mock.calls[0]?.[0].detail).toEqual({
+        name: "booking.request_changed", branchId: "branch-a", payload: {},
+      });
+      expect(onBookingChange).not.toHaveBeenCalled();
+      expect(realtime.optimizationChanged).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener(WORKSPACE_DOMAIN_EVENT, onIntake);
+    }
   });
 
   it("invalidates CRM once for a burst of booking writes", () => {
