@@ -20,25 +20,10 @@ export type LayoutStaffContext = {
   me: SharedStaffProfileRow | null;
 };
 
-export const getLayoutStaffContext = cache(async (): Promise<LayoutStaffContext | null> => {
-  try {
-    const hdrs = await headers();
-    const verifiedUserId = hdrs.get("x-cradle-verified-user-id");
-    const verifiedStaffEncoded = hdrs.get("x-cradle-verified-staff-json");
-    if (verifiedUserId && verifiedStaffEncoded) {
-      const me = JSON.parse(decodeURIComponent(verifiedStaffEncoded)) as SharedStaffProfileRow;
-      return { user: { id: verifiedUserId, email: null }, me };
-    }
-  } catch {
-    // Fallback to standard Supabase lookup if headers() is unavailable
-  }
-
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return null;
-
+export async function getLayoutStaffContextForVerifiedUser(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  user: LayoutStaffContext["user"]
+): Promise<LayoutStaffContext> {
   const superAdmin = await resolveSuperAdminContext(user.id);
   if (superAdmin) {
     return {
@@ -74,4 +59,26 @@ export const getLayoutStaffContext = cache(async (): Promise<LayoutStaffContext 
     user: { id: user.id, email: user.email ?? null },
     me: (activeMe as SharedStaffProfileRow | null) ?? null,
   };
+}
+
+export const getLayoutStaffContext = cache(async (): Promise<LayoutStaffContext | null> => {
+  try {
+    const hdrs = await headers();
+    const verifiedUserId = hdrs.get("x-cradle-verified-user-id");
+    const verifiedStaffEncoded = hdrs.get("x-cradle-verified-staff-json");
+    if (verifiedUserId && verifiedStaffEncoded) {
+      const me = JSON.parse(decodeURIComponent(verifiedStaffEncoded)) as SharedStaffProfileRow;
+      return { user: { id: verifiedUserId, email: null }, me };
+    }
+  } catch {
+    // Fallback to standard Supabase lookup if headers() is unavailable
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return null;
+
+  return getLayoutStaffContextForVerifiedUser(supabase, user);
 });
