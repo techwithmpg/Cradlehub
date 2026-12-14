@@ -1152,12 +1152,17 @@ export function evaluateUnifiedOperationsFallback(
     }
   }
 
-  // Driver GPS degraded / offline (8b)
+  // Driver GPS degraded / offline (8b) — only warn when an assigned leg is actively travelling
   for (const drv of req.drivers) {
-    const hasHomeAssignment = activeBookings.some(
-      (b) => b.delivery_type === "home_service" && b.driver_id === drv.driver_id && b.start_minute >= req.now_minute - 30
+    const hasActiveTransport = activeBookings.some(
+      (b) =>
+        b.delivery_type === "home_service" &&
+        b.driver_id === drv.driver_id &&
+        (b.tracking_status === "in_route" ||
+          b.tracking_status === "travel_started" ||
+          b.booking_progress_status === "travel_started")
     );
-    if (!hasHomeAssignment) continue;
+    if (!hasActiveTransport) continue;
     const staleGps = drv.gps_age_seconds !== null && drv.gps_age_seconds > 900;
     const lowAcc = drv.gps_accuracy_meters !== null && drv.gps_accuracy_meters > 100;
     if (drv.gps_offline || drv.gps_permission_missing || staleGps || lowAcc) {

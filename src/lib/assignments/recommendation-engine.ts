@@ -412,9 +412,11 @@ function isDriver(staff: StaffForScoring): boolean {
 }
 
 function hasActiveDriverTrip(staffId: string, existingBookings: ConflictBooking[]): boolean {
-  // For drivers, existingBookings should already be filtered to driver_id assignments
+  // Only flag currently travelling trips here; scheduled future conflicts are evaluated by window overlap.
   return existingBookings.some(
-    (b) => b.staff_id === staffId && !["cancelled", "no_show", "completed"].includes(b.status)
+    (b) =>
+      b.staff_id === staffId &&
+      (b.status === "in_progress" || b.booking_progress_status === "travel_started")
   );
 }
 

@@ -4,8 +4,11 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getMyDriverJobByIdAction } from "@/app/(dashboard)/staff-portal/actions";
+import { getPureAttendanceSnapshot } from "@/lib/staff-portal/attendance";
 import { getDriverPrimaryTrip } from "@/lib/staff-pwa/driver-ui-model";
+import { getBranchBusinessDate } from "@/lib/engine/slot-time";
 import { getDriverDispatchSnapshotAction } from "./actions";
+import { getAssignedDriverRouteAction } from "../routes/actions";
 import { DriverFocusedTripRoute } from "@/components/features/staff-pwa/driver/driver-focused-trip-route";
 import { DriverCombinedDispatchMap } from "@/components/features/staff-pwa/driver/driver-combined-dispatch-map";
 
@@ -23,26 +26,40 @@ export default async function StaffDriverMapPage({
 }) {
   const { bookingId, view } = await searchParams;
   if (process.env.CRADLEHUB_DRIVER_JOURNEYS_ENABLED === "true") {
-    const result = await readDriverJourneys(bookingId)
-      .then((journeys) => ({ journeys, error: false }))
-      .catch(() => ({ journeys: [], error: true }));
+    const [result, attendanceData] = await Promise.all([
+      readDriverJourneys(bookingId)
+        .then((journeys) => ({ journeys, error: false }))
+        .catch(() => ({ journeys: [], error: true })),
+      getPureAttendanceSnapshot(1).catch(() => null),
+    ]);
     if (result.error)
       return (
         <p role="alert" className="p-5">
           Journey status is unavailable. Reconnect before starting.
         </p>
       );
-    if (result.journeys.length)
+    if (result.journeys.length) {
+      const businessDate = attendanceData?.todayState.businessDate ?? getBranchBusinessDate();
+      const isClockedIn = attendanceData
+        ? attendanceData.currentClockState === "clocked_in"
+        : undefined;
       return (
         <main className="mx-auto max-w-md p-4">
           <h1 className="text-xl font-bold">Your journey</h1>
           <p className="mt-2 text-sm text-[#65746b]">
-            Live voice guidance runs in the installed CradleHub Android app. Current journey actions
+            Live navigation and automatic GPS sharing run once you start this leg. Journey actions
             remain server verified.
           </p>
-          <DriverJourneyTasks journeys={result.journeys} navigationPane />
+          <DriverJourneyTasks
+            journeys={result.journeys}
+            navigationPane
+            businessDate={businessDate}
+            isClockedIn={isClockedIn}
+            loadRoute={getAssignedDriverRouteAction}
+          />
         </main>
       );
+    }
   }
   if (view === "combined") {
     const response = await getDriverDispatchSnapshotAction(bookingId ? { bookingId } : {});

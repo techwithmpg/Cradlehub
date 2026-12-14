@@ -338,6 +338,7 @@ export interface GetDispatchDataArgs {
   bookingId?: string;
   scope?: "dated" | "active_map";
   upcoming?: boolean;
+  bookingIds?: string[];
 }
 
 export async function getDispatchData(args: GetDispatchDataArgs): Promise<DispatchData> {
@@ -398,9 +399,15 @@ export async function getDispatchData(args: GetDispatchDataArgs): Promise<Dispat
     else query = query.eq("booking_date", args.date);
 
     if (args.role === "driver" && args.staffId) {
-      query = query
-        .eq("driver_id", args.staffId)
-        .in("status", ["confirmed", "in_progress", "completed"]);
+      if (args.bookingIds && args.bookingIds.length > 0) {
+        query = query
+          .or(`driver_id.eq.${args.staffId},id.in.(${args.bookingIds.join(",")})`)
+          .in("status", ["confirmed", "in_progress", "completed"]);
+      } else {
+        query = query
+          .eq("driver_id", args.staffId)
+          .in("status", ["confirmed", "in_progress", "completed"]);
+      }
     } else if (args.role === "therapist" && args.staffId) {
       query = query.eq("staff_id", args.staffId);
     }
@@ -582,10 +589,42 @@ export async function getDispatchData(args: GetDispatchDataArgs): Promise<Dispat
     }
 
     const readSafeCollectionRequirement = (
+      metadataObj: Record<string, unknown> | null,
       dispatch: Record<string, unknown> | null
     ): RealDispatchItem["collectionRequirement"] => {
+      const driverCollection = asRecord(metadataObj?.driver_collection);
+      if (!dispatch && !driverCollection) return undefined;
+      const rawReq = dispatch
+        ? asRecord(dispatch.collection_requirement ?? dispatch.collectionRequirement)
+        : null;
+      if (!rawReq && driverCollection) {
+        const dcDecision = readString(driverCollection.decision);
+        if (
+          dcDecision === "required" ||
+          dcDecision === "not_required" ||
+          dcDecision === "undecided"
+        ) {
+          const collectionDriverId = readString(
+            driverCollection.collectionDriverId ?? driverCollection.collection_driver_id
+          );
+          return {
+            decision: dcDecision,
+            reasonCode: readString(driverCollection.reasonCode ?? driverCollection.reason_code),
+            source: readString(driverCollection.source),
+            approvedBy: readString(driverCollection.approvedBy ?? driverCollection.approved_by),
+            approvedAt: readString(driverCollection.approvedAt ?? driverCollection.approved_at),
+            collectionDriverId,
+            collectionDriverName:
+              readString(
+                driverCollection.collectionDriverName ?? driverCollection.collection_driver_name
+              ) ?? (collectionDriverId ? (driverNameMap.get(collectionDriverId) ?? null) : null),
+            collectionConfirmed:
+              driverCollection.collectionConfirmed === true ||
+              driverCollection.collection_confirmed === true,
+          };
+        }
+      }
       if (!dispatch) return undefined;
-      const rawReq = asRecord(dispatch.collection_requirement ?? dispatch.collectionRequirement);
       if (!rawReq) {
         if (dispatch.independent_departure_approved === true) {
           return {
@@ -645,7 +684,7 @@ export async function getDispatchData(args: GetDispatchDataArgs): Promise<Dispat
       const destination = resolveBookingHomeServiceDestination(metadata);
       const dispatch = asRecord(metadata?.dispatch);
       const liveEta = parseLiveEta(dispatch?.live_eta);
-      const collectionRequirement = readSafeCollectionRequirement(dispatch);
+      const collectionRequirement = readSafeCollectionRequirement(metadata, dispatch);
 
       const driverId = booking.driver_id ?? null;
       const therapistId = booking.staff_id ?? "";

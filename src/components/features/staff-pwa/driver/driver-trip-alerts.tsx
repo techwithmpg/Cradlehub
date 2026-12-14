@@ -68,18 +68,16 @@ export function DriverTripAlerts() {
     void read();
     const firstCheck = window.setTimeout(() => void reloadAlert(), 0);
     const onResume = () => { if (document.visibilityState === "visible") void reloadAlert(); };
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") void reloadAlert();
-    }, 20000);
     document.addEventListener("visibilitychange", onResume);
     window.addEventListener("focus", onResume);
     window.addEventListener("online", onResume);
+    window.addEventListener("CRADLEHUB_DRIVER_DISPATCH_UPDATE", onResume);
     return () => {
       window.clearTimeout(firstCheck);
-      window.clearInterval(timer);
       document.removeEventListener("visibilitychange", onResume);
       window.removeEventListener("focus", onResume);
       window.removeEventListener("online", onResume);
+      window.removeEventListener("CRADLEHUB_DRIVER_DISPATCH_UPDATE", onResume);
     };
   }, [reloadAlert]);
 
