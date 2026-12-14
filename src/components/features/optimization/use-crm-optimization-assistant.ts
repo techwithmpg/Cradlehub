@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { createCoalescedRefresh } from "@/lib/crm/coalesced-refresh";
 import {
   applyRecommendedFixAction,
   evaluateBranchOptimizationAction,
@@ -82,14 +83,21 @@ export function formatConflictIssueLabel(issueType: PredictiveConflictItem["issu
 }
 
 export function useCrmOptimizationAssistant(params: {
+  enabled?: boolean;
   initialSummary?: TieredCrmOperationsSummary | null;
   branchId?: string;
   date?: string;
   toastEarlyWarnings?: boolean;
   onAfterMutation?: () => void;
 }) {
-  const { initialSummary = null, branchId, date, toastEarlyWarnings = false, onAfterMutation } =
-    params;
+  const {
+    enabled = true,
+    initialSummary = null,
+    branchId,
+    date,
+    toastEarlyWarnings = false,
+    onAfterMutation,
+  } = params;
   const router = useRouter();
   const [summary, setSummary] = useState<TieredCrmOperationsSummary | null>(initialSummary);
   const [isSyncing, setIsSyncing] = useState(false);
@@ -99,7 +107,6 @@ export function useCrmOptimizationAssistant(params: {
   const mountedRef = useRef(true);
   const prevInitialRef = useRef(initialSummary);
   const abortRef = useRef<AbortController | null>(null);
-  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const applyInFlightRef = useRef(false);
   const summaryEpochRef = useRef(0);
   const seenEarlyKeysRef = useRef<Set<string>>(
@@ -111,7 +118,6 @@ export function useCrmOptimizationAssistant(params: {
     return () => {
       mountedRef.current = false;
       abortRef.current?.abort();
-      if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
     };
   }, []);
 
@@ -127,7 +133,7 @@ export function useCrmOptimizationAssistant(params: {
 
   // Present restrained Level B toast ONLY when newly detected in active workspace and safe.
   useEffect(() => {
-    if (!toastEarlyWarnings || !summary) return;
+    if (!enabled || !toastEarlyWarnings || !summary) return;
     if (summary.status === "unavailable") return;
     const unseen = summary.earlyWarnings.filter(
       (item) => !seenEarlyKeysRef.current.has(item.dedupe_key)
@@ -148,10 +154,10 @@ export function useCrmOptimizationAssistant(params: {
         onClick: () => router.push(href),
       },
     });
-  }, [toastEarlyWarnings, summary, router]);
+  }, [enabled, toastEarlyWarnings, summary, router]);
 
   const fetchLatestSummary = useCallback(async () => {
-    if (!mountedRef.current || applyInFlightRef.current) return;
+    if (!enabled || !mountedRef.current || applyInFlightRef.current) return;
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
@@ -204,6 +210,7 @@ export function useCrmOptimizationAssistant(params: {
       };
       if (
         mountedRef.current &&
+        !controller.signal.aborted &&
         !applyInFlightRef.current &&
         summaryEpochRef.current === epoch &&
         json?.summary
@@ -212,7 +219,12 @@ export function useCrmOptimizationAssistant(params: {
       }
     } catch (err) {
       if ((err as { name?: string })?.name === "AbortError") return;
-      if (!mountedRef.current || applyInFlightRef.current || summaryEpochRef.current !== epoch) return;
+      if (
+        !mountedRef.current ||
+        controller.signal.aborted ||
+        applyInFlightRef.current ||
+        summaryEpochRef.current !== epoch
+      ) return;
       const fallbackDate = resolvedDate ?? new Date().toISOString().slice(0, 10);
       setSummary((prev) =>
         prev
@@ -234,18 +246,16 @@ export function useCrmOptimizationAssistant(params: {
         setIsSyncing(false);
       }
     }
-  }, [resolvedBranchId, resolvedDate]);
+  }, [enabled, resolvedBranchId, resolvedDate]);
 
   useEffect(() => {
-    if (initialSummary) return;
-    const timer = window.setTimeout(() => {
-      void fetchLatestSummary();
-    }, 0);
-    return () => window.clearTimeout(timer);
-  }, [initialSummary, fetchLatestSummary]);
+    if (!enabled) return;
+    // Hidden routes must not initiate optimizer reads. Serialize invalidations;
+    // aborting a browser request does not guarantee that server work stops.
+    const refreshQueue = createCoalescedRefresh(fetchLatestSummary, 150);
+    if (!initialSummary) refreshQueue.request(true);
 
-  useEffect(() => {
-    return subscribeOptimizationSyncChannel((detail) => {
+    const unsubscribe = subscribeOptimizationSyncChannel((detail) => {
       if (detail.branchId && resolvedBranchId && detail.branchId !== resolvedBranchId) return;
       if (detail.date && resolvedDate && detail.date !== resolvedDate) return;
 
@@ -259,18 +269,24 @@ export function useCrmOptimizationAssistant(params: {
         (!resolvedDate || maybeSummary.date === resolvedDate)
       ) {
         if (!applyInFlightRef.current) {
+          summaryEpochRef.current += 1;
+          abortRef.current?.abort();
           setSummary(maybeSummary);
         }
         return;
       }
 
-      if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
-      debounceTimerRef.current = setTimeout(() => {
-        debounceTimerRef.current = null;
-        void fetchLatestSummary();
-      }, 150);
+      summaryEpochRef.current += 1;
+      refreshQueue.request();
     });
-  }, [resolvedBranchId, resolvedDate, fetchLatestSummary]);
+
+    return () => {
+      refreshQueue.dispose();
+      unsubscribe();
+      summaryEpochRef.current += 1;
+      abortRef.current?.abort();
+    };
+  }, [enabled, initialSummary, resolvedBranchId, resolvedDate, fetchLatestSummary]);
 
   const runManualCheck = useCallback(
     (syncAlerts = true) => {
@@ -318,10 +334,6 @@ export function useCrmOptimizationAssistant(params: {
       applyInFlightRef.current = true;
       summaryEpochRef.current += 1;
       abortRef.current?.abort();
-      if (debounceTimerRef.current) {
-        clearTimeout(debounceTimerRef.current);
-        debounceTimerRef.current = null;
-      }
       setBusyActionKey(`${conflict.dedupe_key}:${action.action_id}`);
 
       try {
