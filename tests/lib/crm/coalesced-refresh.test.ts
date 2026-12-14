@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createCoalescedRefresh } from "@/lib/crm/coalesced-refresh";
 
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe("coalesced CRM background refresh", () => {
   it("collapses bursts and runs at most one read at a time with a trailing refresh", async () => {
