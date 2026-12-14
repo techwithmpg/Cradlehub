@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Expand, MonitorUp, RefreshCw, Radio } from "lucide-react";
 import { BOOKINGS_CHANGED_EVENT } from "@/lib/bookings/bookings-client-events";
@@ -49,8 +49,9 @@ export function CradleLiveBoard({
       return [event, ...next].slice(0, 6);
     });
   }, []);
-  const pending = useRef<number | null>(null),
-    queued = useRef(false);
+  const [isRefreshing, startRefresh] = useTransition();
+  const pending = useRef<number | null>(null);
+  const queued = useRef(false);
   const fixture = initial.scenario === "fixture";
   const refresh = useCallback(() => {
     if (fixture || document.hidden || !navigator.onLine) return;
@@ -59,10 +60,10 @@ export function CradleLiveBoard({
       return;
     }
     pending.current = window.setTimeout(() => {
-      pending.current = null;
       setTimeoutAt(Date.now() + serverOffsetRef.current);
     }, 15000);
-    router.refresh();
+    // Keep the request in flight after the slow-feed warning fires.
+    startRefresh(() => router.refresh());
   }, [router, fixture]);
   useEffect(() => {
     const parsedRefresh = Date.parse(initial.refreshedAt);
@@ -70,15 +71,17 @@ export function CradleLiveBoard({
       serverOffsetRef.current = parsedRefresh - Date.now();
       queueMicrotask(() => setNow(parsedRefresh));
     }
-    if (pending.current !== null) {
-      clearTimeout(pending.current);
-      pending.current = null;
-    }
-    if (queued.current) {
-      queued.current = false;
-      refresh();
-    }
-  }, [initial.refreshedAt, refresh, fixture]);
+  }, [initial.refreshedAt, fixture]);
+
+  useEffect(() => {
+    if (isRefreshing || pending.current === null) return;
+    clearTimeout(pending.current);
+    pending.current = null;
+    if (!queued.current) return;
+    queued.current = false;
+    const next = window.setTimeout(refresh, 0);
+    return () => window.clearTimeout(next);
+  }, [isRefreshing, refresh]);
   useEffect(() => {
     const onFull = () => setExpanded(Boolean(document.fullscreenElement));
     const onNet = () => {
@@ -95,7 +98,9 @@ export function CradleLiveBoard({
     const tick = window.setInterval(() => {
       if (!document.hidden && !fixture) setNow(Date.now() + serverOffsetRef.current);
     }, 1000);
-    const poll = window.setInterval(refresh, 15000);
+    const poll = window.setInterval(() => {
+      if (pending.current === null) refresh();
+    }, 15000);
     document.addEventListener("fullscreenchange", onFull);
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener(BOOKINGS_CHANGED_EVENT, refresh);

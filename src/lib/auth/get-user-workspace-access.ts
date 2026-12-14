@@ -3,7 +3,11 @@ import { createClient } from "@/lib/supabase/server";
 import { isDevAuthBypassEnabled, getDevBypassLayoutStaff } from "@/lib/dev-bypass";
 import { logError } from "@/lib/logger";
 import { resolveSuperAdminContext } from "./super-admin";
-import { getLayoutStaffContext } from "@/lib/queries/staff-context";
+import {
+  getLayoutStaffContext,
+  getLayoutStaffContextForVerifiedUser,
+  type LayoutStaffContext,
+} from "@/lib/queries/staff-context";
 import {
   buildWorkspaceAccessFromStaffProfile,
   type WorkspaceAccess,
@@ -20,10 +24,17 @@ type CurrentWorkspaceAccess =
 type StaffAccessRow = WorkspaceStaffProfile;
 
 export const getUserWorkspaceAccess = cache(async function getUserWorkspaceAccess(
-  userId: string
+  userId: string,
+  verifiedSignIn?: {
+    user: LayoutStaffContext["user"];
+    client: Awaited<ReturnType<typeof createClient>>;
+  }
 ): Promise<WorkspaceAccess[]> {
   // Reuse the request-cached layout staff context if it belongs to the same user
-  const cachedCtx = await getLayoutStaffContext().catch(() => null);
+  const signIn = verifiedSignIn?.user.id === userId ? verifiedSignIn : undefined;
+  const cachedCtx = await (signIn
+    ? getLayoutStaffContextForVerifiedUser(signIn.client, signIn.user)
+    : getLayoutStaffContext()).catch(() => null);
   if (cachedCtx && cachedCtx.user.id === userId) {
     if (cachedCtx.me) {
       return buildWorkspaceAccessFromStaffProfile({
@@ -61,7 +72,7 @@ export const getUserWorkspaceAccess = cache(async function getUserWorkspaceAcces
     });
   }
 
-  const supabase = await createClient();
+  const supabase = signIn?.client ?? (await createClient());
   const { data: staffRecord, error } = await supabase
     .from("staff")
     .select("id, full_name, archived_at, merged_into_staff_id, system_role, staff_type, branch_id, branches(name)")

@@ -1,5 +1,6 @@
 "use server";
 
+import type { User } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { getUserWorkspaceAccess } from "@/lib/auth/get-user-workspace-access";
 import {
@@ -37,13 +38,14 @@ export type GoogleLoginCompletion =
   | { ok: false; error: string; code?: string };
 
 async function getLoginDestinationForUser(
-  userId: string,
+  user: User,
+  supabase: Awaited<ReturnType<typeof createClient>>,
   staffPwa = false
 ): Promise<string | LoginState> {
+  const userId = user.id;
   try {
-    const workspaces = await getUserWorkspaceAccess(userId);
+    const workspaces = await getUserWorkspaceAccess(userId, { user, client: supabase });
     if (staffPwa) {
-      const supabase = await createClient();
       const { data: staff, error: staffError } = await supabase
         .from("staff")
         .select("system_role, staff_type")
@@ -101,7 +103,7 @@ export async function loginAction(_prev: LoginState, formData: FormData): Promis
   if (!user) return { error: "Authentication failed. Please try again." };
 
   const requestedReturnTo = sanitizeReturnTo(formData.get("returnTo"));
-  const destination = await getLoginDestinationForUser(user.id, formData.get("staffPwa") === "1");
+  const destination = await getLoginDestinationForUser(user, supabase, formData.get("staffPwa") === "1");
   if (typeof destination !== "string") return destination;
 
   redirect(requestedReturnTo ?? destination);

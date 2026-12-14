@@ -80,18 +80,19 @@ describe("loginAction", () => {
     };
     query.select.mockReturnValue(query);
     query.eq.mockReturnValue(query);
-    mocks.createClient.mockResolvedValue({
+    const client = {
       auth: {
         signInWithPassword: mocks.signInWithPassword,
         getUser,
       },
       from: vi.fn().mockReturnValue(query),
-    });
+    };
+    mocks.createClient.mockResolvedValue(client);
 
     await loginAction({}, form);
 
     expect(getUser).not.toHaveBeenCalled();
-    expect(mocks.getUserWorkspaceAccess).toHaveBeenCalledWith("user-1");
+    expect(mocks.getUserWorkspaceAccess).toHaveBeenCalledWith("user-1", { user: { id: "user-1" }, client });
     expect(mocks.redirect).toHaveBeenCalledWith("/staff/");
   });
 });

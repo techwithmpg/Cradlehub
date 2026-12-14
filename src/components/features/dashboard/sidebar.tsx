@@ -217,20 +217,21 @@ function NavLink({
   const router = useRouter();
   const isActive = isNavActive(item, pathname, search);
   const isSystem = variant === "system";
+  const canPrefetch = prefetchOnHover && !item.href.startsWith("/crm/");
 
   const handleMouseEnter = useCallback(() => {
-    if (!prefetchOnHover) return;
+    if (!canPrefetch) return;
     try {
       router.prefetch(item.href);
     } catch {
       // Best-effort prefetch.
     }
-  }, [prefetchOnHover, router, item.href]);
+  }, [canPrefetch, router, item.href]);
 
   return (
     <Link
       href={item.href}
-      prefetch={prefetchOnHover ? true : false}
+      prefetch={canPrefetch}
       onClick={onNav}
       onMouseEnter={handleMouseEnter}
       onFocus={handleMouseEnter}
