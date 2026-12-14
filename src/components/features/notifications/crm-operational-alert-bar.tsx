@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { AlertTriangle, ChevronDown, ChevronUp, Info, X } from "lucide-react";
 import { BOOKINGS_CHANGED_EVENT } from "@/lib/bookings/bookings-client-events";
+import { STATION_ASSIGNMENT_CHANGED_EVENT } from "@/lib/station/client-storage";
 import {
   deduplicateAndPrioritizeEvents,
   presentOperationalEventForSurface,
@@ -110,6 +111,7 @@ function ScopedOperationalAlertBar({ branchId, role }: { branchId: string; role:
 
     const onBookingsChanged = () => scheduleRefresh();
     window.addEventListener(BOOKINGS_CHANGED_EVENT, onBookingsChanged);
+    window.addEventListener(STATION_ASSIGNMENT_CHANGED_EVENT, onBookingsChanged);
 
     const supabase = createClient();
     const channel = supabase
@@ -151,6 +153,7 @@ function ScopedOperationalAlertBar({ branchId, role }: { branchId: string; role:
       window.clearTimeout(initial);
       if (debounce !== null) window.clearTimeout(debounce);
       window.removeEventListener(BOOKINGS_CHANGED_EVENT, onBookingsChanged);
+      window.removeEventListener(STATION_ASSIGNMENT_CHANGED_EVENT, onBookingsChanged);
       void supabase.removeChannel(channel);
     };
   }, [branchId, canDisplay]);
