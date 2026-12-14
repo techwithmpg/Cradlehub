@@ -4,6 +4,10 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/supabase";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { notifyConfirmedHomeServiceDriver } from "@/lib/home-service/confirmed-driver-notification";
+import {
+  autoAssignAndDispatchConfirmedHomeService,
+  computeHomeServiceDispatchScheduleState,
+} from "@/lib/home-service/auto-dispatch";
 import { processDriverNativePush } from "@/lib/driver/native-push";
 import { notifyConfirmedAssignedStaff } from "@/lib/bookings/confirmed-staff-notification";
 import { getActiveAssistanceAssignmentForStaffAtBranch } from "@/lib/staff/interbranch-assistance-eligibility";
@@ -1939,12 +1943,16 @@ export async function prepareHomeServiceDispatch(
 
   const etaMinutes = readDispatchEta(booking.metadata);
   const bufferMinutes = 10;
-  const appointmentAt = new Date(
-    `${booking.booking_date}T${normalizeActionTime(booking.start_time)}`
-  );
-  const releaseAt = new Date(appointmentAt.getTime() - (etaMinutes + bufferMinutes) * 60_000);
   const now = new Date();
-  const shouldReleaseNow = parsed.data.releaseNow === true || now.getTime() >= releaseAt.getTime();
+  const schedule = computeHomeServiceDispatchScheduleState({
+    bookingDate: booking.booking_date,
+    startTime: booking.start_time,
+    etaMinutes,
+    bufferMinutes,
+    now,
+  });
+  const releaseAt = new Date(schedule.releaseAtIso);
+  const shouldReleaseNow = parsed.data.releaseNow === true || schedule.releasedNow;
   const actorId = ctx.me.id === DEV_BYPASS_STAFF_ID ? null : ctx.me.id;
   const admin = createAdminClient();
 
@@ -2138,6 +2146,21 @@ export async function confirmCrmBooking(
         nextStatus: "confirmed",
       });
     }
+    // Auto-assign & enroll Home Service lines for scheduled drivers immediately upon CRM confirmation.
+    if (isHomeServiceBooking(booking)) {
+      await autoAssignAndDispatchConfirmedHomeService({
+        admin,
+        actor: {
+          staffId: ctx.me.id,
+          branchId: booking.branch_id,
+          role: ctx.me.system_role,
+          allowOwnerCrossBranch: true,
+        },
+        branchId: booking.branch_id,
+        bookingIds: [...new Set([booking.id, ...data.changed_ids])],
+        triggerSource: "confirm_online_order",
+      });
+    }
     // The order confirmation RPC has committed. Notify explicitly assigned
     // active staff & drivers, per confirmed service line, with immutable dedupe keys.
     await Promise.all(
@@ -2170,6 +2193,20 @@ export async function confirmCrmBooking(
   }
 
   if (booking.status === "confirmed") {
+    if (isHomeServiceBooking(booking) && !booking.driver_id) {
+      await autoAssignAndDispatchConfirmedHomeService({
+        admin: createAdminClient(),
+        actor: {
+          staffId: ctx.me.id,
+          branchId: booking.branch_id,
+          role: ctx.me.system_role,
+          allowOwnerCrossBranch: true,
+        },
+        branchId: booking.branch_id,
+        bookingIds: [booking.id],
+        triggerSource: "confirm_idempotent_retry",
+      });
+    }
     // Idempotent retry: the previous confirmation may have committed before
     // notification cleanup completed. Never clear any payment task here.
     await resolveConfirmedBookingRequestAlerts({
@@ -2237,6 +2274,21 @@ export async function confirmCrmBooking(
     result: "confirmed",
     nextStatus: "confirmed",
   });
+
+  if (isHomeServiceBooking(booking)) {
+    await autoAssignAndDispatchConfirmedHomeService({
+      admin,
+      actor: {
+        staffId: ctx.me.id,
+        branchId: booking.branch_id,
+        role: ctx.me.system_role,
+        allowOwnerCrossBranch: true,
+      },
+      branchId: booking.branch_id,
+      bookingIds: [booking.id],
+      triggerSource: "confirm_single_booking",
+    });
+  }
 
   // Notify the server-authoritative assigned staff & (for home service) driver.
   await Promise.all([
