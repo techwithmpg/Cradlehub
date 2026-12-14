@@ -29,19 +29,25 @@ export function canDismissNotification(
  * Presentation does not change operational authority.
  */
 export function isOperationalFeedbackToast(
-  notification: Pick<
-    WorkspaceNotification,
-    "status" | "type" | "dedupe_key" | "entity_type" | "target_workspace"
-  >
+  notification: Pick<WorkspaceNotification, "status" | "type" | "dedupe_key" | "entity_type" | "target_workspace"> & { metadata?: WorkspaceNotification["metadata"] }
 ): boolean {
-  if (notification.status !== "unread") return false;
+  if (notification.status !== "unread" || notification.target_workspace !== "crm") return false;
+
+  const meta =
+    notification.metadata && typeof notification.metadata === "object" && !Array.isArray(notification.metadata)
+      ? (notification.metadata as Record<string, unknown>)
+      : null;
+
+  if (meta?.crm_operational_feedback === true || typeof meta?.service_transition_event_id === "string") {
+    return true;
+  }
 
   return (
-    notification.target_workspace === "crm" &&
     notification.entity_type === "branch_resource" &&
     notification.type === "booking_status_changed" &&
     typeof notification.dedupe_key === "string" &&
-    notification.dedupe_key.startsWith("utility-room-ready:")
+    (notification.dedupe_key.startsWith("utility-room-ready:") ||
+      notification.dedupe_key.startsWith("utility-room-cleaning:"))
   );
 }
 
@@ -58,16 +64,7 @@ export const WORKSPACE_TOAST_DURATION_MS = {
   error: 15000,
 } as const;
 
-type WorkspaceToastInput = Pick<
-  WorkspaceNotification,
-  | "status"
-  | "requires_action"
-  | "priority"
-  | "type"
-  | "dedupe_key"
-  | "entity_type"
-  | "target_workspace"
->;
+type WorkspaceToastInput = Pick<WorkspaceNotification, "status" | "requires_action" | "priority" | "type" | "dedupe_key" | "entity_type" | "target_workspace"> & { metadata?: WorkspaceNotification["metadata"] };
 
 // Explicitly allow meaningful booking updates.
 // Generic status changes require their own verified
@@ -114,7 +111,15 @@ export function getWorkspaceToastPresentation(
   ) {
     tone = "info";
   } else if (isOperationalFeedbackToast(notification)) {
-    tone = "success";
+    const meta =
+      notification.metadata && typeof notification.metadata === "object" && !Array.isArray(notification.metadata)
+        ? (notification.metadata as Record<string, unknown>)
+        : null;
+    const isCompletionMilestone =
+      meta?.service_transition === "completed" ||
+      (typeof notification.dedupe_key === "string" &&
+        notification.dedupe_key.startsWith("utility-room-ready:"));
+    tone = isCompletionMilestone ? "success" : "info";
   } else if (
     OPERATIONAL_WORKSPACES.has(notification.target_workspace) &&
     BOOKING_UPDATE_TYPES.has(notification.type)
@@ -129,3 +134,8 @@ export function getWorkspaceToastPresentation(
     duration: WORKSPACE_TOAST_DURATION_MS[tone],
   };
 }
+
+
+
+
+

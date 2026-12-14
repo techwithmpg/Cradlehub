@@ -140,7 +140,7 @@ export function GlobalServiceStartProvider({ children, branchId }: { children: R
     {children}
     <WorkspaceOnlyPresentation>
     {queue.length > 0 && !active && <button type="button" onClick={() => setActiveId(queue[0]!.bookingId)}
-      className="fixed bottom-6 right-6 z-40 rounded-full border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-bold text-amber-950 shadow-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-700">
+      className="fixed bottom-6 right-[5.25rem] z-40 inline-flex h-12 items-center rounded-full border border-amber-300 bg-amber-50 px-4 text-sm font-bold text-amber-950 shadow-lg transition hover:bg-amber-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-700 md:bottom-8 md:right-[5.75rem]">
       Service Actions · {queue.length} due
     </button>}
     <ServiceStartActionDialog action={active} dueLabel={dueLabel} busy={busy}
@@ -148,3 +148,4 @@ export function GlobalServiceStartProvider({ children, branchId }: { children: R
     </WorkspaceOnlyPresentation>
   </GlobalServiceStartContext.Provider>;
 }
+
