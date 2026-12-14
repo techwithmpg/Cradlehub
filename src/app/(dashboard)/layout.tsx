@@ -5,7 +5,6 @@ import { Header } from "@/components/features/dashboard/header";
 import { OfflineBanner } from "@/components/shared/offline-banner";
 import { isDevAuthBypassEnabled, getDevBypassLayoutStaff } from "@/lib/dev-bypass";
 import { getLayoutStaffContext } from "@/lib/queries/staff-context";
-import { getCrmReadinessCached } from "@/lib/queries/crm-readiness";
 import { getUserWorkspaceAccess } from "@/lib/auth/get-user-workspace-access";
 import { getStaffDisplayName } from "@/lib/staff/display-name";
 import { canViewMasterSheetReview } from "@/lib/auth/crm-permissions";
@@ -24,10 +23,11 @@ export default async function DashboardLayout({ children }: { children: React.Re
   const branchId = resolvedMe.branch_id ?? null;
   const displayName = getStaffDisplayName(resolvedMe);
 
-  const [workspaces, readiness] = await Promise.all([
-    staffPwaRoute ? Promise.resolve([]) : getUserWorkspaceAccess(ctx.user.id).catch(() => []),
-    staffPwaRoute || !branchId ? Promise.resolve(null) : getCrmReadinessCached(branchId).catch(() => null),
-  ]);
+  // The header no longer renders readiness. Keep readiness evaluation in the
+  // operational pages that actually consume it, off the shared startup path.
+  const workspaces = staffPwaRoute
+    ? []
+    : await getUserWorkspaceAccess(ctx.user.id).catch(() => []);
 
   const content = (
     <div
@@ -66,7 +66,6 @@ export default async function DashboardLayout({ children }: { children: React.Re
               fullName={resolvedMe.full_name}
               displayName={displayName}
               avatarUrl={resolvedMe.avatar_url}
-              readiness={readiness}
               workspaces={workspaces}
             />
           </div>

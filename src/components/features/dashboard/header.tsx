@@ -49,7 +49,6 @@ export function Header({
   fullName,
   displayName,
   avatarUrl,
-  readiness,
   workspaces = [],
 }: HeaderProps) {
   const canSwitchWorkspace = workspaces.length > 1;
