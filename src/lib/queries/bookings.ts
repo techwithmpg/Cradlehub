@@ -587,6 +587,28 @@ export async function getTodaysSchedule(
   });
 }
 
+/** Branch-scoped authoritative rows for event-driven CRM reconciliation. */
+export async function getCrmBookingsByIds(
+  branchId: string,
+  bookingIds: string[],
+  client?: SupabaseJsClient<Database>
+) {
+  const ids = [...new Set(bookingIds)];
+  if (ids.length === 0) return [];
+  const supabase = client ?? (await createClient());
+  return loadBookingRows(supabase, TODAY_SCHEDULE_SELECT_VARIANTS, async (select) => {
+    const result = await supabase
+      .from("bookings")
+      .select(select)
+      .eq("branch_id", branchId)
+      .in("id", ids)
+      .order("booking_date")
+      .order("start_time")
+      .order("id");
+    return result as QueryResult<TodayScheduleRow>;
+  });
+}
+
 // ── CRM pending / incoming queue (today forward) ─────────────────────────
 export async function getCrmPendingBookingQueue(
   branchId: string,

@@ -2273,7 +2273,16 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
           }
         }
       }
-      notifyBookingsChanged();
+      emitWorkspaceDomainEvent({
+        name: "booking.created",
+        branchId,
+        payload: {
+          bookingId: result.bookingId,
+          bookingIds: result.serviceLineIds ?? [result.bookingId],
+          orderId: result.orderId,
+          deliveryType: isHomeService ? "home_service" : "in_spa",
+        },
+      });
 
       if (result.driverAssignmentStatus === "attention_required") {
         setFormError("");

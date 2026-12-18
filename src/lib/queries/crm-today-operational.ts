@@ -5,6 +5,7 @@ import {
   getCrmUpcomingBookings,
   getCrmOrderServiceLines,
   getTodaysSchedule,
+  getCrmBookingsByIds,
 } from "@/lib/queries/bookings";
 import { getStaffAdminName } from "@/lib/staff/display-name";
 import { getActionRequiredNotificationsAction } from "@/lib/notifications/queries";
@@ -12,12 +13,13 @@ import { getCrmTodaySnapshot, type CrmTodaySnapshot } from "@/lib/queries/crm-to
 import { getCrmReadinessCached } from "@/lib/queries/crm-readiness";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { buildReadinessResult, type ReadinessIssue, type ReadinessStatus } from "@/types/readiness";
-import { getBranchBookingDriverIds, getDriverNamesByIds } from "@/lib/actions/driver-actions";
+import { getDriverNamesByIds } from "@/lib/actions/driver-actions";
 import { getLatestLocationsForActiveHomeServiceTrips } from "@/lib/actions/location-actions";
 import { getActiveTrackingTokensForBookings } from "@/lib/actions/tracking-link-actions";
 import { parseLiveEta } from "@/lib/bookings/ops-warnings";
 import { getBranchBusinessDate } from "@/lib/engine/slot-time";
-import { upcomingBookingEndDate } from "@/lib/bookings/upcoming-bookings";
+import { isUpcomingBookingDate, upcomingBookingEndDate } from "@/lib/bookings/upcoming-bookings";
+import { isCrmOperationalBookingStatus } from "@/lib/bookings/crm-booking-status";
 import { getOpenStaffScheduleException } from "@/lib/bookings/staff-schedule-exception";
 import { readDispatchJourneys, type DispatchJourney } from "@/lib/driver/dispatch";
 import { getHomeServiceJourneyLockState } from "@/lib/home-service/driver-eligibility";
@@ -91,65 +93,17 @@ export type CrmTodayOperationalData = {
   readinessAvailable: boolean;
 };
 
-export async function getCrmTodayOperationalData(params: {
+async function buildCrmTodayQueueData({
+  bookings,
+  branchId,
+  includeOpenTreatments = false,
+  locationMap,
+}: {
+  bookings: BookingRow[];
   branchId: string;
-  date?: string;
   includeOpenTreatments?: boolean;
-}): Promise<CrmTodayOperationalData> {
-  const { branchId } = params;
-  const date = params.date ?? getBranchBusinessDate();
-
-  const [
-    rawBookings,
-    pendingQueue,
-    upcomingBookings,
-    snapshot,
-    actionNotifications,
-    readiness,
-    locationMap,
-  ] = await Promise.all([
-    params.includeOpenTreatments
-      ? getTodaysSchedule(branchId, date, undefined, true)
-      : getTodaysSchedule(branchId, date),
-    getCrmPendingBookingQueue(branchId, date, undefined, upcomingBookingEndDate(date)),
-    getCrmUpcomingBookings(branchId, date),
-    getCrmTodaySnapshot({ branchId, date }),
-    getActionRequiredNotificationsAction(3),
-    getCrmReadinessCached(branchId).catch(() => null),
-    getLatestLocationsForActiveHomeServiceTrips(branchId, date),
-  ]);
-
-  const futureOrderIds = [
-    ...new Set(
-      [...pendingQueue, ...upcomingBookings].flatMap((row) =>
-        row.booking_date > date && row.order_id ? [row.order_id] : []
-      )
-    ),
-  ];
-  const futureOrderLines =
-    futureOrderIds.length > 0 ? await getCrmOrderServiceLines(branchId, futureOrderIds) : [];
-
-  const bookingsById = new Map<string, BookingRow>();
-  for (const booking of rawBookings as BookingRow[]) {
-    bookingsById.set(booking.id, booking);
-  }
-  for (const booking of pendingQueue as BookingRow[]) {
-    if (!bookingsById.has(booking.id)) {
-      bookingsById.set(booking.id, booking);
-    }
-  }
-  for (const booking of upcomingBookings as BookingRow[]) {
-    if (!bookingsById.has(booking.id)) bookingsById.set(booking.id, booking);
-  }
-  for (const booking of futureOrderLines as BookingRow[]) {
-    if (!bookingsById.has(booking.id)) bookingsById.set(booking.id, booking);
-  }
-
-  const bookings = Array.from(bookingsById.values()).sort((a, b) => {
-    const dateCompare = a.booking_date.localeCompare(b.booking_date);
-    return dateCompare !== 0 ? dateCompare : a.start_time.localeCompare(b.start_time);
-  });
-
+  locationMap: Awaited<ReturnType<typeof getLatestLocationsForActiveHomeServiceTrips>>;
+}): Promise<CradleFlowBooking[]> {
   const orderIds = [...new Set(bookings.flatMap((b) => (b.order_id ? [b.order_id] : [])))];
   const orderStates = new Map<
     string,
@@ -298,7 +252,7 @@ export async function getCrmTodayOperationalData(params: {
       customer_phone: first(b.customers)?.phone ?? null,
       service_name: first(b.services)?.name ?? null,
       service_duration:
-        (params.includeOpenTreatments ? b.session_duration_minutes_snapshot : null) ??
+        (includeOpenTreatments ? b.session_duration_minutes_snapshot : null) ??
         first(b.services)?.duration_minutes ??
         null,
       staff_name: first(b.staff)
@@ -313,7 +267,7 @@ export async function getCrmTodayOperationalData(params: {
         ? (resourceNameMap.get(b.resource_id) ?? first(b.branch_resources)?.name ?? null)
         : (first(b.branch_resources)?.name ?? null),
       booking_progress_status: b.booking_progress_status,
-      ...(params.includeOpenTreatments ? { hold_expires_at: b.hold_expires_at ?? null } : {}),
+      ...(includeOpenTreatments ? { hold_expires_at: b.hold_expires_at ?? null } : {}),
       checked_in_at: b.checked_in_at ?? null,
       session_started_at: b.session_started_at ?? null,
       session_due_at: b.session_due_at ?? null,
@@ -364,6 +318,75 @@ export async function getCrmTodayOperationalData(params: {
     };
   });
 
+  return queueData;
+}
+
+export async function getCrmTodayOperationalData(params: {
+  branchId: string;
+  date?: string;
+  includeOpenTreatments?: boolean;
+}): Promise<CrmTodayOperationalData> {
+  const { branchId } = params;
+  const date = params.date ?? getBranchBusinessDate();
+
+  const [
+    rawBookings,
+    pendingQueue,
+    upcomingBookings,
+    snapshot,
+    actionNotifications,
+    readiness,
+    locationMap,
+  ] = await Promise.all([
+    params.includeOpenTreatments
+      ? getTodaysSchedule(branchId, date, undefined, true)
+      : getTodaysSchedule(branchId, date),
+    getCrmPendingBookingQueue(branchId, date, undefined, upcomingBookingEndDate(date)),
+    getCrmUpcomingBookings(branchId, date),
+    getCrmTodaySnapshot({ branchId, date }),
+    getActionRequiredNotificationsAction(3),
+    getCrmReadinessCached(branchId).catch(() => null),
+    getLatestLocationsForActiveHomeServiceTrips(branchId, date),
+  ]);
+
+  const futureOrderIds = [
+    ...new Set(
+      [...pendingQueue, ...upcomingBookings].flatMap((row) =>
+        row.booking_date > date && row.order_id ? [row.order_id] : []
+      )
+    ),
+  ];
+  const futureOrderLines =
+    futureOrderIds.length > 0 ? await getCrmOrderServiceLines(branchId, futureOrderIds) : [];
+
+  const bookingsById = new Map<string, BookingRow>();
+  for (const booking of rawBookings as BookingRow[]) {
+    bookingsById.set(booking.id, booking);
+  }
+  for (const booking of pendingQueue as BookingRow[]) {
+    if (!bookingsById.has(booking.id)) {
+      bookingsById.set(booking.id, booking);
+    }
+  }
+  for (const booking of upcomingBookings as BookingRow[]) {
+    if (!bookingsById.has(booking.id)) bookingsById.set(booking.id, booking);
+  }
+  for (const booking of futureOrderLines as BookingRow[]) {
+    if (!bookingsById.has(booking.id)) bookingsById.set(booking.id, booking);
+  }
+
+  const bookings = Array.from(bookingsById.values()).sort((a, b) => {
+    const dateCompare = a.booking_date.localeCompare(b.booking_date);
+    return dateCompare !== 0 ? dateCompare : a.start_time.localeCompare(b.start_time);
+  });
+
+  const queueData = await buildCrmTodayQueueData({
+    bookings,
+    branchId,
+    includeOpenTreatments: params.includeOpenTreatments,
+    locationMap,
+  });
+
   const readinessResult = readiness ?? buildReadinessResult([]);
   const readinessIssues = readinessResult.issues;
   const readinessStatus = readinessResult.status;
@@ -376,4 +399,28 @@ export async function getCrmTodayOperationalData(params: {
     readinessStatus,
     readinessAvailable: readiness !== null,
   };
+}
+
+/** Loads only confirmed creation results needed by the active Intake queue. */
+export async function getCrmTodayOperationalBookings(params: {
+  branchId: string;
+  bookingIds: string[];
+  date?: string;
+}): Promise<CradleFlowBooking[]> {
+  if (params.bookingIds.length === 0) return [];
+  const date = params.date ?? getBranchBusinessDate();
+  const bookings = await getCrmBookingsByIds(params.branchId, params.bookingIds);
+  const queueData = await buildCrmTodayQueueData({
+    bookings: bookings as BookingRow[],
+    branchId: params.branchId,
+    locationMap: {},
+  });
+
+  return queueData.filter(
+    (booking) =>
+      booking.booking_date === date ||
+      (isUpcomingBookingDate(booking.booking_date, date) &&
+        isCrmOperationalBookingStatus(booking.status) &&
+        !["completed", "no_show"].includes(String(booking.booking_progress_status ?? "")))
+  );
 }

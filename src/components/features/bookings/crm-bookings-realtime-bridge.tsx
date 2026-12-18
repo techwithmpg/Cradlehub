@@ -16,6 +16,7 @@ import {
   getAttendanceFailureFeedback,
 } from "@/lib/attendance/operational-feedback";
 import { notifyBookingsChanged } from "@/lib/bookings/bookings-client-events";
+import { emitWorkspaceDomainEvent } from "@/components/features/dashboard/workspace-domain-events";
 import { notifyOptimizationChanged } from "@/lib/optimization/client-events";
 import { createClient } from "@/lib/supabase/client";
 
@@ -57,6 +58,33 @@ export function CrmBookingsRealtimeBridge({ branchId }: { branchId: string }) {
           notifyOptimizationChanged({ branchId, reason: "booking_or_resource_realtime" });
         }
       }, RECONCILE_DEBOUNCE_MS);
+    };
+
+    const reconcileCreatedBooking = (payload?: { new?: unknown }) => {
+      if (disposed) return;
+      const row = (payload?.new ?? null) as Record<string, unknown> | null;
+      const bookingId = typeof row?.id === "string" ? row.id : null;
+      if (!bookingId) {
+        reconcile();
+        return;
+      }
+      lastRecoveryAt = Date.now();
+      emitWorkspaceDomainEvent({
+        name: "booking.created",
+        branchId,
+        payload: {
+          bookingId,
+          bookingIds: [bookingId],
+          orderId: typeof row?.order_id === "string" ? row.order_id : undefined,
+          deliveryType:
+            typeof row?.delivery_type === "string"
+              ? row.delivery_type
+              : typeof row?.type === "string"
+                ? row.type
+                : undefined,
+        },
+      });
+      triggerOptimizationSync("booking_created_realtime");
     };
 
     const reconcileWithCooldown = () => {
@@ -119,7 +147,7 @@ export function CrmBookingsRealtimeBridge({ branchId }: { branchId: string }) {
           table: "bookings",
           filter,
         },
-        reconcile
+        reconcileCreatedBooking
       )
       .on(
         "postgres_changes",

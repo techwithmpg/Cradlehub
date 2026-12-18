@@ -4,6 +4,7 @@ import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CrmBookingsRealtimeBridge } from "@/components/features/bookings/crm-bookings-realtime-bridge";
 import { BOOKINGS_CHANGED_EVENT } from "@/lib/bookings/bookings-client-events";
+import { WORKSPACE_DOMAIN_EVENT } from "@/components/features/dashboard/workspace-domain-events";
 
 const realtime = vi.hoisted(() => ({
   handlers: [] as Array<{
@@ -64,6 +65,7 @@ vi.mock("@/lib/supabase/client", () => ({
 
 describe("CrmBookingsRealtimeBridge", () => {
   const onBookingChange = vi.fn();
+  const onDomainChange = vi.fn();
 
   const bookingChannel = "crm-booking-reconciliation:branch-a";
   const opsChannel = "crm-ops-sync:branch-a";
@@ -91,11 +93,13 @@ describe("CrmBookingsRealtimeBridge", () => {
     realtime.subscribeCallbacks.clear();
 
     window.addEventListener(BOOKINGS_CHANGED_EVENT, onBookingChange);
+    window.addEventListener(WORKSPACE_DOMAIN_EVENT, onDomainChange);
   });
 
   afterEach(() => {
     cleanup();
     window.removeEventListener(BOOKINGS_CHANGED_EVENT, onBookingChange);
+    window.removeEventListener(WORKSPACE_DOMAIN_EVENT, onDomainChange);
     vi.useRealTimers();
   });
 
@@ -139,16 +143,35 @@ describe("CrmBookingsRealtimeBridge", () => {
     });
   });
 
-  it("invalidates CRM once for a burst of booking writes", () => {
+  it("uses a targeted creation event for inserts and one legacy reconciliation for updates", () => {
     render(<CrmBookingsRealtimeBridge branchId="branch-a" />);
 
     act(() => {
-      getHandler("bookings", "INSERT")();
+      getHandler("bookings", "INSERT")({
+        new: { id: "booking-new", order_id: "order-new", delivery_type: "home_service" },
+      });
       getHandler("bookings", "UPDATE")();
       vi.advanceTimersByTime(200);
     });
 
     expect(onBookingChange).toHaveBeenCalledTimes(1);
+    expect(onDomainChange).toHaveBeenCalledTimes(1);
+    expect(onDomainChange.mock.calls[0]?.[0]).toMatchObject({
+      detail: {
+        name: "booking.created",
+        branchId: "branch-a",
+        payload: {
+          bookingId: "booking-new",
+          bookingIds: ["booking-new"],
+          orderId: "order-new",
+          deliveryType: "home_service",
+        },
+      },
+    });
+    expect(realtime.optimizationChanged).toHaveBeenCalledWith({
+      branchId: "branch-a",
+      reason: "booking_created_realtime",
+    });
   });
 
   it("refreshes availability for staff and resource changes", () => {
@@ -216,7 +239,7 @@ describe("CrmBookingsRealtimeBridge", () => {
     expect(onBookingChange).toHaveBeenCalledTimes(1);
 
     act(() => {
-      getHandler("bookings", "INSERT")();
+      getHandler("bookings", "UPDATE")();
       vi.advanceTimersByTime(200);
     });
 

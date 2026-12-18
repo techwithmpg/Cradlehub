@@ -54,6 +54,20 @@ function GenerationProbe({ moduleId }: { moduleId: WorkspaceRuntimeModuleId }) {
   );
 }
 
+function IntakeActivationProbe() {
+  const { store } = useWorkspaceGeneration("crm-work-queue");
+  return (
+    <>
+      <button type="button" onClick={() => store?.setActive("crm-work-queue")}>
+        Activate Intake
+      </button>
+      <button type="button" onClick={() => store?.setActive(null)}>
+        Hide Intake
+      </button>
+    </>
+  );
+}
+
 function StatefulModule({ name }: { name: string }) {
   const [selection, setSelection] = useState(0);
   useEffect(() => {
@@ -184,6 +198,63 @@ describe("RetainedWorkspaceProvider", () => {
     expect(screen.getByTestId("crm-bookings").textContent).toBe("0/2");
     expect(screen.getByTestId("crm-schedule").textContent).toBe("0/1");
     expect(screen.getByTestId("crm-customers").textContent).toBe("0/0");
+  });
+
+  it("patches active Intake without invalidation and defers hidden Intake while invalidating other affected modules", () => {
+    render(
+      <RetainedWorkspaceProvider
+        workspace="crm"
+        userId="user-1"
+        role="crm"
+        branchId="branch-1"
+        enabled
+      >
+        <IntakeActivationProbe />
+        <GenerationProbe moduleId="crm-work-queue" />
+        <GenerationProbe moduleId="crm-bookings" />
+        <GenerationProbe moduleId="crm-schedule" />
+        <GenerationProbe moduleId="crm-customers" />
+        <GenerationProbe moduleId="crm-dispatch" />
+      </RetainedWorkspaceProvider>
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Activate Intake" }));
+    act(() =>
+      emitWorkspaceDomainEvent({
+        name: "booking.created",
+        branchId: "branch-1",
+        payload: {
+          bookingId: "booking-1",
+          bookingIds: ["booking-1"],
+          deliveryType: "in_spa",
+        },
+      })
+    );
+
+    expect(screen.getByTestId("crm-work-queue").textContent).toBe("0/0");
+    expect(screen.getByTestId("crm-bookings").textContent).toBe("0/1");
+    expect(screen.getByTestId("crm-schedule").textContent).toBe("0/1");
+    expect(screen.getByTestId("crm-customers").textContent).toBe("0/1");
+    expect(screen.getByTestId("crm-dispatch").textContent).toBe("0/0");
+
+    fireEvent.click(screen.getByRole("button", { name: "Hide Intake" }));
+    act(() =>
+      emitWorkspaceDomainEvent({
+        name: "booking.created",
+        branchId: "branch-1",
+        payload: {
+          bookingId: "booking-2",
+          bookingIds: ["booking-2"],
+          deliveryType: "home_service",
+        },
+      })
+    );
+
+    expect(screen.getByTestId("crm-work-queue").textContent).toBe("0/1");
+    expect(screen.getByTestId("crm-bookings").textContent).toBe("0/2");
+    expect(screen.getByTestId("crm-schedule").textContent).toBe("0/2");
+    expect(screen.getByTestId("crm-customers").textContent).toBe("0/2");
+    expect(screen.getByTestId("crm-dispatch").textContent).toBe("0/1");
   });
 
   it.each([

@@ -5,10 +5,15 @@ import { SWRConfig } from "swr";
 import { createWorkspaceGenerationStore } from "@/components/features/dashboard/workspace-generation";
 import { WorkspaceGenerationContext } from "@/components/features/dashboard/use-workspace-generation";
 import { WorkspaceSWRScopeContext } from "@/components/features/dashboard/workspace-swr-cache";
-import { CrmTodayShell } from "@/components/features/crm/today/crm-today-shell";
+import {
+  CrmTodayShell,
+  patchCrmTodayDataFromCreatedBookings,
+} from "@/components/features/crm/today/crm-today-shell";
+import { emitWorkspaceDomainEvent } from "@/components/features/dashboard/workspace-domain-events";
 import type { CrmTodayOperationalData } from "@/lib/queries/crm-today-operational";
 import type { AttendanceScanFeedData } from "@/lib/attendance/types";
 import { BOOKINGS_CHANGED_EVENT } from "@/lib/bookings/bookings-client-events";
+import { useAttendanceScanFeed } from "@/components/features/attendance/use-attendance-scan-feed";
 
 vi.mock("server-only", () => ({}));
 
@@ -23,13 +28,13 @@ vi.mock("next/navigation", () => ({
 }));
 
 vi.mock("@/components/features/attendance/use-attendance-scan-feed", () => ({
-  useAttendanceScanFeed: ({ initialFeed }: { initialFeed: AttendanceScanFeedData }) => ({
+  useAttendanceScanFeed: vi.fn(({ initialFeed }: { initialFeed: AttendanceScanFeedData }) => ({
     feed: initialFeed,
     realtimeStatus: "live",
     isValidating: false,
     error: null,
     refreshFeed: vi.fn(),
-  }),
+  })),
 }));
 
 vi.mock("@/components/features/bookings/booking-modal/booking-modal-provider", () => ({
@@ -59,10 +64,9 @@ vi.mock("@/components/features/cash-flow/record-financial-entry-modal", () => ({
   ),
 }));
 
-const markBookingArrivedActionMock = vi.fn();
+const startServiceActionMock = vi.fn();
 vi.mock("@/app/(dashboard)/crm/bookings/actions", () => ({
-  markBookingArrivedAction: (...args: unknown[]) => markBookingArrivedActionMock(...args),
-  crmStartServiceAction: vi.fn(),
+  crmStartServiceAction: (...args: unknown[]) => startServiceActionMock(...args),
 }));
 
 const toastErrorMock = vi.fn();
@@ -213,6 +217,7 @@ function fixture() {
   const store = createWorkspaceGenerationStore();
   const cache = new Map();
   const fetcher = vi.fn<() => Promise<CrmTodayOperationalData>>();
+  const createdBookings = vi.fn<(bookingIds: string[]) => Promise<CrmTodayOperationalData["queueData"]>>();
   const initial = makeOperationalData(1, 1000);
 
   const renderComponent = (scope = "user-1:crm:branch-a") =>
@@ -235,13 +240,14 @@ function fixture() {
               readinessIssues={initial.readinessIssues}
               readinessStatus={initial.readinessStatus}
               refreshAction={fetcher}
+              createdBookingsAction={createdBookings}
             />
           </WorkspaceGenerationContext.Provider>
         </WorkspaceSWRScopeContext.Provider>
       </SWRConfig>
     );
 
-  return { store, cache, fetcher, initial, renderComponent };
+  return { store, cache, fetcher, createdBookings, initial, renderComponent };
 }
 
 afterEach(() => {
@@ -256,7 +262,7 @@ describe("CRM Today Generation-Aware SWR Lifecycle (PERF-2)", () => {
     renderComponent();
 
     // Cold Today mount with fallback data should render immediately with ZERO fetch
-    expect(screen.getByText("Customer 1")).toBeDefined();
+    expect(screen.getAllByText("Customer 1").length).toBeGreaterThan(0);
     expect(fetcher).not.toHaveBeenCalled();
     expect(routerRefreshMock).not.toHaveBeenCalled();
   });
@@ -268,7 +274,7 @@ describe("CRM Today Generation-Aware SWR Lifecycle (PERF-2)", () => {
     store.setActive("crm-work-queue");
     renderComponent();
 
-    expect(screen.getByText("Customer 1")).toBeDefined();
+    expect(screen.getAllByText("Customer 1").length).toBeGreaterThan(0);
     expect(fetcher).not.toHaveBeenCalled();
 
     // Trigger booking invalidation
@@ -280,7 +286,7 @@ describe("CRM Today Generation-Aware SWR Lifecycle (PERF-2)", () => {
     await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
 
     // Validated Today data stays visible during in-flight refresh (no blank screen!)
-    expect(screen.getByText("Customer 1")).toBeDefined();
+    expect(screen.getAllByText("Customer 1").length).toBeGreaterThan(0);
     expect(routerRefreshMock).not.toHaveBeenCalled();
 
     // Complete revalidation with updated payload
@@ -290,7 +296,7 @@ describe("CRM Today Generation-Aware SWR Lifecycle (PERF-2)", () => {
     });
 
     // UI now reflects reconciled payload
-    await waitFor(() => expect(screen.getByText("Customer 2")).toBeDefined());
+    await waitFor(() => expect(screen.getAllByText("Customer 2").length).toBeGreaterThan(0));
     expect(routerRefreshMock).not.toHaveBeenCalled();
   });
 
@@ -329,7 +335,7 @@ describe("CRM Today Generation-Aware SWR Lifecycle (PERF-2)", () => {
     });
 
     // Retained UI visible immediately
-    expect(screen.getByText("Customer 1")).toBeDefined();
+    expect(screen.getAllByText("Customer 1").length).toBeGreaterThan(0);
 
     // Triggers exactly ONE background reconciliation
     await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
@@ -339,7 +345,7 @@ describe("CRM Today Generation-Aware SWR Lifecycle (PERF-2)", () => {
       response.resolve(makeOperationalData(3, 3000));
     });
 
-    await waitFor(() => expect(screen.getByText("Customer 3")).toBeDefined());
+    await waitFor(() => expect(screen.getAllByText("Customer 3").length).toBeGreaterThan(0));
     expect(fetcher).toHaveBeenCalledTimes(1);
     expect(routerRefreshMock).not.toHaveBeenCalled();
   });
@@ -382,7 +388,7 @@ describe("CRM Today Generation-Aware SWR Lifecycle (PERF-2)", () => {
       latestResponse.resolve(latestData);
     });
 
-    await waitFor(() => expect(screen.getByText("LATEST FRESH DATA")).toBeDefined());
+    await waitFor(() => expect(screen.getAllByText("LATEST FRESH DATA").length).toBeGreaterThan(0));
   });
 
   it("Requirement 9: rapid invalidations are deterministic", async () => {
@@ -428,7 +434,7 @@ describe("CRM Today Generation-Aware SWR Lifecycle (PERF-2)", () => {
     await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
 
     // Validated data preserved on failure
-    expect(screen.getByText("Customer 1")).toBeDefined();
+    expect(screen.getAllByText("Customer 1").length).toBeGreaterThan(0);
 
     // Non-destructive retry feedback is visible
     await waitFor(() =>
@@ -445,7 +451,7 @@ describe("CRM Today Generation-Aware SWR Lifecycle (PERF-2)", () => {
     });
 
     // Recovers successfully
-    await waitFor(() => expect(screen.getByText("Customer 4")).toBeDefined());
+    await waitFor(() => expect(screen.getAllByText("Customer 4").length).toBeGreaterThan(0));
     expect(store.getSnapshot("crm-work-queue").isDirty).toBe(false);
     expect(screen.queryByText(/Could not refresh live operational data/i)).toBeNull();
   });
@@ -463,7 +469,7 @@ describe("CRM Today Generation-Aware SWR Lifecycle (PERF-2)", () => {
     });
 
     await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(screen.getByText("Customer 5")).toBeDefined());
+    await waitFor(() => expect(screen.getAllByText("Customer 5").length).toBeGreaterThan(0));
     expect(routerRefreshMock).not.toHaveBeenCalled();
   });
 
@@ -478,7 +484,7 @@ describe("CRM Today Generation-Aware SWR Lifecycle (PERF-2)", () => {
     renderComponent();
 
     // Open booking dialog
-    const card = screen.getByText("Customer 1");
+    const card = screen.getAllByText("Customer 1")[0]!;
     fireEvent.click(card);
 
     // Invalidate and reconcile
@@ -504,7 +510,7 @@ describe("CRM Today Generation-Aware SWR Lifecycle (PERF-2)", () => {
   });
 
   it("Requirement 20: SWR user/role/branch/module isolation remains intact across scope changes", async () => {
-    const { store, fetcher, renderComponent } = fixture();
+    const { store, fetcher, createdBookings, renderComponent } = fixture();
     fetcher.mockResolvedValueOnce(makeOperationalData(1, 9999));
     store.setActive("crm-work-queue");
 
@@ -534,6 +540,7 @@ describe("CRM Today Generation-Aware SWR Lifecycle (PERF-2)", () => {
               readinessIssues={[]}
               readinessStatus="ok"
               refreshAction={fetcher}
+              createdBookingsAction={createdBookings}
             />
           </WorkspaceGenerationContext.Provider>
         </WorkspaceSWRScopeContext.Provider>
@@ -550,8 +557,8 @@ describe("CRM Today Generation-Aware SWR Lifecycle (PERF-2)", () => {
     store.setActive("crm-work-queue");
     renderComponent();
 
-    // Click "RECORD EXPENSES" action card to open modal
-    const expenseBtn = screen.getByText("RECORD EXPENSES");
+    // Open the current Record expenses action card.
+    const expenseBtn = screen.getByRole("button", { name: /Record expenses/i });
     await act(async () => {
       fireEvent.click(expenseBtn);
     });
@@ -570,52 +577,47 @@ describe("CRM Today Generation-Aware SWR Lifecycle (PERF-2)", () => {
     expect(routerRefreshMock).not.toHaveBeenCalled();
   });
 
-  it("Requirement 15, 16: failed booking mutation does not claim new state; successful mutation causes exactly one invalidation", async () => {
+  it("Requirement 15, 16: failed service mutation does not claim new state; successful mutation causes exactly one invalidation", async () => {
     const { store, fetcher, renderComponent } = fixture();
     store.setActive("crm-work-queue");
     renderComponent();
 
-    const checkInBtn = screen.getByText("Check In");
+    const startButtons = screen.getAllByRole("button", { name: "Start Service" });
 
-    // Case 1: Mutation fails
-    markBookingArrivedActionMock.mockResolvedValueOnce({
+    startServiceActionMock.mockResolvedValueOnce({
       success: false,
       error: "Therapist unavailable",
     });
     await act(async () => {
-      fireEvent.click(checkInBtn);
+      fireEvent.click(startButtons[0]!);
     });
 
     await waitFor(() =>
       expect(toastErrorMock).toHaveBeenCalledWith(
-        "Customer arrival could not be recorded",
+        "Service start unsuccessful",
         expect.objectContaining({ description: "Therapist unavailable" })
       )
     );
-    // Did NOT invalidate store
     expect(store.getSnapshot("crm-work-queue").invalidationGeneration).toBe(0);
     expect(fetcher).not.toHaveBeenCalled();
 
-    // Case 2: Mutation succeeds
-    markBookingArrivedActionMock.mockResolvedValueOnce({ success: true });
-    // Listen for BOOKINGS_CHANGED_EVENT and trigger generation store invalidation
+    startServiceActionMock.mockResolvedValueOnce({ success: true });
     const onBookingsChanged = () => store.invalidate("crm-work-queue");
     window.addEventListener(BOOKINGS_CHANGED_EVENT, onBookingsChanged);
 
     fetcher.mockResolvedValueOnce(makeOperationalData(1, 1000));
     await act(async () => {
-      fireEvent.click(checkInBtn);
+      fireEvent.click(startButtons[0]!);
     });
 
     await waitFor(() =>
       expect(toastSuccessMock).toHaveBeenCalledWith(
-        "Customer arrival recorded",
+        "Service started successfully",
         expect.objectContaining({
-          description: expect.stringContaining("Confirm the therapist assignment"),
+          description: expect.stringContaining("countdown is running"),
         })
       )
     );
-    // Exactly ONE invalidation triggered
     expect(store.getSnapshot("crm-work-queue").invalidationGeneration).toBe(1);
     await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
     expect(routerRefreshMock).not.toHaveBeenCalled();
@@ -623,20 +625,17 @@ describe("CRM Today Generation-Aware SWR Lifecycle (PERF-2)", () => {
     window.removeEventListener(BOOKINGS_CHANGED_EVENT, onBookingsChanged);
   });
 
-  it("Requirement 25: attendance realtime remains independent of workspace generation", async () => {
+  it("Requirement 25: booking invalidation does not trigger attendance feed work", async () => {
     const { store, renderComponent } = fixture();
     store.setActive("crm-work-queue");
     renderComponent();
 
-    // Attendance side rail elements are rendered independently
-    expect(screen.getByText("Attendance Activity")).toBeDefined();
-
-    // Invalidate Today operational workspace
     act(() => {
       store.invalidate("crm-work-queue");
     });
-    // Attendance feed is not broken by Today invalidation
-    expect(screen.getByText("Attendance Activity")).toBeDefined();
+
+    expect(vi.mocked(useAttendanceScanFeed)).not.toHaveBeenCalled();
+    expect(screen.getAllByText("Customer 1").length).toBeGreaterThan(0);
   });
 
   it("Requirement 27: payment state remains server-authoritative and is never fabricated client-side", async () => {
@@ -648,6 +647,117 @@ describe("CRM Today Generation-Aware SWR Lifecycle (PERF-2)", () => {
     expect(screen.getByText(/DUE/i)).toBeDefined();
     // Paid tag is not fabricated
     expect(screen.queryByText(/All Paid/i)).toBeNull();
+  });
+
+  it("created bookings update active Intake through one narrow read without a full or router refresh", async () => {
+    const { store, fetcher, createdBookings, renderComponent } = fixture();
+    const response = deferred<CrmTodayOperationalData["queueData"]>();
+    createdBookings.mockReturnValue(response.promise);
+    store.setActive("crm-work-queue");
+    renderComponent();
+
+    act(() => {
+      emitWorkspaceDomainEvent({
+        name: "booking.created",
+        branchId: "branch-a",
+        payload: { bookingId: "b-2", bookingIds: ["b-2"], orderId: "ord-2" },
+      });
+    });
+
+    await waitFor(() => expect(createdBookings).toHaveBeenCalledWith(["b-2"]));
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(routerRefreshMock).not.toHaveBeenCalled();
+
+    const created = makeOperationalData(2).queueData[1]!;
+    await act(async () => response.resolve([created]));
+    await waitFor(() => expect(screen.getAllByText("Customer 2").length).toBeGreaterThan(0));
+    expect(store.getSnapshot("crm-work-queue").isDirty).toBe(false);
+    expect(fetcher).not.toHaveBeenCalled();
+
+    act(() => {
+      emitWorkspaceDomainEvent({
+        name: "booking.created",
+        branchId: "branch-a",
+        payload: { bookingId: "b-2", bookingIds: ["b-2"], orderId: "ord-2" },
+      });
+      emitWorkspaceDomainEvent({
+        name: "booking.created",
+        branchId: "branch-b",
+        payload: { bookingId: "other-branch", bookingIds: ["other-branch"] },
+      });
+    });
+    expect(createdBookings).toHaveBeenCalledTimes(1);
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(routerRefreshMock).not.toHaveBeenCalled();
+  });
+
+  it("does not let a narrow creation response cancel an overlapping authoritative reconciliation", async () => {
+    const { store, fetcher, createdBookings, renderComponent } = fixture();
+    const createdResponse = deferred<CrmTodayOperationalData["queueData"]>();
+    const fullResponse = deferred<CrmTodayOperationalData>();
+    createdBookings.mockReturnValue(createdResponse.promise);
+    fetcher.mockReturnValue(fullResponse.promise);
+    store.setActive("crm-work-queue");
+    renderComponent();
+
+    act(() => {
+      emitWorkspaceDomainEvent({
+        name: "booking.created",
+        branchId: "branch-a",
+        payload: { bookingId: "b-2", bookingIds: ["b-2"] },
+      });
+    });
+    await waitFor(() => expect(createdBookings).toHaveBeenCalledWith(["b-2"]));
+
+    act(() => store.invalidate("crm-work-queue"));
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
+
+    await act(async () =>
+      createdResponse.resolve([makeOperationalData(2).queueData[1]!])
+    );
+    expect(store.getSnapshot("crm-work-queue").isDirty).toBe(true);
+    expect(screen.queryByText("Customer 2")).toBeNull();
+
+    await act(async () => fullResponse.resolve(makeOperationalData(2)));
+    await waitFor(() =>
+      expect(screen.getAllByText("Customer 2").length).toBeGreaterThan(0)
+    );
+    // The overlapped request is stale after the guard invalidates it; one trailing
+    // authoritative reconciliation completes instead of being cancelled by the patch.
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
+    expect(routerRefreshMock).not.toHaveBeenCalled();
+  });
+
+  it("falls back to one scoped Intake reconciliation if the narrow creation read fails", async () => {
+    const { store, fetcher, createdBookings, renderComponent } = fixture();
+    createdBookings.mockRejectedValue(new Error("Narrow read unavailable"));
+    fetcher.mockResolvedValue(makeOperationalData(2));
+    store.setActive("crm-work-queue");
+    renderComponent();
+
+    act(() => {
+      emitWorkspaceDomainEvent({
+        name: "booking.created",
+        branchId: "branch-a",
+        payload: { bookingId: "b-2", bookingIds: ["b-2"] },
+      });
+    });
+
+    await waitFor(() => expect(screen.getAllByText("Customer 2").length).toBeGreaterThan(0));
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(store.getSnapshot("crm-work-queue").isDirty).toBe(false);
+    expect(routerRefreshMock).not.toHaveBeenCalled();
+  });
+
+  it("deduplicates created rows and today counters when local and realtime events overlap", () => {
+    const initial = makeOperationalData(1);
+    const created = makeOperationalData(2).queueData[1]!;
+    const once = patchCrmTodayDataFromCreatedBookings(initial, [created]);
+    const twice = patchCrmTodayDataFromCreatedBookings(once, [{ ...created }]);
+
+    expect(twice.queueData).toHaveLength(2);
+    expect(twice.snapshot.bookingSummary.total).toBe(2);
+    expect(twice.snapshot.bookingSummary.confirmed).toBe(2);
   });
 });
 

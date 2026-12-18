@@ -1,5 +1,11 @@
 # Decision Log
 
+## Event-driven booking creation to Intake — 2026-12-18
+
+| ID | Status | Execution and verification boundary |
+| --- | --- | --- |
+| CRM-PERF-004 | LOCAL CHECKS PASS / AUTHENTICATED ACCEPTANCE PENDING | On owner-authorized local `main`, successful Quick Booking creation and booking Realtime INSERT emit a branch-scoped `booking.created` event with saved booking IDs, order ID and delivery type. Active Intake narrowly reads exactly those authorized IDs, upserts canonical rows and updates Today counters without `router.refresh()` or a full Intake reload. Hidden Intake is marked dirty without fetching; other affected modules retain generation-based reconciliation, and in-spa creations do not invalidate Dispatch. Local/Realtime events are deduplicated for 10 seconds. Narrow-read failure or overlap with authoritative reconciliation retains validated data and falls back to one scoped refresh. The server action validates 1–100 canonical UUID-shaped IDs and derives branch/date from Front Desk context. TypeScript, scoped ESLint, diff check and 15 focused Vitest files / 123 tests pass. Temporary webpack preview returned HTTP 200 for `/` and `/login`, with expected signed-out 307 login redirects for Today and Bookings; the initial Turbopack attempt stalled while compiling `/` and was stopped. Authenticated save-to-Intake acceptance remains unverified and no business test booking was created. No remote push, deployment, SQL or business-data mutation occurred. |
+
 ## CRM pending-request overlay and cold-route intent warmup — 2026-12-18
 
 | ID | Status | Execution and verification boundary |

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import type { CrmTodaySnapshot } from "@/lib/queries/crm-today";
 import type { ReadinessIssue, ReadinessStatus } from "@/types/readiness";
 import { CradleFlowDashboard } from "./cradle-flow-dashboard";
@@ -8,8 +8,16 @@ import type { AttendanceScanFeedData } from "@/lib/attendance/types";
 import type { CradleFlowBooking } from "@/lib/crm/cradle-flow";
 import type { FrontDeskDutyContext } from "@/lib/queries/front-desk-duty";
 import type { CrmTodayOperationalData } from "@/lib/queries/crm-today-operational";
-import { refreshCrmTodayOperationalDataAction } from "@/app/(dashboard)/crm/today/actions";
+import {
+  refreshCrmTodayCreatedBookingsAction,
+  refreshCrmTodayOperationalDataAction,
+} from "@/app/(dashboard)/crm/today/actions";
 import { useGenerationAwareWorkspaceSWR } from "@/components/features/dashboard/use-workspace-generation";
+import {
+  WORKSPACE_DOMAIN_EVENT,
+  type WorkspaceDomainEvent,
+} from "@/components/features/dashboard/workspace-domain-events";
+import { isCrmPendingBookingStatus } from "@/lib/bookings/crm-booking-status";
 import {
   useWorkspaceEntityDelta,
   type WorkspaceEntityDelta,
@@ -113,6 +121,50 @@ export function patchCrmTodayDataFromDelta(
   };
 }
 
+export function patchCrmTodayDataFromCreatedBookings(
+  current: CrmTodayOperationalData,
+  createdBookings: CradleFlowBooking[]
+): CrmTodayOperationalData {
+  if (createdBookings.length === 0) return current;
+
+  const existingIds = new Set(current.queueData.map((booking) => booking.id));
+  const byId = new Map(current.queueData.map((booking) => [booking.id, booking]));
+  for (const booking of createdBookings) byId.set(booking.id, booking);
+  const nextQueue = Array.from(byId.values()).sort((a, b) => {
+    const dateOrder = a.booking_date.localeCompare(b.booking_date);
+    if (dateOrder !== 0) return dateOrder;
+    const timeOrder = a.start_time.localeCompare(b.start_time);
+    return timeOrder !== 0 ? timeOrder : a.id.localeCompare(b.id);
+  });
+
+  const newTodayBookings = createdBookings.filter(
+    (booking) => !existingIds.has(booking.id) && booking.booking_date === current.snapshot.date
+  );
+  if (newTodayBookings.length === 0) return { ...current, queueData: nextQueue };
+
+  const bookingSummary = { ...current.snapshot.bookingSummary };
+  for (const booking of newTodayBookings) {
+    bookingSummary.total += 1;
+    if (isCrmPendingBookingStatus(booking.status)) bookingSummary.pending += 1;
+    if (
+      booking.status === "confirmed" ||
+      booking.status === "in_progress" ||
+      booking.status === "completed" ||
+      booking.status === "cancelled" ||
+      booking.status === "no_show"
+    ) {
+      bookingSummary[booking.status] += 1;
+    }
+    if (booking.status === "confirmed" && !booking.staff_id) bookingSummary.unassigned += 1;
+  }
+
+  return {
+    ...current,
+    queueData: nextQueue,
+    snapshot: { ...current.snapshot, bookingSummary },
+  };
+}
+
 type CrmTodayMutationAction = (input: unknown) => Promise<{ success: boolean; error?: string }>;
 
 export type CrmTodayShellProps = {
@@ -134,6 +186,7 @@ export type CrmTodayShellProps = {
   assistanceEnabled?: boolean;
   initialOptimizationSummary?: TieredCrmOperationsSummary | null;
   refreshAction?: () => Promise<CrmTodayOperationalData>;
+  createdBookingsAction?: (bookingIds: string[]) => Promise<CradleFlowBooking[]>;
 };
 
 export function CrmTodayShell({
@@ -154,6 +207,7 @@ export function CrmTodayShell({
   assistanceEnabled = false,
   initialOptimizationSummary = null,
   refreshAction = refreshCrmTodayOperationalDataAction,
+  createdBookingsAction = refreshCrmTodayCreatedBookingsAction,
 }: CrmTodayShellProps) {
   const fallbackOperationalData: CrmTodayOperationalData = useMemo(
     () =>
@@ -178,6 +232,67 @@ export function CrmTodayShell({
 
   const activeData = data ?? fallbackOperationalData;
   const branchId = attendanceScanFeed.branchId ?? activeData.queueData[0]?.branch_id ?? null;
+  const recentCreationIds = useRef(new Map<string, number>());
+
+  useEffect(() => {
+    if (!generation.isActive || !branchId) return;
+
+    const onBookingCreated = (event: Event) => {
+      const detail = (event as CustomEvent<WorkspaceDomainEvent>).detail;
+      if (detail?.name !== "booking.created" || detail.branchId !== branchId) return;
+      const bookingIds = [
+        ...new Set(
+          (detail.payload.bookingIds ?? [detail.payload.bookingId]).filter(
+            (id): id is string => typeof id === "string" && id.length > 0
+          )
+        ),
+      ];
+      if (bookingIds.length === 0) return;
+
+      const now = Date.now();
+      for (const [id, handledAt] of recentCreationIds.current) {
+        if (now - handledAt > 10_000) recentCreationIds.current.delete(id);
+      }
+      if (bookingIds.every((id) => recentCreationIds.current.has(id))) return;
+      for (const id of bookingIds) recentCreationIds.current.set(id, now);
+
+      const store = generation.store;
+      const startingInvalidation =
+        store?.getSnapshot("crm-work-queue").invalidationGeneration ?? 0;
+      const reconcileFullIntake = () => {
+        // Hidden Intake becomes dirty without making a request until it is reopened.
+        store?.invalidate("crm-work-queue");
+        void revalidate().catch(() => {});
+      };
+
+      void createdBookingsAction(bookingIds)
+        .then((createdBookings) => {
+          const current = store?.getSnapshot("crm-work-queue");
+          if (
+            current &&
+            (current.isDirty ||
+              current.isRefreshing ||
+              current.invalidationGeneration !== startingInvalidation)
+          ) {
+            // Never let a narrow response cancel or overwrite an unrelated reconciliation.
+            reconcileFullIntake();
+            return;
+          }
+          patchData((currentData) =>
+            patchCrmTodayDataFromCreatedBookings(currentData, createdBookings)
+          );
+        })
+        .catch(() => {
+          for (const id of bookingIds) recentCreationIds.current.delete(id);
+          // Preserve last validated data and retry through the scoped lifecycle if the
+          // narrow read fails.
+          reconcileFullIntake();
+        });
+    };
+
+    window.addEventListener(WORKSPACE_DOMAIN_EVENT, onBookingCreated);
+    return () => window.removeEventListener(WORKSPACE_DOMAIN_EVENT, onBookingCreated);
+  }, [branchId, createdBookingsAction, generation.isActive, generation.store, patchData, revalidate]);
 
   useEffect(() => {
     const onStationChanged = () => {

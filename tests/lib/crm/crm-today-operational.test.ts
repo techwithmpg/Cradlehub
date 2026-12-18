@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   getTodaysSchedule: vi.fn(),
   getCrmPendingBookingQueue: vi.fn(),
   getCrmUpcomingBookings: vi.fn(),
+  getCrmBookingsByIds: vi.fn(),
   getCrmOrderServiceLines: vi.fn(),
   getCrmTodaySnapshot: vi.fn(),
   getActionRequiredNotificationsAction: vi.fn(),
@@ -19,6 +20,10 @@ const mocks = vi.hoisted(() => ({
   getActiveTrackingTokensForBookings: vi.fn(),
   parseLiveEta: vi.fn((val) => val ?? null),
   upcomingBookingEndDate: vi.fn(() => "2026-10-24"),
+  isUpcomingBookingDate: vi.fn(
+    (bookingDate: string, businessDate: string) =>
+      bookingDate > businessDate && bookingDate <= "2026-10-24"
+  ),
   getOpenStaffScheduleException: vi.fn(() => null),
   getStaffAdminName: vi.fn((s: { full_name: string }) => s.full_name),
   buildReadinessResult: vi.fn((issues) => ({ issues, status: "ok" })),
@@ -34,6 +39,7 @@ vi.mock("@/lib/queries/bookings", () => ({
   getTodaysSchedule: mocks.getTodaysSchedule,
   getCrmPendingBookingQueue: mocks.getCrmPendingBookingQueue,
   getCrmUpcomingBookings: mocks.getCrmUpcomingBookings,
+  getCrmBookingsByIds: mocks.getCrmBookingsByIds,
   getCrmOrderServiceLines: mocks.getCrmOrderServiceLines,
 }));
 vi.mock("@/lib/queries/crm-today", () => ({
@@ -63,6 +69,7 @@ vi.mock("@/lib/bookings/ops-warnings", () => ({
 }));
 vi.mock("@/lib/bookings/upcoming-bookings", () => ({
   upcomingBookingEndDate: mocks.upcomingBookingEndDate,
+  isUpcomingBookingDate: mocks.isUpcomingBookingDate,
 }));
 vi.mock("@/lib/bookings/staff-schedule-exception", () => ({
   getOpenStaffScheduleException: mocks.getOpenStaffScheduleException,
@@ -81,7 +88,10 @@ import {
   getCrmTodayOperationalData,
   type CrmTodayOperationalData,
 } from "@/lib/queries/crm-today-operational";
-import { refreshCrmTodayOperationalDataAction } from "@/app/(dashboard)/crm/today/actions";
+import {
+  refreshCrmTodayCreatedBookingsAction,
+  refreshCrmTodayOperationalDataAction,
+} from "@/app/(dashboard)/crm/today/actions";
 
 const BASE_CANONICAL_KEYS = [
   "id",
@@ -154,6 +164,10 @@ const HOME_SERVICE_JOURNEY_KEYS = [
 describe("CRM Today canonical operational builder & server action", () => {
   const prevJourneysEnv = process.env.CRADLEHUB_DRIVER_JOURNEYS_ENABLED;
 
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
   afterEach(() => {
     if (prevJourneysEnv === undefined) {
       delete process.env.CRADLEHUB_DRIVER_JOURNEYS_ENABLED;
@@ -198,6 +212,108 @@ describe("CRM Today canonical operational builder & server action", () => {
     });
     expect(result).toBeDefined();
     expect(result.queueData).toEqual([]);
+  });
+
+  it("loads all created IDs through server-derived scope without running the full Intake projection", async () => {
+    const todayId = "10000000-0000-4000-8000-000000000001";
+    const futureId = "10000000-0000-4000-8000-000000000002";
+    const todayBooking = {
+      id: todayId,
+      order_id: null,
+      attendee_id: null,
+      booking_attendees: null,
+      booking_orders: null,
+      branch_id: "authoritative-branch-456",
+      booking_date: "2026-10-17",
+      start_time: "10:00",
+      end_time: "11:00",
+      status: "confirmed",
+      type: "walkin",
+      delivery_type: "in_spa",
+      resource_id: null,
+      travel_buffer_mins: 0,
+      payment_status: "unpaid",
+      payment_method: "cash",
+      amount_paid: 0,
+      payment_reference: null,
+      booking_progress_status: "waiting",
+      checked_in_at: null,
+      session_started_at: null,
+      session_due_at: null,
+      session_completed_at: null,
+      created_at: "2026-10-17T08:00:00Z",
+      requested_staff_id: "staff-1",
+      therapist_selection_source: "customer_selected",
+      customers: { full_name: "Created Customer", phone: "09171234567" },
+      services: { name: "Created Service", duration_minutes: 60 },
+      staff: { id: "staff-1", full_name: "Created Therapist", nickname: null },
+      driver_id: null,
+      driver: null,
+      branch_resources: null,
+      metadata: { price_paid: 1200 },
+    };
+    const futureBooking = {
+      ...todayBooking,
+      id: futureId,
+      booking_date: "2026-10-18",
+      start_time: "11:00",
+      end_time: "12:00",
+      customers: { full_name: "Future Customer", phone: "09170000000" },
+    };
+
+    mocks.getFrontDeskContext.mockResolvedValue({
+      userId: "user-123",
+      role: "crm",
+      branchId: "authoritative-branch-456",
+      branchName: "Authoritative Branch",
+    });
+    mocks.getCrmBookingsByIds.mockResolvedValue([futureBooking, todayBooking]);
+    mocks.createAdminClient.mockReturnValue({});
+
+    const result = await refreshCrmTodayCreatedBookingsAction({
+      bookingIds: [futureId, todayId, futureId],
+      branchId: "malicious-branch-999",
+      date: "2030-01-01",
+    });
+
+    expect(mocks.getCrmBookingsByIds).toHaveBeenCalledWith("authoritative-branch-456", [
+      futureId,
+      todayId,
+    ]);
+    expect(result.map((booking) => booking.id)).toEqual([futureId, todayId]);
+    const created = result.find((booking) => booking.id === todayId)!;
+    expect(Object.keys(created).sort()).toEqual([...BASE_CANONICAL_KEYS].sort());
+    expect(created).toMatchObject({
+      branch_id: "authoritative-branch-456",
+      booking_date: "2026-10-17",
+      customer_name: "Created Customer",
+      service_name: "Created Service",
+      service_duration: 60,
+      staff_id: "staff-1",
+      staff_name: "Created Therapist",
+      price_paid: 1200,
+      order_payment_status: null,
+      order_amount_paid: null,
+      order_total_amount: null,
+    });
+    expect(mocks.getTodaysSchedule).not.toHaveBeenCalled();
+    expect(mocks.getCrmPendingBookingQueue).not.toHaveBeenCalled();
+    expect(mocks.getCrmUpcomingBookings).not.toHaveBeenCalled();
+    expect(mocks.getCrmTodaySnapshot).not.toHaveBeenCalled();
+    expect(mocks.getActionRequiredNotificationsAction).not.toHaveBeenCalled();
+    expect(mocks.getCrmReadinessCached).not.toHaveBeenCalled();
+    expect(mocks.getLatestLocationsForActiveHomeServiceTrips).not.toHaveBeenCalled();
+  });
+
+  it("rejects malformed creation selections before reading authentication or booking data", async () => {
+    await expect(
+      refreshCrmTodayCreatedBookingsAction({ bookingIds: ["not-a-booking-id"] })
+    ).rejects.toThrow("A valid saved booking selection is required.");
+    await expect(refreshCrmTodayCreatedBookingsAction({ bookingIds: [] })).rejects.toThrow(
+      "A valid saved booking selection is required."
+    );
+    expect(mocks.getFrontDeskContext).not.toHaveBeenCalled();
+    expect(mocks.getCrmBookingsByIds).not.toHaveBeenCalled();
   });
 
   it("preserves exact 57 base keys for in-spa bookings and attaches typed/nullable journey fields exclusively for home-service bookings", async () => {

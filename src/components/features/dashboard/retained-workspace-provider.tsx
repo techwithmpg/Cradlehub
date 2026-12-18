@@ -437,7 +437,33 @@ function ScopedRetainedWorkspace({
     const onDomainEvent = (event: Event) => {
       const detail = (event as CustomEvent<WorkspaceDomainEvent>).detail;
       if (!detail || typeof detail.branchId !== "string" || typeof detail.name !== "string") return;
-      generations.invalidateMany(affectedWorkspaceModules(detail, { workspace, branchId, role, ownerEventScope }));
+      const affected = affectedWorkspaceModules(detail, {
+        workspace,
+        branchId,
+        role,
+        ownerEventScope,
+      });
+      // Active Intake reconciles the authoritative created rows directly. Hidden Intake
+      // remains invalidate-only and performs no work until it is opened again.
+      const modules = affected.filter((moduleId) => {
+        if (detail.name !== "booking.created") return true;
+        if (
+          moduleId === "crm-work-queue" &&
+          detail.payload.bookingId &&
+          generations.getSnapshot(moduleId).isActive
+        ) {
+          return false;
+        }
+        if (
+          (moduleId === "crm-dispatch" || moduleId === "owner-dispatch") &&
+          detail.payload.deliveryType &&
+          detail.payload.deliveryType !== "home_service"
+        ) {
+          return false;
+        }
+        return true;
+      });
+      generations.invalidateMany(modules);
     };
     window.addEventListener(BOOKINGS_CHANGED_EVENT, markBookingModulesDirty);
     window.addEventListener(WORKSPACE_DOMAIN_EVENT, onDomainEvent);

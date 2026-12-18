@@ -3,7 +3,12 @@ import { ownerScopeAcceptsBranchEvent, type OwnerEventScope } from "@/lib/owner/
 
 export const WORKSPACE_DOMAIN_EVENT = "cradlehub:workspace-domain-event";
 
-type BookingScope = { bookingId?: string; orderId?: string };
+type BookingScope = {
+  bookingId?: string;
+  bookingIds?: string[];
+  orderId?: string;
+  deliveryType?: string | null;
+};
 type DomainPayloads = {
   "booking.request_changed": { requestId?: string };
   "booking.status_changed": BookingScope;
@@ -79,8 +84,20 @@ export const WORKSPACE_EVENT_DEPENDENCIES = {
     tacticalPatch: "invalidate-only",
   },
   "booking.created": {
-    crm: ["crm-work-queue", "crm-bookings", "crm-schedule", "crm-customers"],
-    owner: ["owner-overview", "owner-bookings", "owner-schedule", "owner-customers"],
+    crm: [
+      "crm-work-queue",
+      "crm-bookings",
+      "crm-schedule",
+      "crm-customers",
+      "crm-dispatch",
+    ],
+    owner: [
+      "owner-overview",
+      "owner-bookings",
+      "owner-schedule",
+      "owner-customers",
+      "owner-dispatch",
+    ],
     tacticalPatch: "invalidate-only",
   },
   "booking.cancelled": {

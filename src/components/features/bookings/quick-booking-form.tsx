@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { notifyBookingsChanged } from "@/lib/bookings/bookings-client-events";
+import { emitWorkspaceDomainEvent } from "@/components/features/dashboard/workspace-domain-events";
 import { getBranchWalkInDefaults, parseBookingTime } from "@/lib/bookings/booking-clock-time";
 import { createInhouseBookingMultiAction } from "@/lib/actions/inhouse-booking";
 import { assignBookingDriverAction } from "@/lib/actions/driver-actions";
@@ -2144,7 +2145,16 @@ export function QuickBookingForm({
 
       submissionKey.current = null;
       setUnresolvedSubmission(null);
-      notifyBookingsChanged();
+      emitWorkspaceDomainEvent({
+        name: "booking.created",
+        branchId,
+        payload: {
+          bookingId: result.bookingId,
+          bookingIds: result.serviceLineIds ?? [result.bookingId],
+          orderId: result.orderId,
+          deliveryType: isHomeService ? "home_service" : "in_spa",
+        },
+      });
 
       if (result.driverAssignmentStatus === "attention_required") {
         setFormError("");

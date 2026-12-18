@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlaceSelectResult } from "@/components/public/places-autocomplete";
 import type { CradleFlowBooking } from "@/lib/crm/cradle-flow";
+import { WORKSPACE_DOMAIN_EVENT } from "@/components/features/dashboard/workspace-domain-events";
 
 vi.mock("server-only", () => ({}));
 
@@ -18,7 +19,12 @@ const uiMocks = vi.hoisted(() => ({
   prefillCustomer: vi.fn(),
   attendanceQueue: vi.fn(),
   notifyBookingsChanged: vi.fn(),
+  domainEvent: vi.fn(),
 }));
+
+const onWorkspaceDomainEvent = (event: Event) => {
+  uiMocks.domainEvent((event as CustomEvent).detail);
+};
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: uiMocks.routerPush, refresh: uiMocks.routerRefresh }),
@@ -165,6 +171,7 @@ function makeCradleBooking(overrides: Partial<CradleFlowBooking> = {}): CradleFl
 describe("Home-service driver UI in QuickBookingForm & Cradle Intake", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    window.addEventListener(WORKSPACE_DOMAIN_EVENT, onWorkspaceDomainEvent);
     uiMocks.attendanceQueue.mockResolvedValue({ suggestion: null });
     uiMocks.prefillCustomer.mockResolvedValue({ ok: false });
     uiMocks.prospectiveDrivers.mockResolvedValue({
@@ -252,6 +259,7 @@ describe("Home-service driver UI in QuickBookingForm & Cradle Intake", () => {
 
   afterEach(() => {
     cleanup();
+    window.removeEventListener(WORKSPACE_DOMAIN_EVENT, onWorkspaceDomainEvent);
     vi.unstubAllGlobals();
   });
 
@@ -348,6 +356,17 @@ describe("Home-service driver UI in QuickBookingForm & Cradle Intake", () => {
     });
 
     expect(uiMocks.createBooking).toHaveBeenCalledTimes(1);
+    expect(uiMocks.notifyBookingsChanged).not.toHaveBeenCalled();
+    expect(uiMocks.domainEvent).toHaveBeenCalledWith({
+      name: "booking.created",
+      branchId: BRANCH_ID,
+      payload: {
+        bookingId: "99999999-1111-4111-8111-999999999999",
+        bookingIds: ["99999999-1111-4111-8111-999999999999"],
+        orderId: "88888888-1111-4111-8111-888888888888",
+        deliveryType: "home_service",
+      },
+    });
     expect(
       (screen.getByRole("button", { name: /^(Confirm booking|Confirm \d+ guest\(s\)|Save Booking)$/i }) as HTMLButtonElement).disabled
     ).toBe(true);
