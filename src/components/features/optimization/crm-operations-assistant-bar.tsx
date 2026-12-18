@@ -64,6 +64,7 @@ export function CrmOperationsAssistantBar({
     runManualCheck,
     applyRecommendedAction,
   } = useCrmOptimizationAssistant({
+    enabled: false,
     initialSummary,
     branchId,
     date,
@@ -94,20 +95,7 @@ export function CrmOperationsAssistantBar({
   );
   const [showQuiet, setShowQuiet] = useState(false);
 
-  if (!summary) {
-    return (
-      <div
-        data-testid="crm-ops-assistant-bar"
-        data-ops-status="loading"
-        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--cs-border-soft)] bg-white px-3.5 py-2 text-xs text-[var(--cs-text-muted)]"
-      >
-        <div className="flex items-center gap-2">
-          <Loader2 className="size-3.5 animate-spin text-[#1F4E33]" />
-          <span>Checking schedule and dispatch commitments…</span>
-        </div>
-      </div>
-    );
-  }
+  if (!summary) return null;
 
   const persistentCount = summary.persistentActions.length;
   const warningCount = summary.earlyWarnings.length;
@@ -359,6 +347,7 @@ export function BookingOptimizationNotice({
 }) {
   const { summary, isPending, busyActionKey, applyRecommendedAction } =
     useCrmOptimizationAssistant({
+      enabled: false,
       initialSummary,
       branchId,
       date,

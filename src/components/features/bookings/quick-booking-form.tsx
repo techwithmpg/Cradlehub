@@ -1,23 +1,24 @@
 "use client";
 
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import {
   AlertTriangle,
   CalendarDays,
+  ChevronLeft,
+  ChevronRight,
   Clock,
+  CreditCard,
   Home,
   Loader2,
+  Mail,
   MapPin,
   Phone,
   Plus,
   Search,
-  CreditCard,
   Trash2,
-  Truck,
   User,
-  Users,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -223,15 +224,15 @@ type FieldErrors = Partial<
 const MODES: Array<{
   value: QuickBookingMode;
   label: string;
-  description: string;
+  shortDesc: string;
 }> = [
-  { value: "walkin", label: "Walk-in", description: "Now · In branch" },
-  { value: "phone", label: "Phone / Future", description: "Book ahead or schedule by phone" },
-  { value: "home_service", label: "Home Service", description: "We go to customer" },
+  { value: "walkin", label: "Walk-in", shortDesc: "Now · In branch" },
+  { value: "phone", label: "Phone / Future", shortDesc: "Scheduled" },
+  { value: "home_service", label: "Home Service", shortDesc: "Outcall" },
 ];
 
 const CRM_PRECISE_HOME_SERVICE_LOCATION_MESSAGE =
-  "Please select a valid address from the search results so distance can be calculated.";
+  "Select a verified address from the dropdown so travel distance can be calculated.";
 
 const NO_SCHEDULED_THERAPIST_MESSAGE =
   "No qualified therapist can start at this exact time. Try another time or review staff schedules.";
@@ -489,7 +490,7 @@ export function QuickBookingForm({
   );
   const [customerRequestedTherapist, setCustomerRequestedTherapist] = useState(false);
   const [resourceId, setResourceId] = useState(initialResourceId);
-  const [moreOpen, setMoreOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(Boolean(initialCustomer?.email));
   const [attendanceHint, setAttendanceHint] = useState<{
     staffId: string;
     fullName: string;
@@ -612,7 +613,6 @@ export function QuickBookingForm({
           if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) continue;
           const address = metadata.home_service_address;
           if (!address || typeof address !== "object" || Array.isArray(address)) continue;
-          // Reuse only previously verified Google Places locations; never invent coordinates or IDs.
           const addr =
             typeof address.formatted_address === "string"
               ? address.formatted_address.trim()
@@ -668,13 +668,14 @@ export function QuickBookingForm({
         }
         setSavedCustomerPlaces(places);
       } catch {
-        // Ignore lookup failure; user can still search a new address
+        // Ignore lookup failure
       }
     })();
     return () => {
       cancelled = true;
     };
   }, [isHomeService, selectedCustomer?.id, branchId]);
+
   const initialSelectedServiceIds = useMemo(
     () => (initialServiceId ? [initialServiceId] : []),
     [initialServiceId]
@@ -1058,9 +1059,6 @@ export function QuickBookingForm({
             setFieldErrors((current) => ({ ...current, time: undefined }));
             setFormError("");
           }
-
-          // Keep an explicit selection visible when inputs change. The exact
-          // server check must reject it if it is no longer available.
         })
         .catch((error: unknown) => {
           if (error instanceof DOMException && error.name === "AbortError") return;
@@ -1158,9 +1156,6 @@ export function QuickBookingForm({
     groupBooking,
   ]);
 
-  // Fetch attendance queue hint when date or services change.
-  // State updates only happen inside async callbacks to avoid synchronous
-  // setState in the effect body.
   useEffect(() => {
     const controller = new AbortController();
     const id = window.setTimeout(() => {
@@ -1359,8 +1354,6 @@ export function QuickBookingForm({
         serviceIds: [],
       },
     ]);
-    // Resolve the organizer's exact therapist request before
-    // moving into another guest's service configuration.
     setActiveGuestId(customerRequestedTherapist ? firstAttendeeId : id);
     setResourceId("");
     setFieldErrors((current) => ({ ...current, service: undefined, staffId: undefined }));
@@ -1460,6 +1453,7 @@ export function QuickBookingForm({
       setFullName(identity.fullName);
       setPhone(identity.phone);
       setEmail(identity.email ?? "");
+      if (identity.email) setMoreOpen(true);
       setCustomerResults([]);
       setFieldErrors((current) => ({
         ...current,
@@ -1759,6 +1753,7 @@ export function QuickBookingForm({
       committedAvailabilityDraft.current = null;
     };
   }, [availabilityDraftFingerprint]);
+
   const isDraftModifiedSinceSubmission = Boolean(
     unresolvedSubmission && unresolvedSubmission.fingerprint !== currentDraftFingerprint
   );
@@ -1957,13 +1952,9 @@ export function QuickBookingForm({
       setSlotChecking(false);
     }
 
-    // The availability result belongs to the draft captured when Save
-    // was pressed, not to edits made while the request was pending.
     if (committedAvailabilityDraft.current === null) return;
 
-    if (
-      committedAvailabilityDraft.current !== availabilityDraftFingerprint
-    ) {
+    if (committedAvailabilityDraft.current !== availabilityDraftFingerprint) {
       const message =
         "Booking details changed while checking availability. Review your changes and press Save again.";
 
@@ -2235,85 +2226,82 @@ export function QuickBookingForm({
       .filter((service): service is QuickBookingServiceOption => Boolean(service))
       .map((service) => quotedService(attendee.id, service));
     const guestMinutes = guestServices.reduce((sum, service) => sum + service.durationMinutes, 0);
-    const guestPrice = guestServices.reduce((sum, service) => sum + service.price, 0);
     const editingService =
       guestServices.find((service) => service.id === durationEditorServiceByGuest[attendee.id]) ??
       guestServices[0];
-    const startMinutes = timeToMinutes(time);
-    const endMinutes = startMinutes === null ? null : startMinutes + guestMinutes;
-    const finishTime =
-      endMinutes === null
-        ? ""
-        : `${String(Math.floor(endMinutes / 60) % 24).padStart(2, "0")}:${String(endMinutes % 60).padStart(2, "0")}`;
     const isOrganizer = index === 0;
+    const showDriverError =
+      driverFetchError && !driverFetchError.toLowerCase().includes("uuid");
 
     return (
-      <section
+      <div
         key={attendee.id}
         aria-label={`Guest ${index + 1} booking details`}
-        className={cn(
-          "min-w-0 rounded-xl border p-2",
-          isOrganizer ? "border-[#c9e7d9] bg-[#f5fbf7]" : "border-[#eddac8] bg-[#fffaf4]"
-        )}
+        className="min-w-0 space-y-4"
       >
-        <div className="mb-1.5 flex items-center gap-2">
-          <span
-            className={cn(
-              "grid size-7 shrink-0 place-items-center rounded-full text-sm font-bold text-white",
-              isOrganizer ? "bg-[#006044]" : "bg-[#a75b27]"
-            )}
-          >
-            {index + 1}
-          </span>
-          <strong className="text-sm">Guest {index + 1}</strong>
-          <span
-            className={cn(
-              "rounded-full px-2 py-0.5 text-[11px]",
-              isOrganizer ? "bg-[#e0f3e9] text-[#006044]" : "bg-[#faead9] text-[#8a491e]"
-            )}
-          >
-            {isOrganizer ? "Main client" : "Guest of main client"}
-          </span>
-          {!isOrganizer ? (
-            <input
-              aria-label={`Guest ${index + 1} name`}
-              value={attendee.name ?? ""}
-              onChange={(event) =>
-                setAdditionalGuests((current) =>
-                  current.map((guest) =>
-                    guest.id === attendee.id ? { ...guest, name: event.target.value } : guest
+        {/* Sub-header only when managing >1 guest */}
+        {!isOrganizer || attendeeDrafts.length > 1 ? (
+          <div className="flex flex-wrap items-center gap-2.5 rounded-xl bg-stone-50 px-3 py-2">
+            <span
+              className={cn(
+                "grid size-6 shrink-0 place-items-center rounded-full text-xs font-bold text-white",
+                isOrganizer ? "bg-[#006044]" : "bg-stone-700"
+              )}
+            >
+              {index + 1}
+            </span>
+            <span className="text-xs font-semibold text-stone-900">
+              {isOrganizer ? fullName.trim() || "Primary Client" : `Guest ${index + 1}`}
+            </span>
+            {!isOrganizer ? (
+              <input
+                aria-label={`Guest ${index + 1} name`}
+                value={attendee.name ?? ""}
+                onChange={(event) =>
+                  setAdditionalGuests((current) =>
+                    current.map((guest) =>
+                      guest.id === attendee.id ? { ...guest, name: event.target.value } : guest
+                    )
                   )
-                )
-              }
-              disabled={isSaving}
-              placeholder={`Guest name (e.g. Guest ${index + 1})`}
-              maxLength={100}
-              className="h-7 min-w-0 max-w-44 rounded-md border border-[var(--cs-border)] bg-white px-2 text-xs"
-            />
-          ) : null}
-          {attendeeDrafts.length > 2 && index < attendeeDrafts.length - 1 ? (
-            <button
-              type="button"
-              onClick={() => copyServicesToNextGuest(attendee.id)}
-              disabled={
-                isSaving || Boolean(rescheduleBookingId) || attendee.serviceIds.length === 0
-              }
-              className="ml-auto h-7 rounded-md border border-[var(--cs-border)] bg-white px-2 text-[11px] disabled:opacity-50"
-            >
-              Copy to Guest {index + 2}
-            </button>
-          ) : null}
-          {!isOrganizer ? (
-            <button
-              type="button"
-              onClick={() => removeGuest(attendee.id)}
-              disabled={isSaving || Boolean(rescheduleBookingId)}
-              className="inline-flex h-7 items-center gap-1 rounded-md border border-red-200 bg-white px-2 text-xs font-semibold text-red-700"
-            >
-              <Trash2 size={12} /> Remove
-            </button>
-          ) : null}
-        </div>
+                }
+                disabled={isSaving}
+                placeholder={`Enter guest ${index + 1} name`}
+                maxLength={100}
+                className="h-8 min-w-0 flex-1 max-w-60 rounded-lg border border-stone-200 bg-white px-2.5 text-xs outline-none focus:border-[#006044]"
+              />
+            ) : (
+              <span className="rounded-full bg-[#e0f3e9] px-2 py-0.5 text-[11px] font-medium text-[#006044]">
+                Main client
+              </span>
+            )}
+            <div className="ml-auto flex items-center gap-2">
+              {attendeeDrafts.length > 2 && index < attendeeDrafts.length - 1 ? (
+                <button
+                  type="button"
+                  onClick={() => copyServicesToNextGuest(attendee.id)}
+                  disabled={
+                    isSaving || Boolean(rescheduleBookingId) || attendee.serviceIds.length === 0
+                  }
+                  className="h-7.5 rounded-lg border border-stone-200 bg-white px-2.5 text-xs font-medium text-stone-700 hover:bg-stone-50 disabled:opacity-45"
+                >
+                  Copy to Guest {index + 2}
+                </button>
+              ) : null}
+              {!isOrganizer ? (
+                <button
+                  type="button"
+                  onClick={() => removeGuest(attendee.id)}
+                  disabled={isSaving || Boolean(rescheduleBookingId)}
+                  className="inline-flex h-7.5 items-center gap-1 rounded-lg border border-red-200 bg-white px-2.5 text-xs font-medium text-red-600 hover:bg-red-50"
+                >
+                  <Trash2 size={12} /> Remove
+                </button>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
+
+        {/* Service Selector */}
         <QuickBookingServiceSelector
           services={eligibleServices.map((service) => quotedService(attendee.id, service))}
           selectedServiceIds={attendee.serviceIds}
@@ -2329,67 +2317,78 @@ export function QuickBookingForm({
               : undefined
           }
         />
-        <div className="mt-1.5 grid gap-1.5 sm:grid-cols-[minmax(220px,1.15fr)_minmax(165px,1fr)_minmax(190px,1.35fr)]">
-          <div className="min-w-0">
-            <FieldLabel icon={<Clock size={13} />} label="Duration" />
-            {editingService ? (
-              <div className="min-w-0">
-                {guestServices.length > 1 ? (
-                  <select
-                    aria-label={`Service to adjust for Guest ${index + 1}`}
-                    value={editingService.id}
-                    onChange={(event) =>
-                      setDurationEditorServiceByGuest((current) => ({
-                        ...current,
-                        [attendee.id]: event.target.value,
-                      }))
-                    }
-                    className="mb-1 h-7 w-full rounded-md border border-[var(--cs-border)] bg-white px-1 text-[11px]"
+
+        {/* Clean 3-Column Scheduling & Assignment Bar */}
+        <div className="grid gap-4 border-t border-stone-100 pt-4 sm:grid-cols-12">
+          {/* Date & Time (5 cols) */}
+          <div className="min-w-0 sm:col-span-5">
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <FieldLabel label="Date & Time" />
+              {isPhoneFuture ? (
+                <button
+                  type="button"
+                  onClick={chooseNextAvailable}
+                  disabled={isSaving || loadingNextSlot}
+                  aria-label="Choose next available time"
+                  className="text-xs font-semibold text-[#006044] hover:underline disabled:opacity-50"
+                >
+                  {loadingNextSlot ? "Searching…" : "Next available →"}
+                </button>
+              ) : null}
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <input
+                type="date"
+                value={date}
+                onChange={(event) => setDate(event.target.value)}
+                disabled={isSaving}
+                aria-label={`Guest ${index + 1} shared date`}
+                className={inputClassName(Boolean(fieldErrors.date))}
+              />
+              <input
+                type="time"
+                value={time}
+                onChange={(event) => setTime(event.target.value)}
+                disabled={isSaving}
+                aria-label={`Guest ${index + 1} shared start time`}
+                className={inputClassName(Boolean(fieldErrors.time))}
+              />
+            </div>
+            {isPhoneFuture && availableTimeSlots.length > 0 ? (
+              <div
+                role="group"
+                aria-label={`Available booking slots for Guest ${index + 1}`}
+                className="mt-2 flex flex-wrap gap-1.5"
+              >
+                {availableTimeSlots.map((slot) => (
+                  <button
+                    key={slot}
+                    type="button"
+                    onClick={() => setTime(slot)}
+                    disabled={isSaving}
+                    aria-pressed={time === slot}
+                    className={cn(
+                      "rounded-md border px-2 py-1 text-[11px] font-medium transition",
+                      time === slot
+                        ? "border-[#006044] bg-[#006044] text-white"
+                        : "border-stone-200 bg-stone-50 text-stone-700 hover:border-[#006044]"
+                    )}
                   >
-                    {guestServices.map((service) => (
-                      <option key={service.id} value={service.id}>
-                        {service.name} · {formatCurrency(service.price)}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <p
-                    className="mb-1 truncate text-[11px] font-semibold text-[var(--cs-text-muted)]"
-                    title={editingService.name}
-                  >
-                    {editingService.name}
-                  </p>
-                )}
-                <InlineServiceDurationButtons
-                  key={`${attendee.id}:${editingService.id}`}
-                  branchId={branchId}
-                  service={editingService}
-                  deliveryMode={isHomeService ? "home_service" : "in_spa"}
-                  disabled={isSaving || Boolean(rescheduleBookingId)}
-                  onSelectQuote={(quote) =>
-                    handleDurationChange(attendee.id, editingService, quote)
-                  }
-                />
-                {guestServices.length > 1 ? (
-                  <span className="text-[10px] text-[var(--cs-text-muted)]">
-                    {formatServiceDuration(guestMinutes)} across {guestServices.length} services
-                  </span>
-                ) : null}
+                    {formatBookingClock(slot)}
+                  </button>
+                ))}
               </div>
-            ) : (
-              <div className="flex h-8 items-center rounded-lg border border-[var(--cs-border)] bg-white px-2 text-xs">
-                Select service
-              </div>
-            )}
+            ) : null}
           </div>
-          <div className="min-w-0">
+
+          {/* Therapist (4 cols) */}
+          <div className="min-w-0 sm:col-span-4">
             <FieldLabel
-              icon={<User size={13} />}
               label={
                 isOrganizer && hasConsultationService
-                  ? "Coordinating provider"
+                  ? "Coordinating Provider"
                   : isOrganizer && groupBooking
-                    ? "Preferred therapist (Organizer)"
+                    ? "Preferred Therapist"
                     : "Therapist"
               }
             />
@@ -2400,24 +2399,19 @@ export function QuickBookingForm({
                 const statusText = waiting
                   ? "Checking therapists…"
                   : suggested
-                    ? `${suggested.nickname || suggested.fullName} · Suggested · Automatic`
+                    ? `${suggested.nickname || suggested.fullName} · Automatic`
                     : attendee.serviceIds.length === 0
                       ? "Select service first"
-                      : "Automatic assignment on Save";
+                      : "Assigned on Save";
                 return (
-                  <div>
-                    <div
-                      aria-label={`Guest ${index + 1} therapist`}
-                      className={cn(
-                        selectClassName(false),
-                        "flex h-8 items-center bg-[#f7f6f2] text-xs text-[var(--cs-text-muted)] cursor-default"
-                      )}
-                    >
-                      <span className="truncate">{statusText}</span>
-                    </div>
-                    <span className="mt-1 block text-[10px] text-[var(--cs-text-muted)]">
-                      Assigned automatically on Save
-                    </span>
+                  <div
+                    aria-label={`Guest ${index + 1} therapist`}
+                    className={cn(
+                      selectClassName(false),
+                      "flex cursor-default items-center bg-stone-50 text-stone-500"
+                    )}
+                  >
+                    <span className="truncate">{statusText}</span>
                   </div>
                 );
               }
@@ -2445,18 +2439,18 @@ export function QuickBookingForm({
                       isSaving || waiting || attendee.serviceIds.length === 0 || !date || !time
                     }
                     aria-label={`Guest ${index + 1} therapist`}
-                    className={cn(selectClassName(Boolean(fieldErrors.staffId)), "h-8 text-xs")}
+                    className={selectClassName(Boolean(fieldErrors.staffId))}
                   >
                     <option value="">
                       {waiting
-                        ? "Checking therapists…"
+                        ? "Checking availability…"
                         : hasConsultationService
                           ? "Select coordinating provider…"
                           : suggested
-                            ? `${suggested.nickname || suggested.fullName} · Suggested · ${suggested.statusLabel}`
+                            ? `Auto (${suggested.nickname || suggested.fullName})`
                             : attendee.serviceIds.length === 0
                               ? "Select service first"
-                              : "No available recommendation · Automatic"}
+                              : "Automatic · First available"}
                     </option>
                     {selectedId &&
                     !providers.some((provider) => provider.staffId === selectedId) ? (
@@ -2481,326 +2475,283 @@ export function QuickBookingForm({
                     (provider) => provider.staffId === selectedId && provider.selectable
                   ) &&
                   !waiting ? (
-                    <p role="alert" className="mt-1 text-[10px] text-[var(--cs-danger-text)]">
-                      Selected therapist is unavailable for these services and time.
+                    <p role="alert" className="mt-1 text-xs text-red-600">
+                      Selected therapist is unavailable for this time.
                     </p>
                   ) : null}
                   {hasConsultationService ? (
-                    <span className="mt-1 block text-[10px] text-[var(--cs-text-muted)]">
-                      Coordinating provider oversees package requirements and participant
-                      arrangements. Treatment staff is assigned automatically.
+                    <span className="mt-1 block text-[11px] text-stone-500">
+                      Treatment staff assigned automatically.
                     </span>
                   ) : groupBooking ? (
-                    <span className="mt-1 block text-[10px] text-[var(--cs-text-muted)]">
-                      Soft preference for Organizer — not guaranteed. Final allocation depends on
-                      group availability.
+                    <span className="mt-1 block text-[11px] text-stone-500">
+                      Soft preference for Organizer.
                     </span>
                   ) : null}
                 </>
               );
             })()}
             {isOrganizer ? <FieldError message={fieldErrors.staffId} /> : null}
-            {isOrganizer && groupBooking && customerRequestedTherapist ? (
-              <div
-                role="alert"
-                aria-label="Exact therapist unsupported"
-                className="mt-2 rounded-lg border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-900"
-              >
-                <div className="flex items-start gap-2">
-                  <AlertTriangle size={15} className="mt-0.5 shrink-0 text-amber-600" />
-                  <div className="min-w-0 flex-1">
-                    <p className="font-semibold text-amber-900">
-                      Exact therapist allocation is unsupported for group bookings.
-                    </p>
-                    <p className="mt-0.5 text-[11px] text-amber-800">
-                      Final assignments depend on joint availability across all guests. You may
-                      proceed with a non-guaranteed preference after customer agreement, or return
-                      to single-guest booking.
-                    </p>
-                    <div className="mt-2 flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setCustomerRequestedTherapist(false);
-                          setFieldErrors((current) => ({ ...current, staffId: undefined }));
-                        }}
-                        disabled={isSaving}
-                        className="rounded bg-amber-200 px-2 py-1 text-[11px] font-semibold text-amber-900 hover:bg-amber-300"
-                      >
-                        Proceed with non-guaranteed preference
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setActiveGuestId(firstAttendeeId);
-                          setSummaryGuestPage(0);
-                          setAdditionalGuests([]);
-                          setGuestSelectedStaffIds({});
-                          setLineQuotes((current) =>
-                            Object.fromEntries(
-                              Object.entries(current).filter(([key]) =>
-                                key.startsWith(`${firstAttendeeId}:`)
-                              )
-                            )
-                          );
-                          setFieldErrors((current) => ({
-                            ...current,
-                            staffId: undefined,
-                            service: undefined,
-                          }));
-                        }}
-                        disabled={isSaving}
-                        className="rounded border border-amber-400 bg-white px-2 py-1 text-[11px] font-medium text-amber-900 hover:bg-amber-100"
-                      >
-                        Return to single booking
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            ) : null}
             {isOrganizer && !groupBooking && !hasConsultationService && staffId ? (
-              <label className="mt-1 flex items-center gap-1 text-[11px]">
+              <label className="mt-1.5 flex cursor-pointer items-center gap-1.5 text-xs text-stone-600">
                 <input
                   type="checkbox"
                   checked={customerRequestedTherapist}
                   onChange={(event) => setCustomerRequestedTherapist(event.target.checked)}
                   disabled={isSaving}
+                  className="rounded border-stone-300 text-[#006044]"
                 />
-                Customer requested this therapist
+                Requested by client
               </label>
             ) : null}
+            {isOrganizer && eligibleAttendanceHint ? (
+              <p className="mt-1 text-[11px] text-stone-500">
+                Queue next:{" "}
+                <strong className="text-stone-700">
+                  {eligibleAttendanceHint.nickname || eligibleAttendanceHint.fullName}
+                </strong>
+                {eligibleAttendanceHint.checkedInAt
+                  ? ` (${formatAttendanceTime(eligibleAttendanceHint.checkedInAt)})`
+                  : ""}
+              </p>
+            ) : null}
           </div>
-          <div className="min-w-0">
-            <FieldLabel icon={<CalendarDays size={13} />} label="Shared date & time" />
-            <div className="flex gap-1">
-              <input
-                type="date"
-                value={date}
-                onChange={(event) => setDate(event.target.value)}
-                disabled={isSaving}
-                aria-label={`Guest ${index + 1} shared date`}
-                className={cn(
-                  inputClassName(Boolean(fieldErrors.date)),
-                  "h-8 min-w-0 flex-1 px-1 text-xs"
-                )}
-              />
-              <input
-                type="time"
-                value={time}
-                onChange={(event) => setTime(event.target.value)}
-                disabled={isSaving}
-                aria-label={`Guest ${index + 1} shared start time`}
-                className={cn(
-                  inputClassName(Boolean(fieldErrors.time)),
-                  "h-8 min-w-0 flex-1 px-1 text-xs"
-                )}
-              />
-            </div>
-            {isPhoneFuture ? (
-              <>
-                <button
-                  type="button"
-                  onClick={chooseNextAvailable}
-                  disabled={isSaving || loadingNextSlot}
-                  aria-label="Choose next available time"
-                  className="mt-1 text-[11px] font-semibold text-[#006044] underline disabled:opacity-50"
-                >
-                  {loadingNextSlot ? "Finding next available time…" : "Choose next available time"}
-                </button>
-                {availableTimeSlots.length > 0 ? (
+
+          {/* Treatment Room OR Home Service Driver (3 cols) */}
+          <div className="min-w-0 sm:col-span-3">
+            {!isHomeService ? (
+              <div>
+                <FieldLabel label="Room" />
+                {!groupBooking ? (
+                  <>
+                    <select
+                      value={resourceId}
+                      onChange={(event) => setResourceId(event.target.value)}
+                      disabled={isSaving}
+                      className={selectClassName(false)}
+                    >
+                      <option value="">First available</option>
+                      {resources.map((resource) => {
+                        const physical = ["room", "bed", "chair"].includes(resource.type ?? "");
+                        const compatible =
+                          physical &&
+                          selectedServiceIds.length > 0 &&
+                          selectedServiceIds.every(
+                            (id) => resource.eligibleServiceIds?.includes(id) ?? true
+                          );
+                        return (
+                          <option key={resource.id} value={resource.id} disabled={!compatible}>
+                            {resource.name}
+                            {!physical
+                              ? " (not treatment space)"
+                              : selectedServiceIds.length === 0
+                                ? ""
+                                : !compatible
+                                  ? " (incompatible)"
+                                  : ""}
+                          </option>
+                        );
+                      })}
+                    </select>
+                    {selectedServiceIds.length > 0 &&
+                    !resources.some(
+                      (resource) =>
+                        ["room", "bed", "chair"].includes(resource.type ?? "") &&
+                        selectedServiceIds.every(
+                          (id) => resource.eligibleServiceIds?.includes(id) ?? true
+                        )
+                    ) ? (
+                      <p role="alert" className="mt-1 text-[11px] text-amber-700">
+                        No compatible room configured.
+                      </p>
+                    ) : null}
+                  </>
+                ) : (
                   <div
-                    role="group"
-                    aria-label={`Available booking slots for Guest ${index + 1}`}
-                    className="mt-1 flex flex-wrap gap-1"
+                    className={cn(
+                      selectClassName(false),
+                      "flex cursor-default items-center bg-stone-50 text-stone-500"
+                    )}
                   >
-                    {availableTimeSlots.map((slot) => (
-                      <button
-                        key={slot}
-                        type="button"
-                        onClick={() => setTime(slot)}
-                        disabled={isSaving}
-                        aria-pressed={time === slot}
-                        className={cn(
-                          "rounded-md border px-1.5 py-0.5 text-[10px]",
-                          time === slot
-                            ? "border-[#006044] bg-[#006044] text-white"
-                            : "border-[var(--cs-border)] bg-white text-[var(--cs-text)]"
-                        )}
-                      >
-                        {formatBookingClock(slot)}
-                      </button>
-                    ))}
+                    Auto on Save
                   </div>
+                )}
+              </div>
+            ) : !rescheduleBookingId ? (
+              <div data-testid="quick-booking-driver-section">
+                <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <FieldLabel label="Driver" optional />
+                  {driverId ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDriverId("");
+                        setFieldErrors((current) => ({ ...current, driverId: undefined }));
+                      }}
+                      disabled={isSaving || Boolean(pendingDriverRetry?.retrying)}
+                      className="text-[11px] font-medium text-stone-500 hover:text-stone-800 hover:underline"
+                      aria-label="Clear driver selection"
+                    >
+                      Clear
+                    </button>
+                  ) : null}
+                </div>
+                <select
+                  value={driverId}
+                  onChange={(event) => {
+                    setDriverId(event.target.value);
+                    setFieldErrors((current) => ({ ...current, driverId: undefined }));
+                  }}
+                  disabled={isSaving || Boolean(pendingDriverRetry?.retrying)}
+                  aria-label="Home-service driver"
+                  className={selectClassName(Boolean(fieldErrors.driverId))}
+                >
+                  <option value="">Assign later</option>
+                  {driverId &&
+                  !driverRecommendations.some((candidate) => candidate.staffId === driverId) ? (
+                    <option value={driverId}>
+                      {staff.find((member) => member.id === driverId)?.name || "Selected driver"}
+                    </option>
+                  ) : null}
+                  {driverRecommendations.map((candidate) => {
+                    const statusText =
+                      candidate.eligibilityStatusLabel ??
+                      (candidate.status === "unavailable" ? "Unavailable" : "Available");
+                    return (
+                      <option
+                        key={candidate.staffId}
+                        value={candidate.staffId}
+                        disabled={candidate.status === "unavailable"}
+                      >
+                        {candidate.displayName} · {statusText}
+                      </option>
+                    );
+                  })}
+                </select>
+                {driverLoading ? (
+                  <p className="mt-1 text-[11px] text-stone-400">Checking drivers…</p>
+                ) : showDriverError ? (
+                  <p className="mt-1 text-[11px] text-amber-700">{driverFetchError}</p>
+                ) : selectedDriverUnavailable ? (
+                  <p role="alert" className="mt-1 text-[11px] font-medium text-red-600">
+                    {selectedDriverRec?.warnings[0] ?? "Driver unavailable for this window."}
+                  </p>
+                ) : selectedDriverRec ? (
+                  <p className="mt-1 text-[11px] font-medium text-[#006044]">
+                    {selectedDriverRec.eligibilityStatusLabel ?? "Available"}
+                  </p>
                 ) : null}
-              </>
+                <FieldError message={fieldErrors.driverId} />
+              </div>
             ) : null}
           </div>
         </div>
-        <div className="mt-1.5 grid gap-1.5 sm:grid-cols-[minmax(120px,1fr)_minmax(165px,1.35fr)_minmax(190px,1.6fr)]">
-          {!isHomeService ? (
-            <div className="min-w-0">
-              <FieldLabel icon={<MapPin size={13} />} label="Room" />
-              {!groupBooking ? (
-                <>
-                  <select
-                    value={resourceId}
-                    onChange={(event) => setResourceId(event.target.value)}
-                    disabled={isSaving}
-                    className={cn(selectClassName(false), "h-8 text-xs")}
-                  >
-                    <option value="">First available</option>
-                    {resources.map((resource) => {
-                      const physical = ["room", "bed", "chair"].includes(resource.type ?? "");
-                      const compatible =
-                        physical &&
-                        selectedServiceIds.length > 0 &&
-                        selectedServiceIds.every(
-                          (id) => resource.eligibleServiceIds?.includes(id) ?? true
-                        );
-                      return (
-                        <option key={resource.id} value={resource.id} disabled={!compatible}>
-                          {resource.name}
-                          {!physical
-                            ? " — not a treatment space"
-                            : selectedServiceIds.length === 0
-                              ? " — select a service first"
-                              : !compatible
-                                ? " — incompatible with selected service"
-                                : ""}
-                        </option>
-                      );
-                    })}
-                  </select>
-                  {selectedServiceIds.length > 0 &&
-                  !resources.some(
-                    (resource) =>
-                      ["room", "bed", "chair"].includes(resource.type ?? "") &&
-                      selectedServiceIds.every(
-                        (id) => resource.eligibleServiceIds?.includes(id) ?? true
-                      )
-                  ) ? (
-                    <p role="alert" className="mt-1 text-xs text-amber-800">
-                      No compatible treatment room is configured. Ask a manager to configure one
-                      before saving.
-                    </p>
-                  ) : null}
-                </>
-              ) : (
-                <div className="flex h-8 items-center rounded-lg border border-[var(--cs-border)] bg-white px-2 text-xs">
-                  Assigned automatically · review after Save
-                </div>
-              )}
-            </div>
-          ) : !rescheduleBookingId ? (
-            <div className="min-w-0" data-testid="quick-booking-driver-section">
-              <div className="flex items-center justify-between gap-2">
-                <FieldLabel icon={<Truck size={13} />} label="Driver (Optional)" />
-                {driverId ? (
+
+        {/* Group Therapist Warning Banner (when triggered) */}
+        {isOrganizer && groupBooking && customerRequestedTherapist ? (
+          <div
+            role="alert"
+            aria-label="Exact therapist unsupported"
+            className="rounded-xl border border-amber-200 bg-amber-50/80 p-3 text-xs text-amber-950"
+          >
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle size={16} className="mt-0.5 shrink-0 text-amber-600" />
+              <div className="min-w-0 flex-1">
+                <p className="font-semibold">
+                  Exact therapist allocation is unsupported for group bookings.
+                </p>
+                <p className="mt-0.5 text-[11px] text-amber-900">
+                  Final assignments depend on joint availability across all guests.
+                </p>
+                <div className="mt-2 flex flex-wrap gap-2">
                   <button
                     type="button"
                     onClick={() => {
-                      setDriverId("");
-                      setFieldErrors((current) => ({ ...current, driverId: undefined }));
+                      setCustomerRequestedTherapist(false);
+                      setFieldErrors((current) => ({ ...current, staffId: undefined }));
                     }}
-                    disabled={isSaving || Boolean(pendingDriverRetry?.retrying)}
-                    className="text-[11px] font-medium text-[#7C4B2C] hover:underline"
-                    aria-label="Clear driver selection"
+                    disabled={isSaving}
+                    className="rounded-lg bg-amber-900 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-amber-950"
                   >
-                    Clear
+                    Use soft preference
                   </button>
-                ) : null}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveGuestId(firstAttendeeId);
+                      setSummaryGuestPage(0);
+                      setAdditionalGuests([]);
+                      setGuestSelectedStaffIds({});
+                      setLineQuotes((current) =>
+                        Object.fromEntries(
+                          Object.entries(current).filter(([key]) =>
+                            key.startsWith(`${firstAttendeeId}:`)
+                          )
+                        )
+                      );
+                      setFieldErrors((current) => ({
+                        ...current,
+                        staffId: undefined,
+                        service: undefined,
+                      }));
+                    }}
+                    disabled={isSaving}
+                    className="rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-[11px] font-medium text-amber-900 hover:bg-amber-100"
+                  >
+                    Return to single guest
+                  </button>
+                </div>
               </div>
-              <select
-                value={driverId}
-                onChange={(event) => {
-                  setDriverId(event.target.value);
-                  setFieldErrors((current) => ({ ...current, driverId: undefined }));
-                }}
-                disabled={isSaving || Boolean(pendingDriverRetry?.retrying)}
-                aria-label="Home-service driver"
-                className={cn(selectClassName(Boolean(fieldErrors.driverId)), "h-8 text-xs")}
-              >
-                <option value="">Assign driver later</option>
-                {driverId &&
-                !driverRecommendations.some((candidate) => candidate.staffId === driverId) ? (
-                  <option value={driverId}>
-                    {staff.find((member) => member.id === driverId)?.name || "Selected driver"}
-                  </option>
-                ) : null}
-                {driverRecommendations.map((candidate) => {
-                  const statusText =
-                    candidate.eligibilityStatusLabel ??
-                    (candidate.status === "unavailable"
-                      ? "Unavailable"
-                      : "Available for selected time");
-                  return (
-                    <option
-                      key={candidate.staffId}
-                      value={candidate.staffId}
-                      disabled={candidate.status === "unavailable"}
-                    >
-                      {candidate.displayName} · {statusText}
-                    </option>
-                  );
-                })}
-              </select>
-              {driverLoading ? (
-                <p className="mt-1 text-[10px] text-[var(--cs-text-muted)]">
-                  Checking driver availability…
-                </p>
-              ) : driverFetchError ? (
-                <p className="mt-1 text-[10px] text-amber-800">{driverFetchError}</p>
-              ) : !driverId ? (
-                <p className="mt-1 text-[10px] text-[var(--cs-text-muted)]">
-                  Assign later · can be assigned anytime in Cradle Intake or Dispatch.
-                </p>
-              ) : selectedDriverUnavailable ? (
-                <p
-                  role="alert"
-                  className="mt-1 text-[10px] font-medium text-[var(--cs-danger-text)]"
-                >
-                  {selectedDriverRec?.warnings[0] ??
-                    selectedDriverRec?.eligibilityStatusLabel ??
-                    "Selected driver is unavailable for this window."}
-                </p>
-              ) : selectedDriverRec ? (
-                <p className="mt-1 text-[10px] font-medium text-emerald-700">
-                  {selectedDriverRec.eligibilityStatusLabel ?? "Available for selected time"}
-                  {selectedDriverRec.warnings[0] ? ` · ${selectedDriverRec.warnings[0]}` : ""}
-                </p>
-              ) : null}
-              <FieldError message={fieldErrors.driverId} />
-            </div>
-          ) : null}
-          <div className="min-w-0">
-            <FieldLabel label="Price" />
-            <div className="flex h-8 items-center rounded-lg border border-[var(--cs-border)] bg-white px-2 text-xs font-semibold">
-              {guestServices.length
-                ? `${formatCurrency(guestPrice)} · provisional`
-                : "Choose service"}
             </div>
           </div>
-          <div className="min-w-0">
-            <FieldLabel label="Expected finish" />
-            <div className="flex h-8 items-center rounded-lg border border-[var(--cs-border)] bg-white px-2 text-xs">
-              {guestServices.length && finishTime
-                ? formatBookingClock(finishTime)
-                : "After service selection"}
-            </div>
-          </div>
-        </div>
-        {isOrganizer && eligibleAttendanceHint ? (
-          <p className="mt-1 text-[11px] text-[var(--cs-sand-dark)]">
-            Checked-in suggestion:{" "}
-            {eligibleAttendanceHint.nickname || eligibleAttendanceHint.fullName}
-            {eligibleAttendanceHint.checkedInAt
-              ? ` · ${formatAttendanceTime(eligibleAttendanceHint.checkedInAt)}`
-              : ""}
-            . Final assignment is checked on Save.
-          </p>
         ) : null}
-      </section>
+
+        {/* Extendable Duration Bar (only appears when service is selected) */}
+        {editingService ? (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-stone-200/80 bg-stone-50/60 px-3.5 py-2.5">
+            <div className="flex items-center gap-2 text-xs font-medium text-stone-700">
+              <Clock size={14} className="text-stone-400" />
+              <span>Duration</span>
+              {guestServices.length > 1 ? (
+                <select
+                  aria-label={`Service to adjust for Guest ${index + 1}`}
+                  value={editingService.id}
+                  onChange={(event) =>
+                    setDurationEditorServiceByGuest((current) => ({
+                      ...current,
+                      [attendee.id]: event.target.value,
+                    }))
+                  }
+                  className="h-7 rounded-md border border-stone-200 bg-white px-2 text-xs font-semibold"
+                >
+                  {guestServices.map((service) => (
+                    <option key={service.id} value={service.id}>
+                      {service.name}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <span className="font-semibold text-stone-900">· {editingService.name}</span>
+              )}
+            </div>
+            <div className="flex items-center gap-3">
+              <InlineServiceDurationButtons
+                key={`${attendee.id}:${editingService.id}`}
+                branchId={branchId}
+                service={editingService}
+                deliveryMode={isHomeService ? "home_service" : "in_spa"}
+                disabled={isSaving || Boolean(rescheduleBookingId)}
+                onSelectQuote={(quote) =>
+                  handleDurationChange(attendee.id, editingService, quote)
+                }
+              />
+              <span className="text-xs font-semibold text-stone-500 tabular-nums">
+                Total {formatServiceDuration(guestMinutes)}
+              </span>
+            </div>
+          </div>
+        ) : null}
+      </div>
     );
   }
 
@@ -2821,579 +2772,475 @@ export function QuickBookingForm({
   }
 
   return (
-    <div className="crm-fade-up h-full min-h-0 bg-[var(--cs-bg)]">
-      <section className="flex h-full min-h-0 flex-col overflow-hidden bg-[var(--cs-surface)]">
-        <header className="flex shrink-0 items-center justify-between border-b border-[var(--cs-border-soft)] px-4 py-2.5 sm:px-6">
-          <div className="flex min-w-0 items-center gap-3">
-            {/* The approved mark is already part of the public brand assets. */}
-            <Image
-              src="/images/brand/cradle-logo-mark.svg"
-              alt=""
-              width={40}
-              height={40}
-              className="size-10 shrink-0"
-            />
-            <div>
-              <h1 className="font-display text-xl sm:text-2xl font-bold leading-tight text-[var(--cs-text)]">
-                {rescheduleBookingId ? "Reschedule Booking – " : "New Booking – "}
-                {isHomeService ? "Home Service" : isPhoneFuture ? "Phone / Future" : "Walk-in"}
+    <div className="flex h-full min-h-0 flex-col bg-white text-stone-900">
+      {/* Unified Top Header with Built-In Segmented Mode Switcher */}
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-4 border-b border-stone-200/80 bg-white px-5 py-3 sm:px-6">
+        <div className="flex min-w-0 items-center gap-3">
+          <Image
+            src="/images/brand/cradle-logo-mark.svg"
+            alt=""
+            width={34}
+            height={34}
+            className="size-8.5 shrink-0"
+          />
+          <div className="min-w-0">
+            <div className="flex items-center gap-2.5">
+              <h1 className="font-display truncate text-lg font-bold tracking-tight text-stone-900 sm:text-xl">
+                {rescheduleBookingId ? "Reschedule Booking" : "New Booking"}
               </h1>
-              <p className="mt-0.5 text-xs text-[var(--cs-text-secondary)]">
-                Cradle Wellness Living · {branchName}
-              </p>
+              <span className="hidden rounded-full bg-stone-100 px-2.5 py-0.5 text-xs font-medium text-stone-600 md:inline-block">
+                {branchName}
+              </span>
             </div>
           </div>
+        </div>
+
+        <div className="flex items-center gap-3">
+          {/* Segmented Mode Control */}
+          <div
+            role="group"
+            aria-label="Booking type"
+            className="inline-flex rounded-xl bg-stone-100/90 p-1"
+          >
+            {MODES.map((item) => {
+              const ModeIcon =
+                item.value === "walkin" ? User : item.value === "phone" ? Phone : Home;
+              const isSelected = item.value === "phone" ? isPhoneFuture : mode === item.value;
+
+              return (
+                <button
+                  key={item.value}
+                  type="button"
+                  onClick={() =>
+                    changeMode(
+                      item.value === "phone" && initialMode === "standard_future"
+                        ? "standard_future"
+                        : item.value
+                    )
+                  }
+                  disabled={isSaving || Boolean(rescheduleBookingId)}
+                  aria-pressed={isSelected}
+                  className={cn(
+                    "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition",
+                    isSelected
+                      ? "bg-[#006044] text-white shadow-xs"
+                      : "text-stone-600 hover:text-stone-900"
+                  )}
+                >
+                  <ModeIcon size={14} />
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
           {onCancel ? (
             <button
               type="button"
               onClick={onCancel}
-              className="grid size-8 place-items-center rounded-lg text-[var(--cs-text-muted)] transition hover:bg-[var(--cs-surface-warm)] hover:text-[var(--cs-text)]"
+              className="grid size-9 shrink-0 place-items-center rounded-xl border border-stone-200 text-stone-500 transition hover:bg-stone-100 hover:text-stone-900"
               aria-label="Close dialog"
             >
               <X size={18} />
             </button>
           ) : null}
-        </header>
+        </div>
+      </header>
 
-        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:grid lg:grid-cols-[minmax(0,1fr)_340px] lg:overflow-hidden">
-          <div
-            className={cn(
-              "min-w-0 space-y-1.5 px-4 py-0.5 sm:px-5 lg:min-h-0 lg:overflow-y-auto",
-              "lg:flex lg:flex-col"
-            )}
-          >
-            <div className="lg:shrink-0">
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                {MODES.map((item) => {
-                  const ModeIcon =
-                    item.value === "walkin" ? User : item.value === "phone" ? Phone : Home;
-                  const isSelected = item.value === "phone" ? isPhoneFuture : mode === item.value;
-
-                  return (
-                    <button
-                      key={item.value}
-                      type="button"
-                      onClick={() =>
-                        changeMode(
-                          item.value === "phone" && initialMode === "standard_future"
-                            ? "standard_future"
-                            : item.value
-                        )
-                      }
-                      disabled={isSaving || Boolean(rescheduleBookingId)}
-                      className={cn(
-                        "flex min-h-[46px] items-center gap-2.5 rounded-xl border px-3 py-1.5 text-left transition",
-                        isSelected
-                          ? "border-[#006044] bg-[#006044] text-white shadow-xs"
-                          : "border-[var(--cs-border)] bg-[var(--cs-surface)] text-[var(--cs-text-secondary)] hover:border-[var(--cs-sand-dark)] hover:bg-[var(--cs-surface-warm)]"
-                      )}
-                      aria-pressed={isSelected}
-                    >
-                      <ModeIcon
-                        size={17}
-                        className={cn(
-                          "shrink-0",
-                          isSelected ? "text-white" : "text-[var(--cs-sand-dark)]"
-                        )}
-                      />
-                      <span className="min-w-0">
-                        <span
-                          className={cn(
-                            "block truncate text-xs sm:text-sm font-bold",
-                            isSelected ? "text-white" : "text-[var(--cs-text)]"
-                          )}
-                        >
-                          {item.label}
-                        </span>
-                        <span
-                          className={cn(
-                            "block truncate text-[11px]",
-                            isSelected ? "text-white/80" : "text-[var(--cs-text-muted)]"
-                          )}
-                        >
-                          {item.description}
-                        </span>
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
+      {/* Main Split Workspace */}
+      <div className="flex min-h-0 flex-1 flex-col overflow-visible lg:grid lg:grid-cols-[minmax(0,1fr)_320px] lg:overflow-visible xl:grid-cols-[minmax(0,1fr)_340px]">
+        {/* Left Main Form Canvas */}
+        <div className="min-w-0 divide-y divide-stone-100 px-5 py-3.5 sm:px-6 sm:py-4">
+          {/* Section 1: Client & Destination */}
+          <section className="pb-4">
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="text-xs font-bold uppercase tracking-wider text-stone-400">
+                Client Details
+              </h2>
+              <button
+                type="button"
+                onClick={() => setMoreOpen((current) => !current)}
+                aria-expanded={moreOpen}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-[#006044] hover:underline"
+              >
+                <Mail size={13} />
+                {moreOpen ? "Hide email" : "+ Add email"}
+              </button>
             </div>
 
-            {/* Customer Details and Guest Sessions — Shared Two-Column Row */}
-            <div
-              className={cn(
-                "grid items-start gap-3 rounded-xl border border-[var(--cs-border-soft)] bg-white p-2.5",
-                "lg:shrink-0"
-              )}
-            >
-              {/* LEFT COLUMN — CUSTOMER DETAILS (~54%) */}
-              <div
-                className={cn(
-                  "grid min-w-0 gap-2",
-                  "sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1.2fr)]"
-                )}
-              >
-                <div className="flex items-center gap-1.5 text-xs font-bold text-[var(--cs-text)] sm:col-span-3">
-                  <User size={14} className="text-[#7A583E]" />
-                  <span>Customer Information</span>
-                  <button
-                    type="button"
-                    onClick={() => setMoreOpen((current) => !current)}
-                    aria-expanded={moreOpen}
-                    className="ml-auto rounded-md px-2 py-0.5 text-[11px] font-medium text-[#006044] hover:underline"
-                  >
-                    {moreOpen ? "Hide email" : "Add email"}
-                  </button>
-                </div>
-
-                <div className="relative min-w-0">
-                  <FieldLabel icon={<User size={14} />} label="Customer" />
-                  <div className="relative">
-                    <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-[var(--cs-text-muted)]" />
-                    <input
-                      id={`${formId}-customer`}
-                      type="text"
-                      role="combobox"
-                      aria-label="Customer name"
-                      aria-autocomplete="list"
-                      aria-expanded={
-                        customerSearchOpen && customerQuery.trim().length >= 2 && !selectedCustomer
+            <div className="grid min-w-0 gap-3.5 sm:grid-cols-12">
+              {/* Client Search / Name */}
+              <div className="relative min-w-0 sm:col-span-5">
+                <FieldLabel label="Client Name" />
+                <div className="relative">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-stone-400" />
+                  <input
+                    id={`${formId}-customer`}
+                    type="text"
+                    role="combobox"
+                    aria-label="Customer name"
+                    aria-autocomplete="list"
+                    aria-expanded={
+                      customerSearchOpen && customerQuery.trim().length >= 2 && !selectedCustomer
+                    }
+                    aria-controls={`${formId}-customer-options`}
+                    aria-activedescendant={
+                      activeCustomerIndex >= 0
+                        ? `${formId}-customer-option-${activeCustomerIndex}`
+                        : undefined
+                    }
+                    value={customerQuery}
+                    onChange={(event) => {
+                      const nextQuery = event.target.value;
+                      ++selectionGeneration.current;
+                      setCustomerQuery(nextQuery);
+                      setFullName(nextQuery);
+                      setCustomerSearchOpen(nextQuery.trim().length >= 2);
+                      setActiveCustomerIndex(-1);
+                      setCustomerSearchError("");
+                      if (selectedCustomer) {
+                        setSelectedCustomer(null);
+                        setPhone("");
+                        setEmail("");
                       }
-                      aria-controls={`${formId}-customer-options`}
-                      aria-activedescendant={
-                        activeCustomerIndex >= 0
-                          ? `${formId}-customer-option-${activeCustomerIndex}`
-                          : undefined
+                      if (nextQuery.trim().length < 2) {
+                        setCustomerResults([]);
+                        setSearchingCustomers(false);
+                      } else {
+                        setCustomerResults([]);
+                        setSearchingCustomers(true);
                       }
-                      value={customerQuery}
-                      onChange={(event) => {
-                        const nextQuery = event.target.value;
-                        ++selectionGeneration.current;
-                        setCustomerQuery(nextQuery);
-                        setFullName(nextQuery);
-                        setCustomerSearchOpen(nextQuery.trim().length >= 2);
-                        setActiveCustomerIndex(-1);
-                        setCustomerSearchError("");
-                        if (selectedCustomer) {
-                          setSelectedCustomer(null);
-                          setPhone("");
-                          setEmail("");
-                        }
-                        if (nextQuery.trim().length < 2) {
-                          setCustomerResults([]);
-                          setSearchingCustomers(false);
-                        } else {
-                          setCustomerResults([]);
-                          setSearchingCustomers(true);
-                        }
-                      }}
-                      onFocus={() => {
-                        if (!selectedCustomer && customerQuery.trim().length >= 2)
-                          setCustomerSearchOpen(true);
-                      }}
-                      onBlur={() => {
+                    }}
+                    onFocus={() => {
+                      if (!selectedCustomer && customerQuery.trim().length >= 2)
+                        setCustomerSearchOpen(true);
+                    }}
+                    onBlur={() => {
+                      setCustomerSearchOpen(false);
+                      setActiveCustomerIndex(-1);
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === "Escape") {
                         setCustomerSearchOpen(false);
                         setActiveCustomerIndex(-1);
-                      }}
-                      onKeyDown={(event) => {
-                        if (event.key === "Escape") {
-                          setCustomerSearchOpen(false);
-                          setActiveCustomerIndex(-1);
-                        } else if (
-                          customerSearchOpen &&
-                          (event.key === "ArrowDown" || event.key === "ArrowUp")
-                        ) {
-                          event.preventDefault();
-                          const count = customerResults.length + 1;
-                          setActiveCustomerIndex((current) => {
-                            if (current < 0 || current >= count) {
-                              return event.key === "ArrowDown" ? 0 : count - 1;
-                            }
-
-                            return event.key === "ArrowDown"
-                              ? (current + 1) % count
-                              : (current - 1 + count) % count;
-                          });
-                        } else if (
-                          customerSearchOpen &&
-                          event.key === "Enter" &&
-                          activeCustomerIndex >= 0
-                        ) {
-                          event.preventDefault();
-                          if (activeCustomerIndex < customerResults.length) {
-                            const highlighted = customerResults[activeCustomerIndex];
-                            if (highlighted) void selectCustomer(highlighted);
-                          } else {
-                            chooseNewCustomerName();
+                      } else if (
+                        customerSearchOpen &&
+                        (event.key === "ArrowDown" || event.key === "ArrowUp")
+                      ) {
+                        event.preventDefault();
+                        const count = customerResults.length + 1;
+                        setActiveCustomerIndex((current) => {
+                          if (current < 0 || current >= count) {
+                            return event.key === "ArrowDown" ? 0 : count - 1;
                           }
+                          return event.key === "ArrowDown"
+                            ? (current + 1) % count
+                            : (current - 1 + count) % count;
+                        });
+                      } else if (
+                        customerSearchOpen &&
+                        event.key === "Enter" &&
+                        activeCustomerIndex >= 0
+                      ) {
+                        event.preventDefault();
+                        if (activeCustomerIndex < customerResults.length) {
+                          const highlighted = customerResults[activeCustomerIndex];
+                          if (highlighted) void selectCustomer(highlighted);
+                        } else {
+                          chooseNewCustomerName();
                         }
-                      }}
-                      disabled={isSaving || loadingCustomerIdentity || Boolean(rescheduleBookingId)}
-                      placeholder="Enter name or find an existing customer"
-                      className={cn(inputClassName(Boolean(fieldErrors.fullName)), "pl-9")}
-                    />
-                    {searchingCustomers || loadingCustomerIdentity ? (
-                      <Loader2 className="absolute right-3 top-1/2 size-4 -translate-y-1/2 animate-spin text-[var(--cs-text-muted)]" />
-                    ) : null}
-                  </div>
-                  <FieldError message={fieldErrors.fullName ?? fieldErrors.customer} />
-
-                  {selectedCustomer ? (
-                    <div className="mt-2 flex items-center gap-3 rounded-xl border border-[var(--cs-border-soft)] bg-[var(--cs-surface-warm)] px-3 py-2">
-                      <span className="grid size-8 shrink-0 place-items-center rounded-full bg-[var(--cs-sand-mist)] text-xs font-semibold text-[var(--cs-sand-dark)]">
-                        {selectedCustomer.fullName.slice(0, 2).toUpperCase()}
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm font-semibold text-[var(--cs-text)]">
-                          {selectedCustomer.fullName}
-                        </span>
-                        <span className="block truncate text-xs text-[var(--cs-text-muted)]">
-                          Existing customer selected
-                        </span>
-                      </span>
-                      <button
-                        type="button"
-                        onClick={clearSelectedCustomer}
-                        disabled={isSaving || Boolean(rescheduleBookingId)}
-                        className="cs-btn cs-btn-secondary h-8 rounded-lg px-3 text-xs"
-                      >
-                        Change
-                      </button>
-                    </div>
-                  ) : customerSearchOpen && customerQuery.trim().length >= 2 ? (
-                    <div
-                      id={`${formId}-customer-options`}
-                      role="listbox"
-                      aria-label="Possible customers"
-                      onMouseDown={(event) => event.preventDefault()}
-                      className="absolute left-0 right-0 z-40 mt-2 max-h-48 overflow-y-auto rounded-xl border border-[var(--cs-border-soft)] bg-[var(--cs-surface)] p-1 shadow-xl"
-                    >
-                      <p className="px-3 py-1 text-xs font-semibold text-[var(--cs-text-muted)]">
-                        Possible customers
-                      </p>
-                      {searchingCustomers ? (
-                        <p className="px-3 py-2 text-xs text-[var(--cs-text-muted)]">
-                          Searching customers…
-                        </p>
-                      ) : null}
-                      {customerSearchError ? (
-                        <div className="flex items-center justify-between gap-2 px-3 py-2 text-xs text-[var(--cs-error-text)]">
-                          <span role="alert">{customerSearchError}</span>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setCustomerSearchError("");
-                              setSearchingCustomers(true);
-                              setCustomerSearchRetry((current) => current + 1);
-                            }}
-                            className="font-semibold underline"
-                          >
-                            Retry
-                          </button>
-                        </div>
-                      ) : null}
-                      {!searchingCustomers &&
-                      !customerSearchError &&
-                      customerResults.length === 0 ? (
-                        <p className="px-3 py-2 text-xs text-[var(--cs-text-muted)]">
-                          No matching customer found.
-                        </p>
-                      ) : null}
-                      {customerResults.map((customer, index) => (
-                        <button
-                          key={customer.id}
-                          id={`${formId}-customer-option-${index}`}
-                          role="option"
-                          aria-selected={activeCustomerIndex === index}
-                          type="button"
-                          onClick={() => void selectCustomer(customer)}
-                          className={cn(
-                            "flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left hover:bg-[var(--cs-surface-warm)]",
-                            activeCustomerIndex === index && "bg-[var(--cs-surface-warm)]"
-                          )}
-                        >
-                          <span className="min-w-0">
-                            <span className="block truncate text-sm font-medium text-[var(--cs-text)]">
-                              {customer.fullName}
-                            </span>
-                            <span className="block truncate text-xs text-[var(--cs-text-muted)]">
-                              {customer.phoneSuffix
-                                ? `•••• ${customer.phoneSuffix}`
-                                : "Phone unavailable"}
-                            </span>
-                          </span>
-                          <span className="text-xs font-semibold text-[var(--cs-sand-dark)]">
-                            Select
-                          </span>
-                        </button>
-                      ))}
-                      <button
-                        id={`${formId}-customer-option-${customerResults.length}`}
-                        role="option"
-                        aria-selected={activeCustomerIndex === customerResults.length}
-                        type="button"
-                        onClick={chooseNewCustomerName}
-                        className={cn(
-                          "w-full rounded-lg px-3 py-2 text-left text-xs font-semibold text-[var(--cs-sand-dark)] hover:bg-[var(--cs-surface-warm)]",
-                          activeCustomerIndex === customerResults.length &&
-                            "bg-[var(--cs-surface-warm)]"
-                        )}
-                      >
-                        + Use new customer “{customerQuery.trim()}”
-                      </button>
-                    </div>
+                      }
+                    }}
+                    disabled={isSaving || loadingCustomerIdentity || Boolean(rescheduleBookingId)}
+                    placeholder="Search existing or type full name"
+                    className={cn(inputClassName(Boolean(fieldErrors.fullName)), "pl-9")}
+                  />
+                  {searchingCustomers || loadingCustomerIdentity ? (
+                    <Loader2 className="absolute right-3 top-1/2 size-4 -translate-y-1/2 animate-spin text-stone-400" />
                   ) : null}
                 </div>
+                <FieldError message={fieldErrors.fullName ?? fieldErrors.customer} />
 
-                {/* Phone */}
-                <div className="min-w-0">
-                  <FieldLabel
-                    icon={<Phone size={14} />}
-                    label="Phone"
-                    optional={mode === "walkin"}
-                  />
-                  <div className="relative">
-                    <Phone className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-[var(--cs-text-muted)]" />
-                    <input
-                      id={`${formId}-phone`}
-                      type="tel"
-                      aria-label="Phone"
-                      value={phone}
-                      onChange={(event) => setPhone(event.target.value)}
-                      disabled={
-                        isSaving || Boolean(selectedCustomer) || Boolean(rescheduleBookingId)
-                      }
-                      placeholder={mode === "walkin" ? "Phone number (optional)" : "Phone number"}
-                      className={cn(
-                        inputClassName(Boolean(fieldErrors.phone)),
-                        "pl-9",
-                        selectedCustomer && "cursor-not-allowed bg-[var(--cs-surface-warm)]"
-                      )}
-                    />
-                  </div>
-                  <FieldError message={fieldErrors.phone} />
-                </div>
-                <div className="min-w-0">
-                  <FieldLabel label="Notes" optional />
-                  <input
-                    type="text"
-                    value={notes}
-                    onChange={(event) => setNotes(event.target.value)}
-                    disabled={isSaving}
-                    placeholder="Special requests or booking notes"
-                    className={cn(inputClassName(false), "h-9 text-xs")}
-                  />
-                </div>
-                {moreOpen ? (
-                  <div className="min-w-0 sm:col-span-3">
-                    <FieldLabel label="Email" optional />
-                    <input
-                      type="email"
-                      value={email}
-                      onChange={(event) => setEmail(event.target.value)}
-                      placeholder="customer@email.com"
+                {selectedCustomer ? (
+                  <div className="mt-1.5 flex items-center justify-between gap-2 rounded-lg bg-[#f2f9f5] px-2.5 py-1.5 text-xs">
+                    <span className="truncate font-medium text-[#006044]">
+                      Existing profile selected
+                    </span>
+                    <button
+                      type="button"
+                      onClick={clearSelectedCustomer}
                       disabled={isSaving || Boolean(rescheduleBookingId)}
-                      className={cn(inputClassName(false), "h-8 text-xs")}
-                    />
+                      className="shrink-0 font-semibold text-[#006044] underline"
+                    >
+                      Change
+                    </button>
+                  </div>
+                ) : customerSearchOpen && customerQuery.trim().length >= 2 ? (
+                  <div
+                    id={`${formId}-customer-options`}
+                    role="listbox"
+                    aria-label="Possible customers"
+                    onMouseDown={(event) => event.preventDefault()}
+                    className="absolute left-0 right-0 z-40 mt-1.5 max-h-52 overflow-visible rounded-xl border border-stone-200 bg-white p-1.5 shadow-xl"
+                  >
+                    <p className="px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wider text-stone-400">
+                      Matching Clients
+                    </p>
+                    {searchingCustomers ? (
+                      <p className="px-2.5 py-2 text-xs text-stone-500">Searching…</p>
+                    ) : null}
+                    {customerSearchError ? (
+                      <div className="flex items-center justify-between gap-2 px-2.5 py-2 text-xs text-red-600">
+                        <span role="alert">{customerSearchError}</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCustomerSearchError("");
+                            setSearchingCustomers(true);
+                            setCustomerSearchRetry((current) => current + 1);
+                          }}
+                          className="font-semibold underline"
+                        >
+                          Retry
+                        </button>
+                      </div>
+                    ) : null}
+                    {!searchingCustomers &&
+                    !customerSearchError &&
+                    customerResults.length === 0 ? (
+                      <p className="px-2.5 py-1.5 text-xs text-stone-500">
+                        No existing client found.
+                      </p>
+                    ) : null}
+                    {customerResults.map((customer, index) => (
+                      <button
+                        key={customer.id}
+                        id={`${formId}-customer-option-${index}`}
+                        role="option"
+                        aria-selected={activeCustomerIndex === index}
+                        type="button"
+                        onClick={() => void selectCustomer(customer)}
+                        className={cn(
+                          "flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-2 text-left hover:bg-stone-50",
+                          activeCustomerIndex === index && "bg-stone-50"
+                        )}
+                      >
+                        <span className="min-w-0">
+                          <span className="block truncate text-xs font-semibold text-stone-900">
+                            {customer.fullName}
+                          </span>
+                          <span className="block truncate text-[11px] text-stone-500">
+                            {customer.phoneSuffix
+                              ? `•••• ${customer.phoneSuffix}`
+                              : "No phone on file"}
+                          </span>
+                        </span>
+                        <span className="text-xs font-semibold text-[#006044]">Select</span>
+                      </button>
+                    ))}
+                    <button
+                      id={`${formId}-customer-option-${customerResults.length}`}
+                      role="option"
+                      aria-selected={activeCustomerIndex === customerResults.length}
+                      type="button"
+                      onClick={chooseNewCustomerName}
+                      className={cn(
+                        "mt-0.5 w-full rounded-lg border-t border-stone-100 px-2.5 py-2 text-left text-xs font-semibold text-[#006044] hover:bg-stone-50",
+                        activeCustomerIndex === customerResults.length && "bg-stone-50"
+                      )}
+                    >
+                      + Create new client “{customerQuery.trim()}”
+                    </button>
                   </div>
                 ) : null}
               </div>
 
-              {/* Destination coordinates remain tied to a verified Places result. */}
-              {isHomeService ? (
-                <div className="min-w-0 space-y-1.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <FieldLabel icon={<MapPin size={14} />} label="Service Location" />
-                    {savedCustomerPlaces.length > 0 ? (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setHomeServiceAddress("");
-                          setHomeServicePlace(null);
-                          setHomeServiceAccessNote("");
-                          setFieldErrors((current) => ({
-                            ...current,
-                            homeServiceAddress: undefined,
-                          }));
-                        }}
-                        className="text-[11px] font-semibold text-[#006044] hover:underline"
-                      >
-                        + Enter new location
-                      </button>
-                    ) : null}
-                  </div>
-                  {savedCustomerPlaces.length > 0 ? (
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-[10px] font-medium text-[var(--cs-text-muted)]">
-                        Saved:
-                      </span>
-                      {savedCustomerPlaces.map((saved) => {
-                        const isActive =
-                          homeServicePlace?.formattedAddress.toLowerCase() ===
-                          saved.formattedAddress.toLowerCase();
-                        return (
-                          <button
-                            key={saved.key}
-                            type="button"
-                            onClick={() => {
-                              setHomeServiceAddress(saved.formattedAddress);
-                              setHomeServiceAccessNote(saved.accessNote);
-                              setHomeServicePlace({
-                                placeId: saved.placeId,
-                                formattedAddress: saved.formattedAddress,
-                                lat: saved.lat,
-                                lng: saved.lng,
-                                mapUrl: saved.mapUrl,
-                                addressComponents: saved.addressComponents,
-                                source: "google_places",
-                              });
-                              setFieldErrors((current) => ({
-                                ...current,
-                                homeServiceAddress: undefined,
-                              }));
-                            }}
-                            className={cn(
-                              "max-w-[260px] truncate rounded-full border px-2.5 py-1 text-[11px] font-medium transition",
-                              isActive
-                                ? "border-[#006044] bg-[#EAF6EE] text-[#163E32]"
-                                : "border-[#DCE4DF] bg-[#FAF8F5] text-[#493F37] hover:bg-[#F0ECE5]"
-                            )}
-                            title={saved.formattedAddress}
-                          >
-                            {saved.formattedAddress}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  ) : null}
-                  <PlacesAutocomplete
-                    value={homeServiceAddress}
-                    onChange={setHomeServiceAddress}
-                    onPlaceSelect={handleHomeServicePlaceSelect}
-                    onStatusChange={setPlacesStatus}
-                    placeholder="Search or paste customer address/location"
-                    theme="default"
-                  />
+              {/* Phone */}
+              <div className="min-w-0 sm:col-span-3">
+                <FieldLabel label="Phone" optional={mode === "walkin"} />
+                <input
+                  id={`${formId}-phone`}
+                  type="tel"
+                  aria-label="Phone"
+                  value={phone}
+                  onChange={(event) => setPhone(event.target.value)}
+                  disabled={
+                    isSaving || Boolean(selectedCustomer) || Boolean(rescheduleBookingId)
+                  }
+                  placeholder={mode === "walkin" ? "Optional" : "09XX XXX XXXX"}
+                  className={cn(
+                    inputClassName(Boolean(fieldErrors.phone)),
+                    selectedCustomer && "cursor-not-allowed bg-stone-50 text-stone-500"
+                  )}
+                />
+                <FieldError message={fieldErrors.phone} />
+              </div>
+
+              {/* Notes */}
+              <div className="min-w-0 sm:col-span-4">
+                <FieldLabel label="Booking Notes" optional />
+                <input
+                  type="text"
+                  value={notes}
+                  onChange={(event) => setNotes(event.target.value)}
+                  disabled={isSaving}
+                  placeholder="Allergies, pressure preference, etc."
+                  className={inputClassName(false)}
+                />
+              </div>
+
+              {/* Collapsible Email */}
+              {moreOpen ? (
+                <div className="min-w-0 sm:col-span-5">
+                  <FieldLabel label="Email Address" optional />
                   <input
-                    type="text"
-                    value={homeServiceAccessNote}
-                    onChange={(event) => setHomeServiceAccessNote(event.target.value)}
-                    disabled={isSaving}
-                    aria-label="Home Service access instructions"
-                    placeholder="Access instructions (optional: gate, floor, landmark)"
-                    maxLength={300}
-                    className={cn(inputClassName(false), "h-8 text-xs")}
+                    type="email"
+                    value={email}
+                    onChange={(event) => setEmail(event.target.value)}
+                    placeholder="client@email.com"
+                    disabled={isSaving || Boolean(rescheduleBookingId)}
+                    className={inputClassName(false)}
                   />
-                  <FieldError message={fieldErrors.homeServiceAddress} />
-                  {homeServicePlace ? (
-                    <div className="flex flex-wrap items-center gap-2 text-xs">
-                      <MapPin size={15} className="shrink-0 text-[#006044]" />
-                      <span className="min-w-0 flex-1 truncate">
-                        ✓ Location confirmed · {homeServicePlace.formattedAddress}
-                      </span>
-                      <a
-                        href={homeServicePlace.mapUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="font-semibold text-[#006044] underline"
-                      >
-                        Review map
-                      </a>
-                    </div>
-                  ) : null}
-                  {placesStatus === "missing_key" ? (
-                    <p className="text-xs font-medium text-[var(--cs-error-text)]">
-                      Google address search is not configured.
-                    </p>
-                  ) : placesStatus === "failed" || placesStatus === "place_missing_coordinates" ? (
-                    <p className="text-xs font-medium text-[var(--cs-error-text)]">
-                      Address coordinates could not be loaded. Select another result.
-                    </p>
-                  ) : homeServiceAddress && !homeServicePlace ? (
-                    <p className="text-xs text-[var(--cs-text-muted)]">
-                      {CRM_PRECISE_HOME_SERVICE_LOCATION_MESSAGE}
-                    </p>
-                  ) : null}
                 </div>
               ) : null}
             </div>
 
-            {
-              <div className="min-w-0 rounded-xl border border-[var(--cs-border-soft)] bg-white p-2 lg:flex lg:min-h-0 lg:flex-1 lg:flex-col lg:overflow-hidden">
-                <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <Users size={21} className="text-[#006044]" />
-                    <div>
-                      <h2 className="text-sm font-bold">Guests &amp; Services</h2>
-                      <p className="text-[11px] text-[var(--cs-text-muted)]">
-                        Add guests, select services, assign therapists and set date &amp; time.
-                      </p>
-                    </div>
+            {/* Home Service Address Block */}
+            {isHomeService ? (
+              <div className="mt-3.5 space-y-2 rounded-xl border border-stone-200/80 bg-white p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 text-xs font-semibold text-stone-800">
+                    <MapPin size={14} className="text-[#006044]" />
+                    Home Service Destination
+                  </span>
+                  {savedCustomerPlaces.length > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setHomeServiceAddress("");
+                        setHomeServicePlace(null);
+                        setHomeServiceAccessNote("");
+                        setFieldErrors((current) => ({
+                          ...current,
+                          homeServiceAddress: undefined,
+                        }));
+                      }}
+                      className="text-xs font-semibold text-[#006044] hover:underline"
+                    >
+                      + Enter new address
+                    </button>
+                  ) : null}
+                </div>
+
+                {savedCustomerPlaces.length > 0 ? (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] font-medium text-stone-500">Saved:</span>
+                    {savedCustomerPlaces.map((saved) => {
+                      const isActive =
+                        homeServicePlace?.formattedAddress.toLowerCase() ===
+                        saved.formattedAddress.toLowerCase();
+                      return (
+                        <button
+                          key={saved.key}
+                          type="button"
+                          onClick={() => {
+                            setHomeServiceAddress(saved.formattedAddress);
+                            setHomeServiceAccessNote(saved.accessNote);
+                            setHomeServicePlace({
+                              placeId: saved.placeId,
+                              formattedAddress: saved.formattedAddress,
+                              lat: saved.lat,
+                              lng: saved.lng,
+                              mapUrl: saved.mapUrl,
+                              addressComponents: saved.addressComponents,
+                              source: "google_places",
+                            });
+                            setFieldErrors((current) => ({
+                              ...current,
+                              homeServiceAddress: undefined,
+                            }));
+                          }}
+                          className={cn(
+                            "max-w-[280px] truncate rounded-full border px-3 py-1 text-xs font-medium transition",
+                            isActive
+                              ? "border-[#006044] bg-[#eef8f3] text-[#006044]"
+                              : "border-stone-200 bg-white text-stone-700 hover:border-stone-300"
+                          )}
+                          title={saved.formattedAddress}
+                        >
+                          {saved.formattedAddress}
+                        </button>
+                      );
+                    })}
                   </div>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={addGuest}
-                      disabled={isSaving || Boolean(rescheduleBookingId)}
-                      className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#006044] bg-white px-2 text-xs font-semibold text-[#006044] disabled:opacity-50"
-                    >
-                      <Plus size={13} /> Add Guest
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => copyServicesToNextGuest(firstAttendeeId)}
-                      disabled={
-                        isSaving ||
-                        Boolean(rescheduleBookingId) ||
-                        additionalGuests.length === 0 ||
-                        selectedServiceIds.length === 0
-                      }
-                      className="inline-flex h-8 items-center gap-1 rounded-lg border border-[var(--cs-border)] bg-white px-2 text-xs disabled:opacity-50"
-                    >
-                      Copy to Guest 2
-                    </button>
-                    <button
-                      type="button"
-                      onClick={clearBookingGuests}
-                      disabled={
-                        isSaving ||
-                        Boolean(rescheduleBookingId) ||
-                        (selectedServiceIds.length === 0 && additionalGuests.length === 0)
-                      }
-                      className="inline-flex h-8 items-center gap-1 rounded-lg border border-[var(--cs-border)] bg-white px-2 text-xs text-[#8C2828] disabled:opacity-50"
-                    >
-                      <Trash2 size={13} /> Clear All
-                    </button>
+                ) : null}
+
+                <div className="grid gap-3 sm:grid-cols-12">
+                  <div className="min-w-0 sm:col-span-7">
+                    <div data-cradle-location-box="true"><PlacesAutocomplete
+                      value={homeServiceAddress}
+                      onChange={setHomeServiceAddress}
+                      onPlaceSelect={handleHomeServicePlaceSelect}
+                      onStatusChange={setPlacesStatus}
+                      placeholder="Search street, building, or barangay…"
+                      theme="default"
+                    /></div>
+                  </div>
+                  <div className="min-w-0 sm:col-span-5">
+                    <input
+                      type="text"
+                      value={homeServiceAccessNote}
+                      onChange={(event) => setHomeServiceAccessNote(event.target.value)}
+                      disabled={isSaving}
+                      aria-label="Home Service access instructions"
+                      placeholder="Gate code, floor, or landmark (optional)"
+                      maxLength={300}
+                      className={inputClassName(false)}
+                    />
                   </div>
                 </div>
-                <div
-                  ref={guestScrollRef}
-                  className="grid min-w-0 content-start gap-1.5 overflow-x-hidden lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:overscroll-contain lg:pr-1"
-                  aria-label="Expanded guest booking cards"
-                >
-                  {serviceModeNotice ? (
-                    <p
-                      role="status"
-                      className="rounded-lg bg-[var(--cs-warning-bg)] px-2 py-1 text-xs text-[var(--cs-warning-text)]"
+
+                <FieldError message={fieldErrors.homeServiceAddress} />
+                {homeServicePlace ? (
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-[#006044]">
+                    <span className="font-medium">
+                      ✓ Verified: {homeServicePlace.formattedAddress}
+                    </span>
+                    <a
+                      href={homeServicePlace.mapUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-semibold underline"
                     >
-                      {serviceModeNotice}
-                    </p>
-                  ) : null}
-                  {(therapistAvailabilityStatus === "empty" ||
-                    therapistAvailabilityStatus === "error") &&
-                  therapistAvailabilityMessage ? (
-                    <p
-                      role="status"
-                      className="rounded-lg bg-[var(--cs-warning-bg)] px-2 py-1 text-xs text-[var(--cs-warning-text)]"
-                    >
-                      {therapistAvailabilityMessage}
-                    </p>
-                  ) : null}
-                  <div
-                    className="flex max-h-36 flex-wrap gap-1 overflow-y-auto"
-                    aria-label="Guest list"
-                  >
+                      Open map
+                    </a>
+                  </div>
+                ) : placesStatus === "missing_key" ? (
+                  <p className="text-xs font-medium text-red-600">
+                    Google address search is not configured.
+                  </p>
+                ) : placesStatus === "failed" || placesStatus === "place_missing_coordinates" ? (
+                  <p className="text-xs font-medium text-red-600">
+                    Address coordinates could not be loaded. Select another result.
+                  </p>
+                ) : homeServiceAddress && !homeServicePlace ? (
+                  <p className="text-xs text-stone-500">
+                    {CRM_PRECISE_HOME_SERVICE_LOCATION_MESSAGE}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+          </section>
+
+          {/* Section 2: Services & Scheduling */}
+          <section className="pt-4">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-3">
+                <h2 className="text-xs font-bold uppercase tracking-wider text-stone-400">
+                  Services &amp; Schedule
+                </h2>
+                {attendeeDrafts.length > 1 ? (
+                  <div className="flex flex-wrap gap-1.5" aria-label="Guest list">
                     {attendeeDrafts.map((attendee, index) => (
                       <button
                         key={attendee.id}
@@ -3401,456 +3248,462 @@ export function QuickBookingForm({
                         onClick={() => setActiveGuestId(attendee.id)}
                         aria-pressed={activeGuestId === attendee.id}
                         className={cn(
-                          "min-h-8 max-w-full truncate rounded-md border px-2 text-xs",
+                          "h-7 rounded-full px-3 text-xs font-semibold transition",
                           activeGuestId === attendee.id
-                            ? "border-[#006044] bg-[#e0f3e9] text-[#006044]"
-                            : "border-[var(--cs-border)] bg-white"
+                            ? "bg-[#006044] text-white"
+                            : "bg-stone-100 text-stone-600 hover:bg-stone-200"
                         )}
                       >
-                        {index + 1}. {attendee.name || `Guest ${index + 1}`} ·{" "}
-                        {attendee.serviceIds.length} services
+                        {index + 1}. {attendee.name || `Guest ${index + 1}`} ({attendee.serviceIds.length})
                       </button>
                     ))}
                   </div>
-                  {attendeeDrafts.map((attendee, index) =>
-                    activeGuestId === attendee.id ? (
-                      <div key={attendee.id} className="min-w-0 w-full">
-                        {renderBookingGuest(attendee, index)}
-                      </div>
-                    ) : null
-                  )}
-                </div>
-                {groupBooking ? (
-                  <p className="mt-1 text-[11px] text-[var(--cs-text-muted)]">
-                    Group therapist suggestions are provisional; the server assigns them on Save.{" "}
-                    {isHomeService
-                      ? "Home Service does not require rooms."
-                      : "Rooms are assigned automatically for CSR review."}{" "}
-                    Shared start time applies to every guest.
-                  </p>
                 ) : null}
-
-                {formError ? <WorkspaceNotice tone="error">{formError}</WorkspaceNotice> : null}
               </div>
-            }
-          </div>
 
-          <aside className="flex min-w-0 flex-col border-t border-[var(--cs-border-soft)] bg-[#fbfaf7] p-2.5 lg:min-h-0 lg:border-l lg:border-t-0 lg:overflow-y-auto">
-            <div className="flex shrink-0 items-center gap-2 text-base font-bold text-[var(--cs-text)]">
-              <Image
-                src="/images/brand/cradle-logo-mark.svg"
-                alt=""
-                width={24}
-                height={24}
-                className="size-6"
-              />{" "}
-              Booking Summary
-            </div>
-            <div className="mt-2 flex shrink-0 items-center gap-2">
-              {isHomeService ? <Home size={18} /> : <CalendarDays size={18} />}
-              <div>
-                <p className="text-base font-semibold text-[var(--cs-text)]">
-                  {MODES.find((item) => item.value === mode)?.label} booking{" "}
-                  <span className="ml-1 rounded-full bg-[#f8eadc] px-2 py-0.5 text-xs font-normal text-[#8a491e]">
-                    {branchName}
-                  </span>
-                </p>
-                <p className="text-xs text-[var(--cs-text-muted)]">
-                  {date || "Choose date"} · {time || "Choose time"} · {attendeeDrafts.length} guest
-                  {attendeeDrafts.length === 1 ? "" : "s"}
-                </p>
-              </div>
-            </div>
-            <div className="min-h-0 flex-1 overflow-y-auto lg:overflow-hidden">
-              <div className="mt-2 space-y-1.5">
-                <SummaryRow label="Customer" value={fullName || "Not selected"} />
-                {groupBooking ? (
-                  <>
-                    <div className="border-t border-[var(--cs-border-soft)] pt-1.5">
-                      <div className="text-xs font-semibold uppercase text-[var(--cs-text-muted)]">
-                        Guests & services ({attendeeDrafts.length})
-                      </div>
-                      {attendeeDrafts.length > 2 ? (
-                        <div className="mt-1 flex items-center justify-between text-[11px]">
-                          <span>
-                            Guests {visibleSummaryPage * 2 + 1}–
-                            {Math.min(attendeeDrafts.length, visibleSummaryPage * 2 + 2)} of{" "}
-                            {attendeeDrafts.length}
-                          </span>
-                          <span className="flex gap-2">
-                            <button
-                              type="button"
-                              onClick={() => setSummaryGuestPage((page) => Math.max(0, page - 1))}
-                              disabled={visibleSummaryPage === 0}
-                              aria-label="Previous summary guests"
-                              className="font-semibold text-[#006044] disabled:opacity-40"
-                            >
-                              Previous
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setSummaryGuestPage((page) =>
-                                  Math.min(Math.ceil(attendeeDrafts.length / 2) - 1, page + 1)
-                                )
-                              }
-                              disabled={
-                                visibleSummaryPage >= Math.ceil(attendeeDrafts.length / 2) - 1
-                              }
-                              aria-label="Next summary guests"
-                              className="font-semibold text-[#006044] disabled:opacity-40"
-                            >
-                              Next
-                            </button>
-                          </span>
-                        </div>
-                      ) : null}
-                      <div className="mt-1 space-y-1">
-                        {attendeeDrafts
-                          .slice(visibleSummaryPage * 2, visibleSummaryPage * 2 + 2)
-                          .map((attendee, localIndex) => {
-                            const index = visibleSummaryPage * 2 + localIndex;
-                            return (
-                              <div
-                                key={attendee.id}
-                                className="flex min-w-0 items-start gap-2 rounded-lg border border-[var(--cs-border-soft)] bg-[var(--cs-surface)] px-2 py-1 text-xs"
-                              >
-                                <span className="grid size-6 shrink-0 place-items-center rounded-full bg-[#e0f3e9] font-bold text-[#006044]">
-                                  {index + 1}
-                                </span>
-                                <span className="min-w-0 flex-1 text-[var(--cs-text-muted)]">
-                                  <strong className="block text-[var(--cs-text)]">
-                                    {attendee.name?.trim() || `Guest ${index + 1}`}
-                                  </strong>
-                                  {attendee.serviceIds.length
-                                    ? attendee.serviceIds
-                                        .map(
-                                          (id) =>
-                                            services.find((item) => item.id === id)?.name ||
-                                            "Service"
-                                        )
-                                        .join(", ")
-                                    : "Choose service"}
-                                  <span className="block">
-                                    {formatServiceDuration(
-                                      attendee.serviceIds.reduce(
-                                        (sum, id) =>
-                                          sum +
-                                          (lineQuotes[`${attendee.id}:${id}`]
-                                            ?.selectedDurationMinutes ??
-                                            services.find((service) => service.id === id)
-                                              ?.durationMinutes ??
-                                            0),
-                                        0
-                                      )
-                                    )}{" "}
-                                    ·{" "}
-                                    {(attendee.id === firstAttendeeId && staffId) ||
-                                    guestSelectedStaffIds[attendee.id]
-                                      ? staff.find(
-                                          (member) =>
-                                            member.id ===
-                                            (attendee.id === firstAttendeeId
-                                              ? staffId
-                                              : guestSelectedStaffIds[attendee.id])
-                                        )?.name || "Selected therapist"
-                                      : provisionalGuestStaff.get(attendee.id)?.fullName ||
-                                        "Automatic assignment on Save"}
-                                  </span>
-                                  <span className="block">{guestFinishClock(attendee)}</span>
-                                </span>
-                                <strong className="shrink-0">
-                                  {formatCurrency(
-                                    attendee.serviceIds.reduce(
-                                      (sum, id) =>
-                                        sum +
-                                        (lineQuotes[`${attendee.id}:${id}`]?.calculatedPrice ??
-                                          services.find((service) => service.id === id)?.price ??
-                                          0),
-                                      0
-                                    )
-                                  )}
-                                </strong>
-                              </div>
-                            );
-                          })}
-                      </div>
-                    </div>
-                    <SummaryRow label="Service total" value={formatCurrency(groupTotalPrice)} />
-                  </>
-                ) : (
-                  <>
-                    <SummaryServices services={selectedQuotedServices} />
-                    <SummaryRow label="Service total" value={serviceSummaryLabel} />
-                  </>
-                )}
-                {!groupBooking && effectiveProviderAvailability?.serviceEndTime ? (
-                  <SummaryRow
-                    label="Appointment"
-                    value={`${formatBookingClock(time)}–${formatBookingClock(
-                      effectiveProviderAvailability.serviceEndTime
-                    )}`}
-                  />
-                ) : null}
-                <SummaryRow
-                  label="Therapist"
-                  value={
-                    groupBooking
-                      ? "Automatic per guest · provisional suggestions"
-                      : selectedStaff
-                        ? selectedStaff.nickname || selectedStaff.name
-                        : effectiveProviderAvailability
-                          ? `First available · ${
-                              effectiveProviderAvailability.nickname ||
-                              effectiveProviderAvailability.fullName
-                            }`
-                          : "First available"
-                  }
-                />
-                {!groupBooking &&
-                effectiveProviderAvailability?.scheduleStartTime &&
-                effectiveProviderAvailability.scheduleEndTime ? (
-                  <SummaryRow
-                    label="Therapist schedule"
-                    value={`${formatBookingClock(
-                      effectiveProviderAvailability.scheduleStartTime
-                    )}–${formatBookingClock(effectiveProviderAvailability.scheduleEndTime)}`}
-                  />
-                ) : null}
-                {!groupBooking && (effectiveProviderAvailability?.overtimeMinutes ?? 0) > 0 ? (
-                  <SummaryNote
-                    text={`Ends ${formatServiceDuration(
-                      effectiveProviderAvailability?.overtimeMinutes ?? 0
-                    )} after shift — allowed because the booking starts during scheduled time.`}
-                    tone="warning"
-                  />
-                ) : null}
-                {!groupBooking &&
-                isHomeService &&
-                effectiveProviderAvailability?.operationalStartTime &&
-                effectiveProviderAvailability.operationalEndTime ? (
-                  <SummaryRow
-                    label="Operational block"
-                    value={`${formatBookingClock(
-                      effectiveProviderAvailability.operationalStartTime
-                    )}–${formatBookingClock(effectiveProviderAvailability.operationalEndTime)}`}
-                  />
-                ) : null}
-                {!isHomeService ? (
-                  <SummaryRow
-                    label="Room"
-                    value={
-                      groupBooking
-                        ? "Assigned per guest"
-                        : selectedResource
-                          ? selectedResource.name
-                          : "First available"
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={addGuest}
+                  disabled={isSaving || Boolean(rescheduleBookingId)}
+                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-stone-200 bg-white px-3 text-xs font-semibold text-stone-700 transition hover:border-[#006044] hover:text-[#006044] disabled:opacity-45"
+                >
+                  <Plus size={13} /> Add Guest
+                </button>
+                {additionalGuests.length > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => copyServicesToNextGuest(firstAttendeeId)}
+                    disabled={
+                      isSaving ||
+                      Boolean(rescheduleBookingId) ||
+                      selectedServiceIds.length === 0
                     }
-                  />
-                ) : (
-                  <>
-                    <SummaryRow
-                      label="Destination"
-                      value={homeServicePlace?.formattedAddress || homeServiceAddress || "Required"}
-                    />
-                    {homeServicePlace &&
-                    (homeServiceDistanceStatus === "loading" ||
-                      homeServiceDistanceStatus === "idle") ? (
-                      <SummaryRow label="Transportation fee" value="Updating travel fee…" />
-                    ) : homeServiceDistanceStatus === "error" ? (
-                      <SummaryRow
-                        label="Transportation fee"
-                        value={homeServiceDistanceError || "Unavailable"}
-                      />
-                    ) : homeServiceDistanceQuote ? (
-                      <>
-                        <SummaryRow
-                          label="Travel time / distance"
-                          value={formatDistanceKm(homeServiceDistanceQuote.distanceKm)}
-                        />
-                        <SummaryRow
-                          label="Transportation fee"
-                          value={formatCurrency(homeServiceDistanceQuote.travelFee)}
-                        />
-                      </>
-                    ) : null}
-                  </>
-                )}
-                {rescheduleOrderId ? (
-                  <SummaryRow label="Original Order" value={rescheduleOrderId} />
+                    className="inline-flex h-8 items-center rounded-lg border border-stone-200 bg-white px-2.5 text-xs font-medium text-stone-700 hover:bg-stone-50 disabled:opacity-45"
+                  >
+                    Copy to Guest 2
+                  </button>
                 ) : null}
-                {notes ? <SummaryRow label="Notes" value={notes} /> : null}
+                {selectedServiceIds.length > 0 || additionalGuests.length > 0 ? (
+                  <button
+                    type="button"
+                    onClick={clearBookingGuests}
+                    disabled={isSaving || Boolean(rescheduleBookingId)}
+                    className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-medium text-stone-400 hover:bg-red-50 hover:text-red-600 disabled:opacity-45"
+                  >
+                    <Trash2 size={13} /> Clear
+                  </button>
+                ) : null}
               </div>
             </div>
-            <div className="mt-2 shrink-0 border-t border-[var(--cs-border)] pt-2">
-              <div className="mb-2 flex items-center justify-between gap-2">
-                <span className="text-sm font-bold">
-                  Total amount{" "}
-                  <small className="block text-[10px] font-normal text-[var(--cs-text-muted)]">
-                    Provisional until Save
-                  </small>
+
+            <div
+              ref={guestScrollRef}
+              className="min-w-0 space-y-3"
+              aria-label="Expanded guest booking cards"
+            >
+              {serviceModeNotice ? (
+                <p
+                  role="status"
+                  className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900"
+                >
+                  {serviceModeNotice}
+                </p>
+              ) : null}
+              {(therapistAvailabilityStatus === "empty" ||
+                therapistAvailabilityStatus === "error") &&
+              therapistAvailabilityMessage ? (
+                <p
+                  role="status"
+                  className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900"
+                >
+                  {therapistAvailabilityMessage}
+                </p>
+              ) : null}
+
+              {attendeeDrafts.map((attendee, index) =>
+                activeGuestId === attendee.id ? renderBookingGuest(attendee, index) : null
+              )}
+            </div>
+
+            {groupBooking ? (
+              <p className="mt-3 text-xs text-stone-500">
+                Group therapist suggestions are provisional and finalized on Save.{" "}
+                {isHomeService
+                  ? "Home Service does not require treatment rooms."
+                  : "Rooms are assigned automatically for CSR review."}
+              </p>
+            ) : null}
+
+            {formError ? (
+              <WorkspaceNotice tone="error" className="mt-3">
+                {formError}
+              </WorkspaceNotice>
+            ) : null}
+          </section>
+        </div>
+
+        {/* Right Receipt-Style Summary Rail */}
+        <aside className="flex min-w-0 flex-col border-t border-stone-200/80 bg-[#FAF9F6] lg:min-h-0 lg:border-l lg:border-t-0">
+          <div className="min-h-0 flex-1 overflow-visible p-4 sm:p-5">
+            <div className="flex items-center justify-between">
+              <h2 className="text-xs font-bold uppercase tracking-wider text-stone-400">
+                Booking Summary
+              </h2>
+              <span className="rounded-full bg-[#eef8f3] px-2.5 py-0.5 text-xs font-semibold text-[#006044]">
+                {MODES.find((item) => item.value === mode)?.label}
+              </span>
+            </div>
+
+            {/* Client & Timing Highlight */}
+            <div className="mt-3 rounded-xl border border-stone-200/80 bg-white p-3.5 shadow-2xs">
+              <p className="truncate text-sm font-bold text-stone-900">
+                {fullName.trim() || "Walk-in / Unselected Client"}
+              </p>
+              <p className="mt-1 flex items-center gap-1.5 text-xs text-stone-500">
+                <CalendarDays size={13} className="shrink-0 text-stone-400" />
+                <span>
+                  {date || "Select date"} · {formatBookingClock(time)} · {attendeeDrafts.length}{" "}
+                  guest{attendeeDrafts.length === 1 ? "" : "s"}
                 </span>
-                <strong className="text-xl">
-                  {formatCurrency(
-                    (groupBooking ? groupTotalPrice : totalPrice) +
-                      (isHomeService ? (homeServiceDistanceQuote?.travelFee ?? 0) : 0)
-                  )}
-                </strong>
-              </div>
-              {rescheduleBookingId ? (
-                <div className="flex items-center gap-2 text-xs font-semibold">
-                  <CreditCard size={15} /> Payment{" "}
-                  <span className="ml-auto rounded-full bg-[var(--cs-surface)] px-2 py-0.5 text-[var(--cs-text-muted)]">
-                    Preserved from original order
-                  </span>
+              </p>
+            </div>
+
+            {/* Receipt Details */}
+            <div className="mt-4 space-y-3 text-xs">
+              {groupBooking ? (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-stone-500">
+                      Guests ({attendeeDrafts.length})
+                    </span>
+                    {attendeeDrafts.length > 2 ? (
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => setSummaryGuestPage((page) => Math.max(0, page - 1))}
+                          disabled={visibleSummaryPage === 0}
+                          aria-label="Previous summary guests"
+                          className="grid size-6 place-items-center rounded-md border border-stone-200 bg-white text-stone-600 disabled:opacity-40"
+                        >
+                          <ChevronLeft size={13} />
+                        </button>
+                        <span className="px-1 text-[11px] text-stone-500 tabular-nums">
+                          {visibleSummaryPage * 2 + 1}–
+                          {Math.min(attendeeDrafts.length, visibleSummaryPage * 2 + 2)}/
+                          {attendeeDrafts.length}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSummaryGuestPage((page) =>
+                              Math.min(Math.ceil(attendeeDrafts.length / 2) - 1, page + 1)
+                            )
+                          }
+                          disabled={
+                            visibleSummaryPage >= Math.ceil(attendeeDrafts.length / 2) - 1
+                          }
+                          aria-label="Next summary guests"
+                          className="grid size-6 place-items-center rounded-md border border-stone-200 bg-white text-stone-600 disabled:opacity-40"
+                        >
+                          <ChevronRight size={13} />
+                        </button>
+                      </div>
+                    ) : null}
+                  </div>
+
+                  <div className="space-y-2">
+                    {attendeeDrafts
+                      .slice(visibleSummaryPage * 2, visibleSummaryPage * 2 + 2)
+                      .map((attendee, localIndex) => {
+                        const index = visibleSummaryPage * 2 + localIndex;
+                        return (
+                          <div
+                            key={attendee.id}
+                            className="rounded-xl border border-stone-200/80 bg-white p-2.5"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <strong className="truncate text-stone-900">
+                                {index + 1}. {attendee.name?.trim() || `Guest ${index + 1}`}
+                              </strong>
+                              <strong className="shrink-0 text-stone-900 tabular-nums">
+                                {formatCurrency(
+                                  attendee.serviceIds.reduce(
+                                    (sum, id) =>
+                                      sum +
+                                      (lineQuotes[`${attendee.id}:${id}`]?.calculatedPrice ??
+                                        services.find((service) => service.id === id)?.price ??
+                                        0),
+                                    0
+                                  )
+                                )}
+                              </strong>
+                            </div>
+                            <p className="mt-1 truncate text-stone-600">
+                              {attendee.serviceIds.length
+                                ? attendee.serviceIds
+                                    .map(
+                                      (id) =>
+                                        services.find((item) => item.id === id)?.name || "Service"
+                                    )
+                                    .join(", ")
+                                : "No service selected"}
+                            </p>
+                            <p className="mt-0.5 text-[11px] text-stone-400">
+                              {(attendee.id === firstAttendeeId && staffId) ||
+                              guestSelectedStaffIds[attendee.id]
+                                ? staff.find(
+                                    (member) =>
+                                      member.id ===
+                                      (attendee.id === firstAttendeeId
+                                        ? staffId
+                                        : guestSelectedStaffIds[attendee.id])
+                                  )?.name || "Selected therapist"
+                                : provisionalGuestStaff.get(attendee.id)?.fullName ||
+                                  "Auto therapist"}{" "}
+                              · {guestFinishClock(attendee)}
+                            </p>
+                          </div>
+                        );
+                      })}
+                  </div>
+                  <ReceiptRow label="Services Subtotal" value={formatCurrency(groupTotalPrice)} />
                 </div>
               ) : (
                 <>
-                  <label className="flex items-center gap-2 text-xs font-semibold">
-                    <CreditCard size={15} /> Payment{" "}
-                    <span className="ml-auto rounded-full bg-[#faead9] px-2 py-0.5 text-[#8a491e]">
-                      {paymentReceived ? "Payment to record" : "Unpaid"}
-                    </span>
-                  </label>
-                  <label className="mt-1 flex items-center gap-2 text-xs">
-                    <input
-                      type="checkbox"
-                      checked={paymentReceived}
-                      onChange={(event) => {
-                        setPaymentReceived(event.target.checked);
-                        setPaymentMethod("");
-                      }}
-                      disabled={isSaving || Boolean(rescheduleBookingId)}
-                    />{" "}
-                    Full advance payment received
-                  </label>
-                  {paymentReceived ? (
-                    <select
-                      value={paymentMethod}
-                      onChange={(event) =>
-                        setPaymentMethod(event.target.value as typeof paymentMethod)
-                      }
-                      disabled={isSaving || Boolean(rescheduleBookingId)}
-                      aria-label="Payment method"
-                      className={cn(
-                        selectClassName(Boolean(fieldErrors.paymentMethod)),
-                        "mt-1 h-8 text-xs"
-                      )}
-                    >
-                      <option value="">Select payment method</option>
-                      <option value="cash">Cash</option>
-                      <option value="gcash">GCash</option>
-                      <option value="maya">Maya</option>
-                      <option value="card">Card</option>
-                    </select>
+                  <SummaryServices services={selectedQuotedServices} />
+                  {selectedServiceCount > 0 ? (
+                    <ReceiptRow label="Subtotal" value={serviceSummaryLabel} />
                   ) : null}
-                  <FieldError message={fieldErrors.paymentMethod} />
                 </>
               )}
-              {pendingDriverRetry ? (
-                <div
-                  role="alert"
-                  data-testid="driver-assignment-attention-card"
-                  className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950"
-                >
-                  <div className="flex items-start gap-2">
-                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
-                    <div className="min-w-0 flex-1 space-y-1.5">
-                      <div className="font-semibold text-[13px]">
-                        Booking created. Driver assignment requires attention.
-                      </div>
-                      <p className="leading-snug text-amber-900">
-                        {pendingDriverRetry.errorMessage}
-                      </p>
-                      <p className="text-[11px] text-amber-800">
-                        Booking reference is saved. Choose a driver above and retry driver
-                        assignment only — do not create a duplicate booking.
-                      </p>
-                      <div className="flex flex-wrap gap-2 pt-1">
-                        <button
-                          type="button"
-                          disabled={
-                            pendingDriverRetry.retrying || !driverId || selectedDriverUnavailable
-                          }
-                          onClick={async () => {
-                            if (!pendingDriverRetry || pendingDriverRetry.retrying || !driverId)
-                              return;
-                            setPendingDriverRetry((prev) =>
-                              prev ? { ...prev, retrying: true } : prev
-                            );
-                            try {
-                              const assignRes = await assignBookingDriverAction({
-                                bookingId: pendingDriverRetry.bookingId,
-                                bookingIds: pendingDriverRetry.serviceLineIds,
-                                driverId,
-                                applyToGroupOrder: true,
-                                expectedDriverId: null,
-                                requestId: crypto.randomUUID(),
-                              });
-                              if (!assignRes.success) {
-                                const msg =
-                                  assignRes.error ?? "Driver assignment could not be completed.";
-                                setPendingDriverRetry((prev) =>
-                                  prev ? { ...prev, retrying: false, errorMessage: msg } : prev
-                                );
-                                toast.error("Driver assignment still needs attention", {
-                                  description: msg,
-                                });
-                                return;
-                              }
-                              const savedBookingId = pendingDriverRetry.bookingId;
-                              setPendingDriverRetry(null);
-                              notifyBookingsChanged();
-                              if (onSuccess) {
-                                onSuccess({
-                                  bookingId: savedBookingId,
-                                  date,
-                                  mode,
-                                  customerId: selectedCustomer?.id,
-                                  isHomeService,
-                                  driverId,
-                                  driverAssignmentStatus: "assigned",
-                                });
-                              } else {
-                                toast.success("Driver assigned", {
-                                  description:
-                                    "Booking and home-service driver dispatch are confirmed.",
-                                });
-                                if (successBehavior === "redirect") {
-                                  const params = new URLSearchParams({
-                                    date,
-                                    bookingId: savedBookingId,
-                                  });
-                                  router.push(`/crm/bookings?${params.toString()}`);
-                                }
-                              }
-                            } catch (retryErr) {
+
+              {!groupBooking && effectiveProviderAvailability?.serviceEndTime ? (
+                <ReceiptRow
+                  label="Session Window"
+                  value={`${formatBookingClock(time)} – ${formatBookingClock(
+                    effectiveProviderAvailability.serviceEndTime
+                  )}`}
+                />
+              ) : null}
+
+              <ReceiptRow
+                label="Therapist"
+                value={
+                  groupBooking
+                    ? "Auto per guest"
+                    : selectedStaff
+                      ? selectedStaff.nickname || selectedStaff.name
+                      : effectiveProviderAvailability
+                        ? `Auto · ${
+                            effectiveProviderAvailability.nickname ||
+                            effectiveProviderAvailability.fullName
+                          }`
+                        : "First available"
+                }
+              />
+
+              {!groupBooking &&
+              effectiveProviderAvailability?.scheduleStartTime &&
+              effectiveProviderAvailability.scheduleEndTime ? (
+                <ReceiptRow
+                  label="Shift Hours"
+                  value={`${formatBookingClock(
+                    effectiveProviderAvailability.scheduleStartTime
+                  )}–${formatBookingClock(effectiveProviderAvailability.scheduleEndTime)}`}
+                />
+              ) : null}
+
+              {!groupBooking && (effectiveProviderAvailability?.overtimeMinutes ?? 0) > 0 ? (
+                <div className="rounded-lg bg-amber-50 px-3 py-2 text-[11px] text-amber-900">
+                  Ends {formatServiceDuration(effectiveProviderAvailability?.overtimeMinutes ?? 0)}{" "}
+                  after shift — allowed because booking starts during scheduled shift.
+                </div>
+              ) : null}
+
+              {!groupBooking &&
+              isHomeService &&
+              effectiveProviderAvailability?.operationalStartTime &&
+              effectiveProviderAvailability.operationalEndTime ? (
+                <ReceiptRow
+                  label="Operational Block"
+                  value={`${formatBookingClock(
+                    effectiveProviderAvailability.operationalStartTime
+                  )}–${formatBookingClock(effectiveProviderAvailability.operationalEndTime)}`}
+                />
+              ) : null}
+
+              {!isHomeService ? (
+                <ReceiptRow
+                  label="Room"
+                  value={
+                    groupBooking
+                      ? "Auto per guest"
+                      : selectedResource
+                        ? selectedResource.name
+                        : "First available"
+                  }
+                />
+              ) : (
+                <>
+                  <ReceiptRow
+                    label="Destination"
+                    value={homeServicePlace?.formattedAddress || homeServiceAddress || "Required"}
+                  />
+                  {homeServicePlace &&
+                  (homeServiceDistanceStatus === "loading" ||
+                    homeServiceDistanceStatus === "idle") ? (
+                    <ReceiptRow label="Travel Fee" value="Calculating…" />
+                  ) : homeServiceDistanceStatus === "error" ? (
+                    <ReceiptRow
+                      label="Travel Fee"
+                      value={homeServiceDistanceError || "Unavailable"}
+                    />
+                  ) : homeServiceDistanceQuote ? (
+                    <>
+                      <ReceiptRow
+                        label="Distance"
+                        value={formatDistanceKm(homeServiceDistanceQuote.distanceKm)}
+                      />
+                      <ReceiptRow
+                        label="Travel Fee"
+                        value={formatCurrency(homeServiceDistanceQuote.travelFee)}
+                      />
+                    </>
+                  ) : null}
+                </>
+              )}
+
+              {rescheduleOrderId ? (
+                <ReceiptRow label="Order Ref" value={rescheduleOrderId} />
+              ) : null}
+              {notes ? <ReceiptRow label="Notes" value={notes} /> : null}
+            </div>
+          </div>
+
+          {/* Pinned Bottom Total & Payment Card */}
+          <div className="shrink-0 border-t border-stone-200/90 bg-white p-4 sm:px-5">
+            <div className="mb-3 flex items-baseline justify-between">
+              <div>
+                <span className="block text-xs font-bold uppercase tracking-wider text-stone-500">
+                  Total Amount
+                </span>
+                <span className="text-[11px] text-stone-400">Provisional until saved</span>
+              </div>
+              <strong className="text-2xl font-bold tracking-tight text-stone-900 tabular-nums">
+                {formatCurrency(
+                  (groupBooking ? groupTotalPrice : totalPrice) +
+                    (isHomeService ? (homeServiceDistanceQuote?.travelFee ?? 0) : 0)
+                )}
+              </strong>
+            </div>
+
+            {rescheduleBookingId ? (
+              <div className="mb-3 flex items-center gap-2 rounded-xl bg-stone-50 px-3 py-2 text-xs font-medium text-stone-600">
+                <CreditCard size={14} className="text-stone-400" />
+                <span>Payment</span>
+                <span className="ml-auto text-stone-500">Preserved from order</span>
+              </div>
+            ) : (
+              <div className="mb-3.5 rounded-xl border border-stone-200/80 bg-stone-50/70 p-3">
+                <div className="flex items-center justify-between text-xs font-semibold">
+                  <span className="flex items-center gap-1.5 text-stone-700">
+                    <CreditCard size={14} className="text-stone-400" />
+                    Payment Status
+                  </span>
+                  <span
+                    className={cn(
+                      "rounded-full px-2 py-0.5 text-[11px] font-semibold",
+                      paymentReceived
+                        ? "bg-[#e0f3e9] text-[#006044]"
+                        : "bg-amber-100/80 text-amber-900"
+                    )}
+                  >
+                    {paymentReceived ? "Paid in advance" : "Unpaid"}
+                  </span>
+                </div>
+                <label className="mt-2 flex cursor-pointer items-center gap-2 text-xs text-stone-700">
+                  <input
+                    type="checkbox"
+                    checked={paymentReceived}
+                    onChange={(event) => {
+                      setPaymentReceived(event.target.checked);
+                      setPaymentMethod("");
+                    }}
+                    disabled={isSaving || Boolean(rescheduleBookingId)}
+                    className="rounded border-stone-300 text-[#006044]"
+                  />
+                  Full advance payment received
+                </label>
+                {paymentReceived ? (
+                  <select
+                    value={paymentMethod}
+                    onChange={(event) =>
+                      setPaymentMethod(event.target.value as typeof paymentMethod)
+                    }
+                    disabled={isSaving || Boolean(rescheduleBookingId)}
+                    aria-label="Payment method"
+                    className={cn(selectClassName(Boolean(fieldErrors.paymentMethod)), "mt-2 bg-white")}
+                  >
+                    <option value="">Select payment method…</option>
+                    <option value="cash">Cash</option>
+                    <option value="gcash">GCash</option>
+                    <option value="maya">Maya</option>
+                    <option value="card">Card</option>
+                  </select>
+                ) : null}
+                <FieldError message={fieldErrors.paymentMethod} />
+              </div>
+            )}
+
+            {pendingDriverRetry ? (
+              <div
+                role="alert"
+                data-testid="driver-assignment-attention-card"
+                className="mb-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950"
+              >
+                <div className="flex items-start gap-2">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <div className="font-semibold">
+                      Booking created. Driver assignment requires attention.
+                    </div>
+                    <p className="leading-snug text-amber-900">{pendingDriverRetry.errorMessage}</p>
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      <button
+                        type="button"
+                        disabled={
+                          pendingDriverRetry.retrying || !driverId || selectedDriverUnavailable
+                        }
+                        onClick={async () => {
+                          if (!pendingDriverRetry || pendingDriverRetry.retrying || !driverId)
+                            return;
+                          setPendingDriverRetry((prev) =>
+                            prev ? { ...prev, retrying: true } : prev
+                          );
+                          try {
+                            const assignRes = await assignBookingDriverAction({
+                              bookingId: pendingDriverRetry.bookingId,
+                              bookingIds: pendingDriverRetry.serviceLineIds,
+                              driverId,
+                              applyToGroupOrder: true,
+                              expectedDriverId: null,
+                              requestId: crypto.randomUUID(),
+                            });
+                            if (!assignRes.success) {
+                              const msg =
+                                assignRes.error ?? "Driver assignment could not be completed.";
                               setPendingDriverRetry((prev) =>
-                                prev
-                                  ? {
-                                      ...prev,
-                                      retrying: false,
-                                      errorMessage:
-                                        retryErr instanceof Error
-                                          ? retryErr.message
-                                          : "Driver retry failed.",
-                                    }
-                                  : prev
+                                prev ? { ...prev, retrying: false, errorMessage: msg } : prev
                               );
+                              toast.error("Driver assignment still needs attention", {
+                                description: msg,
+                              });
+                              return;
                             }
-                          }}
-                          className="rounded-md bg-amber-800 px-2.5 py-1.5 text-[11px] font-medium text-white hover:bg-amber-900 disabled:opacity-50"
-                        >
-                          {pendingDriverRetry.retrying
-                            ? "Retrying Driver…"
-                            : "Retry Driver Assignment"}
-                        </button>
-                        <button
-                          type="button"
-                          disabled={pendingDriverRetry.retrying}
-                          onClick={() => {
                             const savedBookingId = pendingDriverRetry.bookingId;
                             setPendingDriverRetry(null);
+                            notifyBookingsChanged();
                             if (onSuccess) {
                               onSuccess({
                                 bookingId: savedBookingId,
@@ -3858,244 +3711,249 @@ export function QuickBookingForm({
                                 mode,
                                 customerId: selectedCustomer?.id,
                                 isHomeService,
-                                driverId: null,
-                                driverAssignmentStatus: "unassigned",
+                                driverId,
+                                driverAssignmentStatus: "assigned",
                               });
-                            } else if (onCancel) {
-                              onCancel();
-                            } else if (successBehavior === "redirect") {
-                              const params = new URLSearchParams({
-                                date,
-                                bookingId: savedBookingId,
+                            } else {
+                              toast.success("Driver assigned", {
+                                description:
+                                  "Booking and home-service driver dispatch are confirmed.",
                               });
-                              router.push(`/crm/bookings?${params.toString()}`);
+                              if (successBehavior === "redirect") {
+                                const params = new URLSearchParams({
+                                  date,
+                                  bookingId: savedBookingId,
+                                });
+                                router.push(`/crm/bookings?${params.toString()}`);
+                              }
                             }
-                          }}
-                          className="rounded-md border border-amber-700/40 bg-white px-2.5 py-1.5 text-[11px] font-medium text-amber-900 hover:bg-amber-100 disabled:opacity-50"
-                        >
-                          Assign Later &amp; Finish
-                        </button>
-                      </div>
+                          } catch (retryErr) {
+                            setPendingDriverRetry((prev) =>
+                              prev
+                                ? {
+                                    ...prev,
+                                    retrying: false,
+                                    errorMessage:
+                                      retryErr instanceof Error
+                                        ? retryErr.message
+                                        : "Driver retry failed.",
+                                  }
+                                : prev
+                            );
+                          }
+                        }}
+                        className="rounded-lg bg-amber-800 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-amber-900 disabled:opacity-50"
+                      >
+                        {pendingDriverRetry.retrying
+                          ? "Retrying Driver…"
+                          : "Retry Driver Assignment"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={pendingDriverRetry.retrying}
+                        onClick={() => {
+                          const savedBookingId = pendingDriverRetry.bookingId;
+                          setPendingDriverRetry(null);
+                          if (onSuccess) {
+                            onSuccess({
+                              bookingId: savedBookingId,
+                              date,
+                              mode,
+                              customerId: selectedCustomer?.id,
+                              isHomeService,
+                              driverId: null,
+                              driverAssignmentStatus: "unassigned",
+                            });
+                          } else if (onCancel) {
+                            onCancel();
+                          } else if (successBehavior === "redirect") {
+                            const params = new URLSearchParams({
+                              date,
+                              bookingId: savedBookingId,
+                            });
+                            router.push(`/crm/bookings?${params.toString()}`);
+                          }
+                        }}
+                        className="rounded-lg border border-amber-700/40 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-amber-900 hover:bg-amber-100 disabled:opacity-50"
+                      >
+                        Assign Later &amp; Finish
+                      </button>
                     </div>
                   </div>
                 </div>
-              ) : null}
-              {formDiagnostic ? (
-                <div
-                  role="alert"
-                  aria-live="polite"
-                  data-testid="crm-booking-failure-card"
-                  className={cn(
-                    "mt-3 rounded-lg border p-2.5 text-xs shadow-xs transition-all",
-                    unresolvedSubmission || formDiagnostic.retrySafety === "verify_first"
-                      ? "border-amber-300 bg-amber-50 text-amber-950"
-                      : formDiagnostic.retrySafety === "do_not_retry"
-                        ? "border-red-300 bg-red-50 text-red-950"
-                        : "border-red-200 bg-red-50/90 text-red-950"
-                  )}
-                >
-                  <div className="flex items-start gap-2">
-                    <AlertTriangle
-                      className={cn(
-                        "mt-0.5 h-4 w-4 shrink-0",
-                        unresolvedSubmission || formDiagnostic.retrySafety === "verify_first"
-                          ? "text-amber-600"
-                          : "text-red-600"
-                      )}
-                    />
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div className="font-semibold text-[13px]">{formDiagnostic.title}</div>
-                      {formDiagnostic.target ? (
-                        <div className="inline-block rounded border border-black/10 bg-white/70 px-1.5 py-0.5 text-[11px] font-medium text-[var(--cs-text)]">
-                          {formDiagnostic.target}
-                        </div>
-                      ) : null}
-                      <p className="leading-snug text-[var(--cs-text)]">{formDiagnostic.message}</p>
-                      {formDiagnostic.correctiveAction ? (
-                        <div className="border-t border-black/5 pt-1.5 text-[11px] text-[var(--cs-text-muted)]">
-                          <span className="font-semibold text-[var(--cs-text)]">
-                            Suggested action:{" "}
-                          </span>
-                          {formDiagnostic.correctiveAction}
-                        </div>
-                      ) : null}
-                      {unresolvedSubmission ? (
-                        isDraftModifiedSinceSubmission ? (
-                          <div className="mt-2 rounded-md border border-amber-300 bg-amber-100/90 p-2 text-[11px] text-amber-950">
-                            <div className="font-semibold">
-                              ⚠️ Draft modified during unresolved submission
-                            </div>
-                            <p className="mt-0.5 leading-snug">
-                              Changes to this draft cannot bypass the pending submission. You must
-                              verify whether the original submission committed before submitting new
-                              booking details.
-                            </p>
-                            <div className="mt-2 flex flex-wrap gap-2">
-                              <button
-                                type="button"
-                                onClick={restoreSubmittedDraft}
-                                className="rounded bg-amber-800 px-2.5 py-1 text-white hover:bg-amber-900 font-medium"
-                              >
-                                Restore Submitted Draft
-                              </button>
-                              <button
-                                type="button"
-                                onClick={clearUnresolvedSubmissionState}
-                                className="rounded border border-amber-800/40 bg-white px-2 py-1 text-amber-900 hover:bg-amber-50"
-                              >
-                                I Verified: Not Created (Start New Submission)
-                              </button>
-                            </div>
-                          </div>
-                        ) : (
-                          <div className="mt-1 text-[11px] font-semibold text-amber-800">
-                            ⚠️ Do not resubmit blindly. Check whether the booking was already
-                            created before trying again, or use &ldquo;Verify &amp; Replay
-                            Booking&rdquo; to safely check if it was saved.
-                          </div>
-                        )
-                      ) : formDiagnostic.retrySafety === "verify_first" ? (
-                        <div className="mt-1 text-[11px] font-semibold text-amber-800">
-                          ⚠️ Do not resubmit blindly. Check whether the booking was already created
-                          before trying again.
-                        </div>
-                      ) : null}
-                    </div>
-                  </div>
-                </div>
-              ) : null}
-              <div className="mt-2 flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => (onCancel ? onCancel() : router.push("/crm/bookings"))}
-                  disabled={isSaving}
-                  className="cs-btn cs-btn-secondary h-9 flex-1 rounded-lg text-xs"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  onClick={submit}
-                  disabled={
-                    isSaving ||
-                    slotChecking ||
-                    loadingCustomerIdentity ||
-                    isDraftModifiedSinceSubmission ||
-                    Boolean(pendingDriverRetry)
-                  }
-                  className="cs-btn h-9 flex-1 rounded-lg bg-[#006044] text-xs text-white disabled:opacity-60"
-                >
-                  {isSaving
-                    ? unresolvedSubmission
-                      ? "Verifying…"
-                      : "Saving…"
-                    : slotChecking
-                      ? "Checking…"
-                      : isDraftModifiedSinceSubmission
-                        ? "Pending Submission Unresolved"
-                        : unresolvedSubmission
-                          ? rescheduleBookingId
-                            ? "Verify & Replay Changes"
-                            : "Verify & Replay Booking"
-                          : rescheduleBookingId
-                            ? "Save Changes"
-                            : "Save Booking"}
-                </button>
               </div>
+            ) : null}
+
+            {formDiagnostic ? (
+              <div
+                role="alert"
+                aria-live="polite"
+                data-testid="crm-booking-failure-card"
+                className={cn(
+                  "mb-3 rounded-xl border p-3 text-xs",
+                  unresolvedSubmission || formDiagnostic.retrySafety === "verify_first"
+                    ? "border-amber-300 bg-amber-50 text-amber-950"
+                    : "border-red-200 bg-red-50 text-red-950"
+                )}
+              >
+                <div className="flex items-start gap-2">
+                  <AlertTriangle
+                    className={cn(
+                      "mt-0.5 h-4 w-4 shrink-0",
+                      unresolvedSubmission || formDiagnostic.retrySafety === "verify_first"
+                        ? "text-amber-600"
+                        : "text-red-600"
+                    )}
+                  />
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="font-semibold">{formDiagnostic.title}</div>
+                    {formDiagnostic.target ? (
+                      <div className="inline-block rounded bg-white/80 px-1.5 py-0.5 text-[11px] font-medium">
+                        {formDiagnostic.target}
+                      </div>
+                    ) : null}
+                    <p className="leading-snug">{formDiagnostic.message}</p>
+                    {formDiagnostic.correctiveAction ? (
+                      <p className="pt-1 text-[11px] opacity-85">
+                        <strong>Next step:</strong> {formDiagnostic.correctiveAction}
+                      </p>
+                    ) : null}
+                    {unresolvedSubmission ? (
+                      isDraftModifiedSinceSubmission ? (
+                        <div className="mt-2 rounded-lg border border-amber-300 bg-amber-100 p-2 text-[11px]">
+                          <div className="font-semibold">
+                            Draft modified during unresolved submission
+                          </div>
+                          <div className="mt-1.5 flex flex-wrap gap-2">
+                            <button
+                              type="button"
+                              onClick={restoreSubmittedDraft}
+                              className="rounded bg-amber-800 px-2 py-1 font-medium text-white"
+                            >
+                              Restore Submitted Draft
+                            </button>
+                            <button
+                              type="button"
+                              onClick={clearUnresolvedSubmissionState}
+                              className="rounded border border-amber-800/40 bg-white px-2 py-1 text-amber-900"
+                            >
+                              I Verified: Not Created
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="mt-1 text-[11px] font-semibold text-amber-800">
+                          Use &ldquo;Verify &amp; Replay Booking&rdquo; to safely check if it was saved.
+                        </div>
+                      )
+                    ) : null}
+                  </div>
+                </div>
+              </div>
+            ) : null}
+
+            <div className="flex gap-2.5">
+              <button
+                type="button"
+                onClick={() => (onCancel ? onCancel() : router.push("/crm/bookings"))}
+                disabled={isSaving}
+                className="h-10.5 flex-1 rounded-xl border border-stone-200 bg-white text-xs font-semibold text-stone-700 transition hover:bg-stone-50 disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={submit}
+                disabled={
+                  isSaving ||
+                  slotChecking ||
+                  loadingCustomerIdentity ||
+                  isDraftModifiedSinceSubmission ||
+                  Boolean(pendingDriverRetry)
+                }
+                className="h-10.5 flex-[1.5] rounded-xl bg-[#006044] text-xs font-bold text-white shadow-xs transition hover:bg-[#004d37] disabled:opacity-55"
+              >
+                {isSaving
+                  ? unresolvedSubmission
+                    ? "Verifying…"
+                    : "Saving…"
+                  : slotChecking
+                    ? "Checking…"
+                    : isDraftModifiedSinceSubmission
+                      ? "Pending Submission Unresolved"
+                      : unresolvedSubmission
+                        ? rescheduleBookingId
+                          ? "Verify & Replay Changes"
+                          : "Verify & Replay Booking"
+                        : rescheduleBookingId
+                          ? "Save Changes"
+                          : "Save Booking"}
+              </button>
             </div>
-          </aside>
-        </div>
-      </section>
+          </div>
+        </aside>
+      </div>
     </div>
   );
 }
 
 function FieldLabel({
   label,
-  icon,
   optional = false,
 }: {
   label: string;
-  icon?: ReactNode;
   optional?: boolean;
 }) {
   return (
-    <label className="mb-1 flex items-center gap-1.5 text-sm font-semibold text-[var(--cs-text)]">
-      {icon ? <span className="text-[var(--cs-sand-dark)]">{icon}</span> : null}
-      {label}
-      {optional ? (
-        <span className="text-xs font-medium text-[var(--cs-text-muted)]">(optional)</span>
-      ) : null}
+    <label className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-stone-700">
+      <span>{label}</span>
+      {optional ? <span className="font-normal text-stone-400">(optional)</span> : null}
     </label>
   );
 }
 
 function FieldError({ message }: { message?: string }) {
   if (!message) return null;
-  return <p className="mt-1 text-xs font-medium text-[var(--cs-error-text)]">{message}</p>;
+  return <p className="mt-1 text-xs font-medium text-red-600">{message}</p>;
 }
 
-function SummaryRow({ label, value }: { label: string; value: string }) {
+function ReceiptRow({ label, value }: { label: string; value: string }) {
   return (
-    <div className="border-t border-[var(--cs-border-soft)] pt-2">
-      <div className="text-xs font-semibold uppercase text-[var(--cs-text-muted)]">{label}</div>
-      <div className="mt-1 text-sm font-medium text-[var(--cs-text)]">{value}</div>
+    <div className="flex items-start justify-between gap-3 border-t border-stone-200/70 pt-2.5">
+      <span className="shrink-0 text-stone-500">{label}</span>
+      <span className="min-w-0 text-right font-semibold text-stone-900 break-words">{value}</span>
     </div>
   );
 }
 
 function SummaryServices({ services }: { services: QuickBookingServiceOption[] }) {
   return (
-    <div className="border-t border-[var(--cs-border-soft)] pt-1.5">
-      <div className="text-xs font-semibold uppercase text-[var(--cs-text-muted)]">Services</div>
+    <div className="space-y-1.5">
+      <div className="font-semibold text-stone-500">Services</div>
       {services.length > 0 ? (
-        <ol className="mt-1 space-y-1">
-          {services.slice(0, 2).map((service, index) => (
-            <li key={service.id} className="flex min-w-0 items-center gap-1.5 text-xs">
-              <span className="font-semibold text-[var(--cs-sand-dark)]">{index + 1}.</span>
-              <span
-                className="min-w-0 flex-1 truncate font-medium text-[var(--cs-text)]"
-                title={service.name}
-              >
-                {service.name}
+        <ol className="space-y-1.5 rounded-xl border border-stone-200/80 bg-white p-2.5">
+          {services.map((service, index) => (
+            <li key={service.id} className="flex min-w-0 items-center justify-between gap-2 text-xs">
+              <span className="min-w-0 flex-1 truncate font-medium text-stone-900" title={service.name}>
+                {index + 1}. {service.name}
               </span>
-              <span className="shrink-0 text-[var(--cs-text-muted)]">
+              <span className="shrink-0 text-stone-500 tabular-nums">
                 {formatServiceDuration(service.durationMinutes)} · {formatCurrency(service.price)}
               </span>
             </li>
           ))}
-          {services.length > 2 ? (
-            <li className="text-xs text-[var(--cs-text-muted)]">
-              +{services.length - 2} more in service catalogue
-            </li>
-          ) : null}
         </ol>
       ) : (
-        <div className="mt-1 text-sm font-medium text-[var(--cs-text)]">Not selected</div>
+        <p className="text-stone-400">No service selected yet</p>
       )}
-    </div>
-  );
-}
-
-function SummaryNote({ text, tone = "muted" }: { text: string; tone?: "muted" | "warning" }) {
-  return (
-    <div
-      className={cn(
-        "rounded-lg border px-3 py-2 text-xs leading-5",
-        tone === "warning"
-          ? "border-[var(--cs-warning-bg)] bg-[var(--cs-warning-bg)] text-[var(--cs-warning-text)]"
-          : "border-[var(--cs-border-soft)] bg-[var(--cs-surface)] text-[var(--cs-text-muted)]"
-      )}
-    >
-      {text}
     </div>
   );
 }
 
 function inputClassName(hasError: boolean): string {
   return cn(
-    "h-10 w-full rounded-xl border bg-[var(--cs-surface-warm)] px-3 text-sm text-[var(--cs-text)] outline-none placeholder:text-[var(--cs-text-muted)] focus:border-[var(--cs-sand)] disabled:cursor-not-allowed disabled:opacity-70",
-    hasError ? "border-[var(--cs-error-text)]" : "border-[var(--cs-border)]"
+    "h-9.5 w-full rounded-xl border bg-white px-3 text-xs text-stone-900 outline-none transition placeholder:text-stone-400 focus:border-[#006044] focus:ring-2 focus:ring-[#006044]/10 disabled:cursor-not-allowed disabled:opacity-60",
+    hasError ? "border-red-400" : "border-stone-200"
   );
 }
 

@@ -218,35 +218,64 @@ function normalizeAddressComponents(
   }));
 }
 
-function stylePlaceAutocompleteElement(
-  element: GooglePlaceAutocompleteElement,
-  theme: Props["theme"]
-): void {
-  const isWarm = theme === "warm";
+function applyLightStylesToShadow(element: HTMLElement, isWarm: boolean): void {
+const root = element.shadowRoot;
+if (!root) return;
 
-  element.style.display = "block";
-  element.style.width = "100%";
-  element.style.setProperty(
-    "border",
-    isWarm ? "1px solid rgba(212, 181, 122, 0.25)" : "1px solid #EDE4D3"
-  );
-  element.style.setProperty("border-radius", "0.75rem");
-  element.style.setProperty(
-    "background-color",
-    isWarm ? "rgba(5, 36, 29, 0.75)" : "#FFFFFF"
-  );
-  element.style.setProperty("color", isWarm ? "#F6EBD6" : "#163A2B");
-  element.style.setProperty(
-    "box-shadow",
-    isWarm ? "inset 0 1px 0 rgba(246,235,214,0.06)" : "none"
-  );
-  element.style.setProperty("caret-color", isWarm ? "#D4B57A" : "#163A2B");
-  element.style.setProperty("color-scheme", isWarm ? "dark" : "light");
-  element.style.setProperty("font-family", "inherit");
-  element.style.setProperty("font-size", "14px");
-  element.style.setProperty("line-height", "1.5");
+const existing = root.getElementById("cradlehub-shadow-style");
+const css = isWarm
+? `
+  :host, div, input, button {
+    color-scheme: dark !important;
+    background-color: rgba(5, 36, 29, 0.75) !important;
+    color: #F6EBD6 !important;
+  }
+`
+: `
+  :host, div, input, button {
+    color-scheme: light !important;
+    background-color: #ffffff !important;
+    color: #1c1917 !important;
+  }
+  input::placeholder {
+    color: #78716c !important;
+    opacity: 1 !important;
+  }
+`;
+
+if (existing) {
+existing.textContent = css;
+} else {
+const styleEl = document.createElement("style");
+styleEl.id = "cradlehub-shadow-style";
+styleEl.textContent = css;
+root.prepend(styleEl);
+}
 }
 
+function stylePlaceAutocompleteElement(
+element: GooglePlaceAutocompleteElement,
+theme: Props["theme"]
+): void {
+const isWarm = theme === "warm";
+
+element.style.display = "block";
+element.style.width = "100%";
+element.style.setProperty("border", isWarm ? "1px solid rgba(212, 181, 122, 0.25)" : "1px solid #d6d3d1");
+element.style.setProperty("border-radius", "0.75rem");
+element.style.setProperty("background-color", isWarm ? "rgba(5, 36, 29, 0.75)" : "#ffffff");
+element.style.setProperty("background", isWarm ? "rgba(5, 36, 29, 0.75)" : "#ffffff");
+element.style.setProperty("color", isWarm ? "#F6EBD6" : "#1c1917");
+element.style.setProperty("--gmpx-color-surface", isWarm ? "rgba(5, 36, 29, 0.75)" : "#ffffff");
+element.style.setProperty("--gmpx-color-on-surface", isWarm ? "#F6EBD6" : "#1c1917");
+element.style.setProperty("--gmpx-color-on-surface-variant", isWarm ? "#D4B57A" : "#78716c");
+element.style.setProperty("--gmpx-color-primary", "#006044");
+element.style.setProperty("caret-color", isWarm ? "#D4B57A" : "#1c1917");
+element.style.setProperty("color-scheme", isWarm ? "dark" : "light");
+element.style.setProperty("font-family", "inherit");
+element.style.setProperty("font-size", "12px");
+element.style.setProperty("line-height", "1.5");
+}
 // Renders the new Places API widget when NEXT_PUBLIC_GOOGLE_MAPS_BROWSER_KEY is set.
 export function PlacesAutocomplete({
   value,
@@ -303,6 +332,8 @@ export function PlacesAutocomplete({
           autocompleteElement.setAttribute("aria-describedby", ariaDescribedBy);
         }
         stylePlaceAutocompleteElement(autocompleteElement, theme);
+        applyLightStylesToShadow(autocompleteElement, theme === "warm");
+        window.setTimeout(() => autocompleteElement && applyLightStylesToShadow(autocompleteElement, theme === "warm"), 150);
 
         const handleInput = () => {
           onChangeRef.current(autocompleteElement?.value ?? "");
@@ -407,5 +438,21 @@ export function PlacesAutocomplete({
     }
   }, [value]);
 
-  return <div ref={hostRef} />;
+  return (
+<>
+<style id="cradlehub-places-white">{`
+  [data-cradle-location-box] gmp-place-autocomplete,
+  [data-cradle-location-box] gmp-place-autocomplete * {
+    color-scheme: light !important;
+    background-color: #ffffff !important;
+    color: #1c1917 !important;
+  }
+  [data-cradle-location-box] gmp-place-autocomplete {
+    border: 1px solid #d6d3d1 !important;
+    border-radius: 0.75rem !important;
+  }
+`}</style>
+<div ref={hostRef} />
+</>
+);
 }

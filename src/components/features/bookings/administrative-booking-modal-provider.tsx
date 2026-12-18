@@ -11,6 +11,7 @@ import {
   type ComponentPropsWithoutRef,
   type ReactNode,
 } from "react";
+import dynamic from "next/dynamic";
 import { CalendarPlus, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -20,14 +21,19 @@ import {
 } from "@/components/shared/overlays";
 import { WorkspaceNotice } from "@/components/features/crm/shared/crm-workspace-primitives";
 import { Button, type ButtonProps } from "@/components/ui/button";
-import {
-  QuickBookingForm,
-  type QuickBookingCustomerOption,
-  type QuickBookingMode,
-  type QuickBookingResourceOption,
-  type QuickBookingServiceOption,
-  type QuickBookingStaffOption,
+import type {
+  QuickBookingCustomerOption,
+  QuickBookingMode,
+  QuickBookingResourceOption,
+  QuickBookingServiceOption,
+  QuickBookingStaffOption,
 } from "@/components/features/bookings/quick-booking-form";
+
+const QuickBookingForm = dynamic(() =>
+  import("@/components/features/bookings/quick-booking-form").then(
+    (module) => module.QuickBookingForm
+  )
+);
 import {
   getAdministrativeBookingCustomerPrefillAction,
   getAdministrativeBookingOptionsAction,
@@ -121,12 +127,13 @@ export function AdministrativeBookingModalProvider({
   const modalOpen = request !== null;
 
   useEffect(() => {
+    if (!modalOpen) return;
+
     const pending = inFlightOptions.current;
 
     if (
       pending &&
-      (pending.branchId !== branchId ||
-        pending.retryKey !== optionsRetryKey)
+      (pending.branchId !== branchId || pending.retryKey !== optionsRetryKey)
     ) {
       inFlightOptions.current = null;
     }
@@ -139,69 +146,52 @@ export function AdministrativeBookingModalProvider({
     }
 
     let active = true;
+    let entry = inFlightOptions.current;
 
-    const loadOptions = () => {
-      if (!active) return;
-
-      let entry = inFlightOptions.current;
-
-      if (!entry) {
-        const promise = getAdministrativeBookingOptionsAction();
-        const request = {
-          branchId,
-          retryKey: optionsRetryKey,
-          promise,
-        };
-
-        entry = request;
-        inFlightOptions.current = request;
-
-        const clearRequest = () => {
-          if (inFlightOptions.current === request) {
-            inFlightOptions.current = null;
-          }
-        };
-
-        void promise.then(clearRequest, clearRequest);
-      }
-
-      void entry.promise
-        .then((result) => {
-          if (!active) return;
-
-          if (result.branchId !== branchId) {
-            setOptionsError(
-              "Front Desk branch changed. Refresh this page to continue."
-            );
-            return;
-          }
-
-          setLoadedBookingContext({
-            branchId: result.branchId,
-            options: result.options,
-            retryKey: optionsRetryKey,
-          });
-          setOptionsError(null);
-        })
-        .catch(() => {
-          if (active) {
-            setOptionsError("Booking options could not be loaded.");
-          }
-        });
-    };
-
-    if (modalOpen || optionsRetryKey > 0 || inFlightOptions.current) {
-      loadOptions();
-      return () => {
-        active = false;
+    if (!entry) {
+      const promise = getAdministrativeBookingOptionsAction();
+      const nextReq = {
+        branchId,
+        retryKey: optionsRetryKey,
+        promise,
       };
+
+      entry = nextReq;
+      inFlightOptions.current = nextReq;
+
+      const clearRequest = () => {
+        if (inFlightOptions.current === nextReq) {
+          inFlightOptions.current = null;
+        }
+      };
+
+      void promise.then(clearRequest, clearRequest);
     }
 
-    const timerId = window.setTimeout(loadOptions, 1200);
+    void entry.promise
+      .then((result) => {
+        if (!active) return;
+
+        if (result.branchId !== branchId) {
+          setOptionsError("Front Desk branch changed. Refresh this page to continue.");
+          return;
+        }
+
+        setLoadedBookingContext({
+          branchId: result.branchId,
+          options: result.options,
+          retryKey: optionsRetryKey,
+        });
+        setOptionsError(null);
+      })
+      .catch(() => {
+        if (active) {
+          setOptionsError("Booking options could not be loaded.");
+        }
+      });
 
     return () => {
       active = false;
-      window.clearTimeout(timerId);
     };
   }, [
     branchId,
@@ -293,15 +283,15 @@ export function AdministrativeBookingModalProvider({
           if (open) return;
           requestClose();
         }}
-        size="xl"
+        size="full"
         placement="center"
         ariaLabel="New booking"
         showCloseButton={false}
-        className="top-0 left-0 h-[100dvh] max-h-[100dvh] w-full max-w-full translate-x-0 translate-y-0 rounded-none border-0 bg-[var(--cs-surface)] sm:top-1/2 sm:left-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl sm:border sm:h-[min(86dvh,820px)] sm:max-h-[min(86dvh,820px)] sm:w-[min(1180px,calc(100vw-40px))] sm:max-w-[min(1180px,calc(100vw-40px))]"
+        className="!top-0 !left-0 !h-auto !max-h-[96dvh] !w-full !max-w-full !translate-x-0 !translate-y-0 !rounded-none !border-0 bg-white shadow-2xl sm:!top-1/2 sm:!left-1/2 sm:!-translate-x-1/2 sm:!-translate-y-1/2 sm:!rounded-2xl sm:!border sm:!border-stone-200/90 sm:!h-auto sm:!max-h-none sm:!w-[min(1160px,calc(100vw-3rem))] sm:!max-w-[min(1160px,calc(100vw-3rem))]"
       >
-        <AdminOverlayBody padded={false} className="overflow-y-auto bg-[var(--cs-bg)]">
+        <AdminOverlayBody padded={false} className="flex h-auto min-h-0 flex-col overflow-visible bg-white">
           {!bookingContext || loadingCustomer ? (
-            <div className="flex min-h-[360px] flex-col items-center justify-center gap-3 p-6 text-sm font-semibold text-[var(--cs-text-muted)]">
+            <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-sm font-medium text-stone-500">
               {optionsError ? (
                 <div className="grid justify-items-center gap-3">
                   <p role="alert">{optionsError}</p>
@@ -323,8 +313,8 @@ export function AdministrativeBookingModalProvider({
               ) : (
                 <>
                   <div className="flex items-center gap-2">
-                    <Loader2 className="size-4 animate-spin" />
-                    {!bookingContext ? "Loading booking options…" : "Loading customer…"}
+                    <Loader2 className="size-4 animate-spin text-[#006044]" />
+                    {!bookingContext ? "Loading booking workspace…" : "Loading client profile…"}
                   </div>
                   <Button type="button" variant="outline" size="sm" onClick={closeBookingModal}>
                     Close

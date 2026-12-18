@@ -35,6 +35,7 @@ export function CrmOptimizationAssistantPanel({
     runManualCheck,
     applyRecommendedAction,
   } = useCrmOptimizationAssistant({
+    enabled: false,
     initialSummary,
     branchId,
     date,

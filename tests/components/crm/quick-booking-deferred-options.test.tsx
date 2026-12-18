@@ -44,50 +44,40 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("deferred Quick Booking options", () => {
-  it("reuses an in-flight preload when the modal opens or reopens", async () => {
-    vi.useFakeTimers();
+  it("loads options only when open and reuses a pending request after reopening", async () => {
+    let resolveOptions!: (value: unknown) => void;
 
-    try {
-      let resolveOptions!: (value: unknown) => void;
+    mocks.loadOptions.mockReturnValue(
+      new Promise((resolve) => {
+        resolveOptions = resolve;
+      })
+    );
 
-      mocks.loadOptions.mockReturnValue(
-        new Promise((resolve) => {
-          resolveOptions = resolve;
-        })
-      );
+    render(
+      <AdministrativeBookingModalProvider branchId="sm" branchName="SM Branch">
+        <Entry />
+      </AdministrativeBookingModalProvider>
+    );
 
-      render(
-        <AdministrativeBookingModalProvider branchId="sm" branchName="SM Branch">
-          <Entry />
-        </AdministrativeBookingModalProvider>
-      );
+    expect(mocks.loadOptions).not.toHaveBeenCalled();
 
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(1200);
+    fireEvent.click(screen.getByRole("button", { name: "New booking" }));
+    expect(mocks.loadOptions).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    fireEvent.click(screen.getByRole("button", { name: "New booking" }));
+
+    expect(mocks.loadOptions).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolveOptions({
+        branchId: "sm",
+        options: { bookingRules: {}, services: [], staff: [], resources: [] },
       });
+    });
 
-      expect(mocks.loadOptions).toHaveBeenCalledTimes(1);
-
-      fireEvent.click(screen.getByRole("button", { name: "New booking" }));
-      expect(mocks.loadOptions).toHaveBeenCalledTimes(1);
-
-      fireEvent.click(screen.getByRole("button", { name: "Close" }));
-      fireEvent.click(screen.getByRole("button", { name: "New booking" }));
-
-      expect(mocks.loadOptions).toHaveBeenCalledTimes(1);
-
-      await act(async () => {
-        resolveOptions({
-          branchId: "sm",
-          options: { bookingRules: {}, services: [], staff: [], resources: [] },
-        });
-      });
-
-      expect(screen.getByText("Booking form for sm")).toBeTruthy();
-      expect(mocks.loadOptions).toHaveBeenCalledTimes(1);
-    } finally {
-      vi.useRealTimers();
-    }
+    expect(await screen.findByText("Booking form for sm")).toBeTruthy();
+    expect(mocks.loadOptions).toHaveBeenCalledTimes(1);
   });
 
   it("retries a failed request once without repeatedly loading successful options", async () => {
@@ -152,7 +142,7 @@ describe("deferred Quick Booking options", () => {
     });
 
     expect(screen.queryByText("Booking form for sm")).toBeNull();
-    expect(screen.getByText("Loading booking options…")).toBeTruthy();
+    expect(screen.getByText("Loading booking workspace…")).toBeTruthy();
 
     await act(async () => {
       resolveMain({
@@ -179,7 +169,7 @@ describe("deferred Quick Booking options", () => {
     );
     expect(screen.getByText("Today ready")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "New booking" }));
-    expect(screen.getByText("Loading booking options…")).toBeTruthy();
+    expect(screen.getByText("Loading booking workspace…")).toBeTruthy();
 
     resolveOptions({
       branchId: "sm",
@@ -222,7 +212,7 @@ describe("deferred Quick Booking options", () => {
       <AdministrativeBookingModalProvider branchId="main" branchName="Main Spa"><Entry /></AdministrativeBookingModalProvider>
     );
     expect(screen.queryByText("Booking form for sm")).toBeNull();
-    expect(screen.getByText("Loading booking options…")).toBeTruthy();
+    expect(screen.getByText("Loading booking workspace…")).toBeTruthy();
     resolveMain({ branchId: "main", options: { bookingRules: {}, services: [], staff: [], resources: [] } });
     expect(await screen.findByText("Booking form for main")).toBeTruthy();
   });

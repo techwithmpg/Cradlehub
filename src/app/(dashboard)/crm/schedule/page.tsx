@@ -9,7 +9,6 @@ import { getBranchBusinessDate } from "@/lib/engine/slot-time";
 import { getSchedulingRules } from "@/lib/scheduling/rules/get-scheduling-rules";
 import { RetainedWorkspaceModule } from "@/components/features/dashboard/retained-workspace-provider";
 import { OperationsAssistantBridge } from "@/components/features/optimization/floating-operations-assistant";
-import { evaluateBranchSummarySafe } from "@/lib/optimization/auto-reevaluate";
 
 function getErrorMessage(error: unknown): string {
   if (error instanceof Error) return error.message;
@@ -43,7 +42,6 @@ export default async function CrmSchedulePage({
     resourcesResult,
     readiness,
     schedulingRules,
-    optResult,
   ] = await Promise.all([
     getDailySchedule({ branchId, date: selectedDate })
       .then((data) => ({ data, error: null }))
@@ -70,13 +68,6 @@ export default async function CrmSchedulePage({
       .order("sort_order"),
     getCrmReadinessCached(branchId).catch(() => null),
     getSchedulingRules(branchId).catch(() => null),
-    evaluateBranchSummarySafe({
-      branchId,
-      branchName,
-      date: selectedDate,
-      syncAlerts: false,
-      timeoutMs: 2200,
-    }),
   ]);
   const staffRows = dailyScheduleResult.data;
 
@@ -84,7 +75,7 @@ export default async function CrmSchedulePage({
     <RetainedWorkspaceModule moduleId="crm-schedule">
       <div className="space-y-4">
         <OperationsAssistantBridge context="schedule"
-          initialSummary={optResult.summary}
+          initialSummary={null}
           branchId={branchId}
           date={selectedDate}
         />

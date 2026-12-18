@@ -359,8 +359,10 @@ export function PersistentOperationsAssistant({
   const onAfterMutation = bridge.onAfterMutation;
   const onSummaryChange = bridge.onSummaryChange;
 
+  const [isOpen, setIsOpen] = useState(false);
   const { summary, isPending, busyActionKey, runManualCheck, applyRecommendedAction } =
     useCrmOptimizationAssistant({
+      enabled: isOperationalRoute && isOpen,
       initialSummary: bridge.initialSummary ?? null,
       branchId,
       date,
@@ -371,8 +373,6 @@ export function PersistentOperationsAssistant({
   useEffect(() => {
     onSummaryChange?.(summary);
   }, [onSummaryChange, summary]);
-
-  const [isOpen, setIsOpen] = useState(false);
   const [promptInput, setPromptInput] = useState("");
   const [filterQuery, setFilterQuery] = useState("");
   const [assistantNote, setAssistantNote] = useState<string | null>(null);

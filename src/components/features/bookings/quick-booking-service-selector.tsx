@@ -63,7 +63,7 @@ export function QuickBookingServiceSelector({
   useEffect(() => {
     const updateCount = () => {
       const width = carouselRef.current?.clientWidth || window.innerWidth;
-      setVisibleCount(width >= 760 ? 4 : width >= 520 ? 3 : width >= 340 ? 2 : 1);
+      setVisibleCount(width >= 920 ? 4 : width >= 540 ? 3 : width >= 340 ? 2 : 1);
     };
     updateCount();
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(updateCount);
@@ -130,113 +130,82 @@ export function QuickBookingServiceSelector({
   }
 
   return (
-    <div className="min-w-0 space-y-1.5">
-      <div className="flex items-center gap-2">
-        <label htmlFor={searchId} className="shrink-0 text-xs font-bold text-[var(--cs-text)]">
-          Service
-        </label>
-        <div className="relative min-w-0 flex-1">
+    <div className="min-w-0 space-y-2.5">
+      {/* Search + Category Filter Row */}
+      <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
+        <div className="relative min-w-0 lg:w-72 lg:shrink-0">
           <Search
-            size={15}
-            className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--cs-text-muted)]"
+            size={14}
+            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-stone-400"
           />
           <input
             id={searchId}
             type="search"
+            aria-label="Search all services"
             value={query}
             onChange={(event) => {
               setQuery(event.target.value);
               setOffset(0);
             }}
             disabled={disabled}
-            placeholder="Search all services"
-            className="h-8 w-full rounded-lg border border-[var(--cs-border)] bg-white pl-8 pr-3 text-xs outline-none focus:border-[#006044] focus:ring-2 focus:ring-[#006044]/20"
+            placeholder="Search services…"
+            className="h-9 w-full rounded-lg border border-stone-200 bg-stone-50/70 pl-8.5 pr-14 text-xs text-stone-900 outline-none transition placeholder:text-stone-400 focus:border-[#006044] focus:bg-white focus:ring-2 focus:ring-[#006044]/10"
           />
+          <span
+            className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] font-medium text-stone-400 tabular-nums"
+            role="status"
+            aria-live="polite"
+          >
+            {filteredServices.length
+              ? `${currentOffset + 1}–${currentOffset + visibleServices.length}/${filteredServices.length}`
+              : "0"}
+          </span>
         </div>
-        <span
-          className="shrink-0 text-[11px] text-[var(--cs-text-muted)]"
-          role="status"
-          aria-live="polite"
-        >
-          {filteredServices.length
-            ? `${currentOffset + 1}–${currentOffset + visibleServices.length} of ${filteredServices.length}`
-            : "0 services"}
-        </span>
-      </div>
 
-      <select
-        aria-label="Service category"
-        value={categoryId || ""}
-        onChange={(event) => changeCategory(event.target.value || null)}
-        disabled={disabled}
-        className="h-8 w-full rounded-lg border border-[var(--cs-border)] bg-white px-2 text-xs text-[var(--cs-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#006044] sm:hidden"
-      >
-        <option value="">All service categories</option>
-        {categories.map((category) => (
-          <option key={category.id} value={category.id}>
-            {category.name}
-          </option>
-        ))}
-      </select>
-
-      <div
-        className="hidden min-w-0 items-center gap-1.5 sm:flex"
-        role="group"
-        aria-label="Service categories"
-      >
-        <button
-          type="button"
-          onClick={() => changeCategory(null)}
-          aria-pressed={!categoryId}
-          className={cn(
-            "h-6 shrink-0 rounded-full px-2.5 text-[11px] font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#006044]",
-            !categoryId ? "bg-[#006044] text-white" : "border border-[var(--cs-border)] bg-white"
-          )}
-        >
-          All
-        </button>
-        {categories.slice(0, 4).map((category) => (
-          <button
-            key={category.id}
-            type="button"
-            onClick={() => changeCategory(category.id)}
-            aria-pressed={categoryId === category.id}
-            className={cn(
-              "h-6 min-w-0 max-w-36 shrink-0 truncate rounded-full px-2.5 text-[11px] font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#006044]",
-              categoryId === category.id
-                ? "bg-[#006044] text-white"
-                : "border border-[var(--cs-border)] bg-white"
-            )}
-            title={category.name}
+        {categories.length > 0 ? (
+          <div
+            className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto pb-0.5"
+            role="group"
+            aria-label="Service categories"
           >
-            {category.name}
-          </button>
-        ))}
-        {categories.length > 4 ? (
-          <select
-            aria-label="More service categories"
-            value={
-              categoryId && categories.slice(4).some((category) => category.id === categoryId)
-                ? categoryId
-                : ""
-            }
-            onChange={(event) => changeCategory(event.target.value || null)}
-            disabled={disabled}
-            className="h-6 min-w-0 max-w-40 rounded-full border border-[var(--cs-border)] bg-white px-2 text-[11px] text-[var(--cs-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#006044]"
-          >
-            <option value="">More categories</option>
-            {categories.slice(4).map((category) => (
-              <option key={category.id} value={category.id}>
+            <button
+              type="button"
+              onClick={() => changeCategory(null)}
+              aria-pressed={!categoryId}
+              className={cn(
+                "h-8 shrink-0 whitespace-nowrap rounded-lg px-3 text-xs font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#006044]",
+                !categoryId
+                  ? "bg-stone-900 text-white"
+                  : "bg-stone-100/80 text-stone-600 hover:bg-stone-200/70 hover:text-stone-900"
+              )}
+            >
+              All ({services.length})
+            </button>
+            {categories.map((category) => (
+              <button
+                key={category.id}
+                type="button"
+                onClick={() => changeCategory(category.id)}
+                aria-pressed={categoryId === category.id}
+                className={cn(
+                  "h-8 shrink-0 whitespace-nowrap rounded-lg px-3 text-xs font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#006044]",
+                  categoryId === category.id
+                    ? "bg-stone-900 text-white"
+                    : "bg-stone-100/80 text-stone-600 hover:bg-stone-200/70 hover:text-stone-900"
+                )}
+                title={category.name}
+              >
                 {category.name}
-              </option>
+              </button>
             ))}
-          </select>
+          </div>
         ) : null}
       </div>
 
+      {/* Service Cards Grid */}
       <div
         ref={carouselRef}
-        className="flex min-w-0 items-stretch gap-1.5"
+        className="flex min-w-0 items-stretch gap-2"
         aria-label="Service choices"
       >
         <button
@@ -244,12 +213,13 @@ export function QuickBookingServiceSelector({
           onClick={() => setOffset(Math.max(0, currentOffset - visibleCount))}
           disabled={disabled || currentOffset === 0}
           aria-label="Previous services"
-          className="grid w-7 shrink-0 place-items-center rounded-lg border border-[var(--cs-border)] bg-white text-[#006044] disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#006044]"
+          className="grid w-8 shrink-0 place-items-center rounded-xl border border-stone-200 bg-white text-stone-600 transition hover:border-stone-300 hover:bg-stone-50 disabled:opacity-30 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#006044]"
         >
-          <ChevronLeft size={17} />
+          <ChevronLeft size={16} />
         </button>
+
         <div
-          className="grid min-w-0 flex-1 gap-1.5"
+          className="grid min-w-0 flex-1 gap-2.5"
           style={{ gridTemplateColumns: `repeat(${visibleCount}, minmax(0, 1fr))` }}
         >
           {visibleServices.length ? (
@@ -265,15 +235,15 @@ export function QuickBookingServiceSelector({
                   aria-pressed={selected}
                   aria-label={`${service.name}, ${formatServiceDuration(service.durationMinutes)}, ${formatCurrency(service.price)}`}
                   className={cn(
-                    "flex min-h-16 min-w-0 items-center gap-1.5 rounded-lg border p-1.5 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#006044]",
+                    "group relative flex min-h-[76px] min-w-0 items-center gap-3 rounded-xl border p-2.5 text-left transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#006044]",
                     selected
-                      ? "border-[#006044] bg-[#f0f8f3] ring-1 ring-[#006044]/30"
-                      : "border-[var(--cs-border)] bg-white hover:border-[#006044]",
-                    atLimit && "opacity-50"
+                      ? "border-[#006044] bg-[#f2f9f5] ring-1 ring-[#006044]/20"
+                      : "border-stone-200/90 bg-white hover:border-stone-300 hover:bg-stone-50/70",
+                    atLimit && "opacity-45"
                   )}
                 >
-                  <span className="relative grid size-11 shrink-0 place-items-center overflow-hidden rounded-md bg-[var(--cs-sand-mist)] text-[#006044]">
-                    <Sparkles size={15} />
+                  <span className="relative grid size-12 shrink-0 place-items-center overflow-hidden rounded-lg bg-stone-100 text-[#006044]">
+                    <Sparkles size={16} />
                     {service.imageUrl ? (
                       <img
                         src={service.imageUrl}
@@ -300,58 +270,74 @@ export function QuickBookingServiceSelector({
                   </span>
                   <span className="min-w-0 flex-1">
                     <span
-                      className="block truncate text-xs font-bold text-[var(--cs-text)]"
+                      className="block truncate text-xs font-semibold text-stone-900"
                       title={service.name}
                     >
                       {service.name}
                     </span>
                     {service.description ? (
                       <span
-                        className="block truncate text-[10px] text-[var(--cs-text-muted)]"
+                        className="mt-0.5 block truncate text-[11px] text-stone-500"
                         title={service.description}
                       >
                         {service.description}
                       </span>
                     ) : null}
-                    <span className="block truncate text-[11px] text-[var(--cs-text-muted)]">
-                      {formatServiceDuration(service.durationMinutes)}
-                    </span>
-                    <span className="block text-xs font-bold text-[var(--cs-text)]">
-                      {formatCurrency(service.price)}
+                    <span className="mt-1.5 flex items-center gap-1.5 text-xs tabular-nums">
+                      <span className="font-bold text-stone-900">
+                        {formatCurrency(service.price)}
+                      </span>
+                      <span className="text-stone-300">·</span>
+                      <span className="text-stone-500">
+                        {formatServiceDuration(service.durationMinutes)}
+                      </span>
                     </span>
                   </span>
-                  {selected ? <Check size={15} className="shrink-0 text-[#006044]" /> : null}
+                  {selected ? (
+                    <span className="grid size-5 shrink-0 place-items-center rounded-full bg-[#006044] text-white">
+                      <Check size={12} />
+                    </span>
+                  ) : null}
                 </button>
               );
             })
           ) : (
-            <div className="flex min-h-16 items-center justify-center rounded-lg border border-dashed border-[var(--cs-border)] px-2 text-xs text-[var(--cs-text-muted)]">
-              No services match this search or category.
+            <div className="col-span-full flex min-h-[76px] items-center justify-center rounded-xl border border-dashed border-stone-200 bg-stone-50/50 px-3 text-xs text-stone-500">
+              No services match your search or category.
             </div>
           )}
         </div>
+
         <button
           type="button"
           onClick={() => setOffset(Math.min(maxOffset, currentOffset + visibleCount))}
           disabled={disabled || currentOffset >= maxOffset}
           aria-label="Next services"
-          className="grid w-7 shrink-0 place-items-center rounded-lg border border-[var(--cs-border)] bg-white text-[#006044] disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#006044]"
+          className="grid w-8 shrink-0 place-items-center rounded-xl border border-stone-200 bg-white text-stone-600 transition hover:border-stone-300 hover:bg-stone-50 disabled:opacity-30 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#006044]"
         >
-          <ChevronRight size={17} />
+          <ChevronRight size={16} />
         </button>
       </div>
-      {selectedServices.length ? (
-        <div className="flex flex-wrap items-center gap-1" aria-label="Selected services">
+
+      {/* Selected Services Pill Bar */}
+      {selectedServices.length > 0 ? (
+        <div
+          className="flex flex-wrap items-center gap-2 rounded-xl border border-stone-200 bg-stone-50/80 px-3 py-2"
+          aria-label="Selected services"
+        >
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-stone-400">
+            Selected
+          </span>
           {selectedServices.map((service) => (
             <div
               key={service.id}
-              className="flex h-7 min-w-0 items-center gap-1 rounded-lg border border-[#006044]/20 bg-[#f0f8f3] pl-2 pr-1 text-xs"
+              className="flex h-7 min-w-0 items-center gap-1.5 rounded-lg border border-stone-200 bg-white pl-2.5 pr-1 text-xs shadow-2xs"
             >
-              <span className="max-w-24 truncate font-semibold" title={service.name}>
+              <span className="max-w-44 truncate font-medium text-stone-900" title={service.name}>
                 {service.name}
               </span>
               {durationPresentation === "guest-buttons" ? (
-                <span className="text-[11px]">
+                <span className="text-[11px] text-stone-500">
                   {formatServiceDuration(service.durationMinutes)}
                 </span>
               ) : service.durationPolicy === "extendable" && branchId ? (
@@ -368,13 +354,13 @@ export function QuickBookingServiceSelector({
                   onClick={() => onAdjust(service)}
                   disabled={disabled}
                   title="Adjust duration"
-                  className="inline-flex items-center gap-0.5 rounded border border-[var(--cs-border)] px-1 text-[11px]"
+                  className="inline-flex items-center gap-0.5 rounded border border-stone-200 px-1 text-[11px]"
                 >
                   <span>{formatServiceDuration(service.durationMinutes)}</span>
                   <ChevronDown size={11} />
                 </button>
               ) : (
-                <span className="text-[11px]">
+                <span className="text-[11px] text-stone-500">
                   {formatServiceDuration(service.durationMinutes)}
                 </span>
               )}
@@ -383,33 +369,37 @@ export function QuickBookingServiceSelector({
                 onClick={() => toggleService(service.id)}
                 disabled={disabled}
                 aria-label={`Remove ${service.name}`}
-                className="grid size-5 place-items-center rounded hover:bg-[#006044]/10 focus-visible:outline-2 focus-visible:outline-[#006044]"
+                className="grid size-5 place-items-center rounded text-stone-400 hover:bg-red-50 hover:text-red-600 focus-visible:outline-2 focus-visible:outline-[#006044]"
               >
                 <X size={12} />
               </button>
             </div>
           ))}
-          <span className="ml-auto whitespace-nowrap text-[11px] font-semibold text-[var(--cs-text)]">
-            {formatServiceDuration(selectedMinutes)} · {formatCurrency(selectedPrice)}
-          </span>
-          <button
-            type="button"
-            onClick={() => onChange([])}
-            disabled={disabled}
-            aria-label="Clear selected services"
-            className="grid size-6 place-items-center rounded text-[var(--cs-text-muted)] hover:text-red-600 focus-visible:outline-2 focus-visible:outline-[#006044]"
-          >
-            <Trash2 size={13} />
-          </button>
+          <div className="ml-auto flex items-center gap-2.5 pl-2">
+            <span className="whitespace-nowrap text-xs font-semibold text-stone-800 tabular-nums">
+              {formatServiceDuration(selectedMinutes)} · {formatCurrency(selectedPrice)}
+            </span>
+            <button
+              type="button"
+              onClick={() => onChange([])}
+              disabled={disabled}
+              aria-label="Clear selected services"
+              title="Clear selected services"
+              className="grid size-6 place-items-center rounded text-stone-400 hover:bg-red-50 hover:text-red-600 focus-visible:outline-2 focus-visible:outline-[#006044]"
+            >
+              <Trash2 size={13} />
+            </button>
+          </div>
         </div>
       ) : null}
+
       {Number.isFinite(maxServices) && selectedServiceIds.length >= maxServices ? (
-        <p className="text-[11px] text-[var(--cs-warning-text)]">
+        <p className="text-xs text-amber-700">
           Maximum {maxServices} services per guest.
         </p>
       ) : null}
       {error ? (
-        <p role="alert" className="text-xs font-medium text-[var(--cs-error-text)]">
+        <p role="alert" className="text-xs font-medium text-red-600">
           {error}
         </p>
       ) : null}

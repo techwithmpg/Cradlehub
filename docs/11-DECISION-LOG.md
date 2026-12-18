@@ -1,5 +1,17 @@
 # Decision Log
 
+## CRM loading and navigation performance — 2026-12-18
+
+| ID | Status | Execution and verification boundary |
+| --- | --- | --- |
+| CRM-PERF-001 | LOCAL CHECKS PASS / AUTHENTICATED TIMING UNVERIFIED | On the existing dirty `fix/attendance-schedule-auto-recovery` root worktree, removed CRM eager route prefetching; deferred Quick Booking code/options until modal use with in-flight reuse and branch-safe caching; removed Today, Bookings and Schedule SSR optimizer waits; made the floating assistant fetch/subscribe only while open and coalesced invalidations, with duplicate background consumers disabled and explicit checks retained. TypeScript, scoped ESLint, scoped diff check, and 3 focused Vitest files / 11 tests pass. Preview compilation returned HTTP 200 for `/` and `/login`, plus expected unauthenticated 307 redirects for Today, Bookings and Schedule. No authenticated timing, production-performance or full booking acceptance is claimed. No commit, push, deployment, SQL or business-data mutation occurred. |
+
+## Root booking-form JSX repair — 2026-12-18
+
+| ID | Status | Execution and verification boundary |
+| --- | --- | --- |
+| BOOKING-JSX-001 | LOCAL TURBOPACK COMPILE PASS / EXISTING TEST MISMATCHES OPEN | On the pre-existing dirty `fix/attendance-schedule-auto-recovery` root worktree, repaired only the empty Home Service address conditional in `src/components/features/bookings/quick-booking-form.tsx` by restoring its precise-location guidance paragraph. Preserved all surrounding edits. TypeScript, scoped ESLint, HTTP 200 `/`, and unauthenticated `/crm/bookings` 307 login redirect pass; browser inspection shows no build-error or missing-Supabase dialog. Three focused legacy booking-form suites produced 10 passes / 23 failures tied to the existing extensive form redesign and its old guest-region expectations; full booking acceptance remains unverified. No commit, push, deployment, SQL or business-data mutation occurred. |
+
 ## RC-06 final acceptance — read authorization policy (2026-12-13)
 
 | ID | Status | Owner-approved business decision and execution boundary |
