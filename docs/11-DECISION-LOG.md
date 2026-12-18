@@ -1,5 +1,11 @@
 # Decision Log
 
+## Owner-authorized CRM local main integration — 2026-12-18
+
+| ID | Status | Execution and verification boundary |
+| --- | --- | --- |
+| CRM-PERF-002 | LOCAL MAIN INTEGRATED / FULL BOOKING ACCEPTANCE UNVERIFIED | Owner authorized merging all current root work into local `main` only. Local `main` fast-forwarded from `76cf5ae6143ba10dc432bf518538f81a6b59088d` through accepted `origin/main` `c89287c61d5bc9f669beab2d36cf4439d82855d0` to `766089b60e5df2454d85def253b3a24fc2313f8f`, incorporating root implementation `3b1265c781728ffecd80fd26144ace674b3de6c2`. Normal and reschedule bookings use the root Quick Booking redesign; pending-request and rebooking recovery retain the modular `CrmBookingWorkspace`, and both workspaces are dynamically imported. TypeScript, scoped ESLint, staged diff check, and 5 focused Vitest files / 27 tests pass at the reconciled head. Authenticated navigation timing, production performance and full booking acceptance are not claimed; the legacy booking-form mismatches (10 passes / 23 failures) remain open under `BOOKING-JSX-001`. The untracked `.gate32-release-476bedbf/` directory remains excluded. No remote push, deployment, SQL or business-data mutation occurred. |
+
 ## CRM loading and navigation performance — 2026-12-18
 
 | ID | Status | Execution and verification boundary |
