@@ -4,7 +4,7 @@ import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks=vi.hoisted(()=>({save:vi.fn(),list:vi.fn(),create:vi.fn(),saved:vi.fn(),reschedule:vi.fn(),openModal:vi.fn()}));
 vi.mock("server-only",()=>({}));
-vi.mock("next/navigation",()=>({useRouter:()=>({push:vi.fn(),refresh:vi.fn()})}));
+vi.mock("next/navigation",()=>({useRouter:()=>({push:vi.fn(),refresh:vi.fn()}),usePathname:()=>"/crm/today"}));
 vi.mock("sonner",()=>({toast:{success:vi.fn(),error:vi.fn(),warning:vi.fn()}}));
 vi.mock("@/lib/actions/pending-booking-requests",()=>({savePendingBookingRequestAction:mocks.save,listPendingBookingRequestsAction:mocks.list}));
 vi.mock("@/components/features/bookings/booking-modal/booking-modal-provider",()=>({useAdministrativeBookingModal:()=>({branchId:"22222222-2222-4222-8222-222222222222",openBookingModal:mocks.openModal})}));
@@ -137,6 +137,26 @@ describe("CRM durable intake and recovery",()=>{
     }));
     unmount();
   });
+  it("docks pending requests outside the workspace and reveals details only on demand",async()=>{
+    vi.stubGlobal("matchMedia",vi.fn(()=>({matches:true,addEventListener:vi.fn(),removeEventListener:vi.fn()})));
+    const dock=document.createElement("div");
+    dock.id="crm-pending-requests-dock";
+    document.body.appendChild(dock);
+    mocks.list.mockResolvedValue({ok:true,requests:[{
+      id:"docked-request",branchId:branch,revision:1,status:"pending" as const,dependencies:["arrangement" as const],updatedAt:"2026-12-14T00:00:00Z",confirmedOrderId:null,
+      input:{branchId:branch,fullName:"Docked Pending",phone:"09171234567",serviceIds:[service],date:"2027-01-10",startTime:"10:07:00",type:"walkin" as const,crmBookingMode:"phone" as const},
+    }],totalCount:1,hasMore:false});
+    try {
+      render(<PendingBookingRequests />);
+      const trigger=await screen.findByRole("button",{name:"1 pending customer request"});
+      expect(dock.contains(trigger)).toBe(true);
+      expect(screen.queryByText("Docked Pending")).toBeNull();
+      fireEvent.click(trigger);
+      expect(await screen.findByText("Docked Pending")).toBeTruthy();
+    } finally {
+      dock.remove();
+    }
+  });
   it("paginates older pending customer requests cleanly without truncating beyond page size",async()=>{
     const makeItem=(id:string,fullName:string)=>({
       id,branchId:branch,revision:1,status:"pending" as const,dependencies:["arrangement" as const],updatedAt:"2026-12-14T00:00:00Z",confirmedOrderId:null,
@@ -145,8 +165,11 @@ describe("CRM durable intake and recovery",()=>{
     mocks.list.mockResolvedValueOnce({ok:true,requests:[makeItem("req-1","First Pending")],totalCount:2,hasMore:true});
     mocks.list.mockResolvedValueOnce({ok:true,requests:[makeItem("req-2","Older Pending")],totalCount:2,hasMore:false});
     render(<PendingBookingRequests />);
+    const trigger = await screen.findByRole("button", { name: /pending customer requests/i });
+    expect(screen.queryByText(/First Pending/)).toBeNull();
+    fireEvent.click(trigger);
     await waitFor(()=>{expect(screen.getByText(/First Pending/)).toBeTruthy();});
-    expect(screen.getByText(/\(1 of 2\)/)).toBeTruthy();
+    expect(screen.getByText("Showing 1 of 2")).toBeTruthy();
     fireEvent.click(screen.getByRole("button",{name:"Load older requests"}));
     await waitFor(()=>{expect(screen.getByText(/Older Pending/)).toBeTruthy();});
     expect(mocks.list).toHaveBeenLastCalledWith({limit:50,offset:1});

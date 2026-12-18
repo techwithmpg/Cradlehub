@@ -56,6 +56,7 @@ import {
   resolveWorkspaceModule,
   type RetainedWorkspace,
 } from "@/components/features/dashboard/workspace-retention-policy";
+import { usePrefetchOnHover } from "@/components/features/workspace/workspace-route-prefetcher";
 
 const ICON_MAP: Record<
   string,
@@ -217,24 +218,32 @@ function NavLink({
   const router = useRouter();
   const isActive = isNavActive(item, pathname, search);
   const isSystem = variant === "system";
-  const canPrefetch = prefetchOnHover && !item.href.startsWith("/crm/");
+  const isCrmRoute = item.href === "/crm" || item.href.startsWith("/crm/");
+  const prefetchCrmRoute = usePrefetchOnHover(item.href);
 
-  const handleMouseEnter = useCallback(() => {
-    if (!canPrefetch) return;
+  const handleNavigationIntent = useCallback(() => {
+    if (!prefetchOnHover || isActive) return;
+    if (isCrmRoute) {
+      // Keep CRM viewport prefetch disabled, but warm the full route when the
+      // operator shows navigation intent. The shared hook respects Data Saver.
+      prefetchCrmRoute();
+      return;
+    }
     try {
       router.prefetch(item.href);
     } catch {
       // Best-effort prefetch.
     }
-  }, [canPrefetch, router, item.href]);
+  }, [isActive, isCrmRoute, item.href, prefetchCrmRoute, prefetchOnHover, router]);
 
   return (
     <Link
       href={item.href}
-      prefetch={canPrefetch}
+      prefetch={prefetchOnHover && !isCrmRoute}
       onClick={onNav}
-      onMouseEnter={handleMouseEnter}
-      onFocus={handleMouseEnter}
+      onPointerDown={handleNavigationIntent}
+      onMouseEnter={handleNavigationIntent}
+      onFocus={handleNavigationIntent}
       style={{
         display: "flex",
         alignItems: "center",

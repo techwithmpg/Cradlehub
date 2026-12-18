@@ -1,5 +1,11 @@
 # Decision Log
 
+## CRM pending-request overlay and cold-route intent warmup — 2026-12-18
+
+| ID | Status | Execution and verification boundary |
+| --- | --- | --- |
+| CRM-PERF-003 | LOCAL CHECKS PASS / AUTHENTICATED ACCEPTANCE PENDING | On owner-authorized local `main`, moved the duplicated pending-request lists out of Today and Bookings into one compact header count and anchored popover. Refresh, request resume and older-request pagination remain available without moving the workspace. The request query and listeners run only on Today and Bookings. CRM links retain `prefetch={false}` for viewport/background work but use the existing Data Saver-aware full-route prefetch on hover, focus and pointer intent; active routes are skipped. Next.js enables route prefetch in production, so local timing or production performance is not claimed. TypeScript, scoped ESLint, diff check and 7 focused Vitest files / 31 tests pass. Signed-out Today and Bookings preview checks reach the expected login redirect; authenticated visual acceptance and timing remain pending. Google sign-in is unchanged per the latest owner instruction. No remote push, deployment, SQL or business-data mutation occurred. |
+
 ## Owner-authorized CRM local main integration — 2026-12-18
 
 | ID | Status | Execution and verification boundary |

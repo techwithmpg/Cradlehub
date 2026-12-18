@@ -106,6 +106,8 @@ export function Header({
           style={{ width: 1, height: 16, background: "var(--cs-border)", margin: "0 2px" }}
         />
 
+        <div id="crm-pending-requests-dock" className="flex shrink-0 empty:hidden" />
+
         <NotificationBell
           role={role}
           userId={userId}
