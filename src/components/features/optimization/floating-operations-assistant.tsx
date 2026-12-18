@@ -197,6 +197,11 @@ export type OperationsAssistantBridgeProps = {
   onSummaryChange?: (summary: TieredCrmOperationsSummary | null) => void;
 };
 
+export type DockedOperationalAlertsState = {
+  events: readonly unknown[];
+  cards: readonly ReactNode[];
+};
+
 type BridgeState = {
   context?: OperationsAssistantContext;
   initialSummary?: TieredCrmOperationsSummary | null;
@@ -211,12 +216,20 @@ type BridgeState = {
 type OperationsAssistantStoreValue = {
   defaultBranchId?: string;
   bridge: BridgeState;
+  dockedAlerts: DockedOperationalAlertsState | null;
 };
 
 const OperationsAssistantStoreContext = createContext<OperationsAssistantStoreValue | null>(null);
 const OperationsAssistantSetterContext = createContext<React.Dispatch<
   React.SetStateAction<BridgeState>
 > | null>(null);
+const OperationalAlertsSetterContext = createContext<React.Dispatch<
+  React.SetStateAction<DockedOperationalAlertsState | null>
+> | null>(null);
+
+export function useRegisterOperationalAlerts() {
+  return useContext(OperationalAlertsSetterContext);
+}
 
 export function OperationsAssistantProvider({
   branchId,
@@ -226,22 +239,26 @@ export function OperationsAssistantProvider({
   children: ReactNode;
 }) {
   const [bridge, setBridge] = useState<BridgeState>({});
+  const [dockedAlerts, setDockedAlerts] = useState<DockedOperationalAlertsState | null>(null);
 
   const value = useMemo<OperationsAssistantStoreValue>(
     () => ({
       defaultBranchId: branchId,
       bridge,
+      dockedAlerts,
     }),
-    [branchId, bridge]
+    [branchId, bridge, dockedAlerts]
   );
 
   return (
-    <OperationsAssistantSetterContext.Provider value={setBridge}>
+    <OperationalAlertsSetterContext.Provider value={setDockedAlerts}>
+      <OperationsAssistantSetterContext.Provider value={setBridge}>
       <OperationsAssistantStoreContext.Provider value={value}>
         {children}
         <PersistentOperationsAssistant />
       </OperationsAssistantStoreContext.Provider>
     </OperationsAssistantSetterContext.Provider>
+    </OperationalAlertsSetterContext.Provider>
   );
 }
 
@@ -351,6 +368,7 @@ export function PersistentOperationsAssistant({
   const isOperationalRoute = isAllowedOperationsPath(pathname);
   const store = useContext(OperationsAssistantStoreContext);
   const bridge = store?.bridge ?? {};
+  const dockedAlerts = store?.dockedAlerts ?? null;
   const context: OperationsAssistantContext = bridge.context ?? deriveContextFromPathname(pathname);
   const branchId = bridge.branchId ?? store?.defaultBranchId;
   const date = bridge.date;
@@ -404,7 +422,8 @@ export function PersistentOperationsAssistant({
     });
   }, [allFindings, filterQuery]);
 
-  const activeCount = allFindings.length;
+  const dockedCount = dockedAlerts?.cards.length ?? 0;
+  const activeCount = allFindings.length + dockedCount;
   const oppCount =
     summary?.status === "unavailable" ? 0 : (summary?.quietOpportunities.length ?? 0);
   const badgeCount = activeCount > 0 ? activeCount : oppCount;
@@ -575,7 +594,7 @@ export function PersistentOperationsAssistant({
               </div>
             )}
 
-            {summary && !isUnavailable && visibleFindings.length === 0 && (
+            {summary && !isUnavailable && visibleFindings.length === 0 && dockedCount === 0 && (
               <div className="rounded-2xl border border-[#DCE9E0] bg-white p-4 text-xs shadow-2xs">
                 <div className="flex items-center gap-2 font-bold text-[#155A33]">
                   <CheckCircle2 className="size-4 shrink-0" />
@@ -590,6 +609,19 @@ export function PersistentOperationsAssistant({
                     ? "Clear the filter above or run a fresh optimizer check."
                     : "Schedules, rooms, and Home Service routes align with branch rules."}
                 </p>
+              </div>
+            )}
+
+                        {dockedAlerts && dockedAlerts.cards.length > 0 && (
+              <div className="space-y-2 rounded-2xl border border-[#DCE6DF] bg-white p-3 shadow-2xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#155A33]">
+                    Operational Alerts ({dockedAlerts.cards.length})
+                  </span>
+                </div>
+                <div className="space-y-2 [&>*]:!m-0 [&>*]:!rounded-xl [&>*]:!shadow-none">
+                  {dockedAlerts.cards}
+                </div>
               </div>
             )}
 
@@ -835,3 +867,4 @@ export function FloatingOperationsAssistant(props: OperationsAssistantBridgeProp
     </OperationsAssistantProvider>
   );
 }
+

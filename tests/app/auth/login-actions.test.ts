@@ -42,7 +42,7 @@ function loginFormData() {
 }
 
 beforeEach(() => {
-  mocks.signInWithPassword.mockResolvedValue({ error: new Error("invalid") });
+  mocks.signInWithPassword.mockResolvedValue({ data: { user: null }, error: new Error("invalid") });
   mocks.createClient.mockResolvedValue({
     auth: {
       signInWithPassword: mocks.signInWithPassword,
@@ -66,7 +66,8 @@ describe("loginAction", () => {
   it("returns a verified Provider sign-in to the in-scope Staff entry", async () => {
     const form = loginFormData();
     form.set("staffPwa", "1");
-    mocks.signInWithPassword.mockResolvedValue({ error: null });
+    mocks.signInWithPassword.mockResolvedValue({ data: { user: { id: "user-1" } }, error: null });
+    const getUser = vi.fn();
     mocks.getUserWorkspaceAccess.mockResolvedValue([{ key: "staff_portal" }]);
     mocks.resolveStaffPwaOperationalGroup.mockReturnValue("provider");
     const query = {
@@ -79,16 +80,19 @@ describe("loginAction", () => {
     };
     query.select.mockReturnValue(query);
     query.eq.mockReturnValue(query);
-    mocks.createClient.mockResolvedValue({
+    const client = {
       auth: {
         signInWithPassword: mocks.signInWithPassword,
-        getUser: vi.fn().mockResolvedValue({ data: { user: { id: "user-1" } } }),
+        getUser,
       },
       from: vi.fn().mockReturnValue(query),
-    });
+    };
+    mocks.createClient.mockResolvedValue(client);
 
     await loginAction({}, form);
 
+    expect(getUser).not.toHaveBeenCalled();
+    expect(mocks.getUserWorkspaceAccess).toHaveBeenCalledWith("user-1", { user: { id: "user-1" }, client });
     expect(mocks.redirect).toHaveBeenCalledWith("/staff/");
   });
 });

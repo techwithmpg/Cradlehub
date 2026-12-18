@@ -10,11 +10,30 @@ export const metadata: Metadata = {
   appleWebApp: { capable: true, title: "Cradle Hub", statusBarStyle: "black-translucent" },
 };
 
-export default function StaffPwaLoginPage() {
+type StaffLoginSearchParams = Promise<Record<string, string | string[] | undefined>>;
+
+function getSearchParam(value: string | string[] | undefined): string | null {
+  if (Array.isArray(value)) return value[0] ?? null;
+  return value ?? null;
+}
+
+export default async function StaffPwaLoginPage({
+  searchParams,
+}: {
+  searchParams?: StaffLoginSearchParams;
+}) {
+  const params = searchParams ? await searchParams : {};
+
   return (
     <>
       <StaffServiceWorkerRegistration />
-      <LoginForm passwordUpdated={false} staffPwa />
+      <LoginForm
+        passwordUpdated={getSearchParam(params.passwordUpdated) === "true"}
+        returnTo={getSearchParam(params.returnTo)}
+        loggedOut={getSearchParam(params.loggedOut) === "1"}
+        authError={getSearchParam(params.authError)}
+        staffPwa
+      />
     </>
   );
 }

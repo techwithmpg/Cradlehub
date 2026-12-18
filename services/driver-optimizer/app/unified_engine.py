@@ -990,7 +990,10 @@ def evaluate_unified_operations(
                     assistant_tier="persistent_action_required",
                 )
             )
-        if b.driver_id and b.tracking_status in ("in_route", "ready"):
+        if b.driver_id and (
+            b.tracking_status in ("in_route", "travel_started")
+            or b.booking_progress_status == "travel_started"
+        ):
             drv = next((d for d in request.drivers if d.driver_id == b.driver_id), None)
             if drv:
                 gps_issue: str | None = None

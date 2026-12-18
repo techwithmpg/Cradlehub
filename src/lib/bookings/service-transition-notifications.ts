@@ -27,10 +27,16 @@ export async function publishServiceTransition(input: {
   actorStaffId: string | null;
   transition: Transition;
 }): Promise<void> {
-  const { data, error } = await createAdminClient().from("bookings")
-    .select(`id, branch_id, staff_id, resource_id, type, delivery_type, booking_progress_status, session_started_at, session_completed_at, session_completion_source,
-      customers(full_name), booking_attendees!attendee_id(display_name), services(name)`)
-    .eq("id", input.bookingId).eq("branch_id", input.branchId).maybeSingle();
+  const admin = createAdminClient();
+  const [{ data, error }, actorRes] = await Promise.all([
+    admin.from("bookings")
+      .select(`id, branch_id, staff_id, resource_id, type, delivery_type, booking_progress_status, session_started_at, session_completed_at, session_completion_source, metadata,
+        customers(full_name), booking_attendees!attendee_id(display_name), services(name), staff:staff!bookings_staff_id_fkey(full_name, nickname)`)
+      .eq("id", input.bookingId).eq("branch_id", input.branchId).maybeSingle(),
+    input.actorStaffId
+      ? admin.from("staff").select("id, full_name, nickname, system_role, staff_type").eq("id", input.actorStaffId).maybeSingle()
+      : Promise.resolve({ data: null }),
+  ]);
   if (error || !data) {
     logError("service_transition.notification_lookup_failed", { bookingId: input.bookingId, error });
     return;
@@ -40,10 +46,47 @@ export async function publishServiceTransition(input: {
   const recipient = first(data.booking_attendees as Relation<{ display_name: string | null }>)?.display_name?.trim()
     || first(data.customers as Relation<{ full_name: string | null }>)?.full_name?.trim() || "Guest";
   const service = first(data.services as Relation<{ name: string | null }>)?.name?.trim() || "Service";
+  const assignedStaff = first(data.staff as Relation<{ full_name: string | null; nickname: string | null }>);
+  const actorStaff = actorRes.data;
+  const actorName =
+    actorStaff?.nickname?.trim() ||
+    actorStaff?.full_name?.trim() ||
+    assignedStaff?.nickname?.trim() ||
+    assignedStaff?.full_name?.trim() ||
+    null;
+  const isRemoteTherapistAction =
+    Boolean(input.actorStaffId) &&
+    Boolean(data.staff_id) &&
+    input.actorStaffId === data.staff_id;
+  const meta =
+    data.metadata && typeof data.metadata === "object" && !Array.isArray(data.metadata)
+      ? (data.metadata as Record<string, unknown>)
+      : {};
+  const startSource =
+    typeof meta.session_start_source === "string"
+      ? meta.session_start_source
+      : isRemoteTherapistAction
+        ? "staff_portal"
+        : "crm";
+  const startOriginTag =
+    startSource === "room_qr"
+      ? "via Room QR"
+      : isRemoteTherapistAction || startSource === "staff_portal"
+        ? "remotely via Therapist App"
+        : "by Front Desk";
+
   const automatic = input.transition === "completed" && data.session_completion_source === "auto_due";
-  const title = input.transition === "started" ? "Service Started"
-    : automatic ? "Service Completed Automatically" : "Service Completed";
-  const body = `${recipient} — ${service} · ${input.transition === "started" ? "Started" : "Completed"} at ${timeLabel(timestamp)}`;
+  const title =
+    input.transition === "started"
+      ? actorName && (isRemoteTherapistAction || startSource === "room_qr")
+        ? `${actorName} started service (${startOriginTag})`
+        : "Service Started"
+      : automatic
+        ? "Service Ended Automatically"
+        : actorName && (isRemoteTherapistAction || data.session_completion_source === "staff_manual")
+          ? `${actorName} completed service`
+          : "Service Completed";
+  const body = `${recipient} — ${service} · ${input.transition === "started" ? `Started ${startOriginTag}` : "Ended"} at ${timeLabel(timestamp)}`;
   const eventId = serviceTransitionEventId(input.transition, input.bookingId, timestamp);
   const common = {
     branchId: input.branchId,
@@ -162,3 +205,4 @@ export async function publishServiceTransition(input: {
     logError("service_transition.push_retry_failed", { bookingId: input.bookingId, error });
   }
 }
+

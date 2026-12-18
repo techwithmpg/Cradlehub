@@ -15,6 +15,15 @@ import {
   type CachedProxyStaff,
 } from "@/lib/auth/proxy-staff-cache";
 
+const SESSION_FREE_READS = new Set([
+  "/login",
+  "/staff/login",
+  "/manifest-staff.webmanifest",
+  "/sw.js",
+  "/staff-sw.js",
+  "/cradlehub-push-sw.js",
+]);
+
 const PROTECTED_PREFIXES = [
   "/owner",
   "/marketing",
@@ -66,6 +75,12 @@ export async function proxy(request: NextRequest) {
     }
     const { supabaseResponse } = await updateSession(request, requestHeaders);
     return supabaseResponse;
+  }
+
+  // These read-only responses do not use a session. Installed Chrome may
+  // request the manifest and worker while the first workspace page is loading.
+  if ((request.method === "GET" || request.method === "HEAD") && SESSION_FREE_READS.has(pathname)) {
+    return NextResponse.next({ request: { headers: requestHeaders } });
   }
 
   if (!isSupabaseConfigured()) {

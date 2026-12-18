@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import type { CrmTodaySnapshot } from "@/lib/queries/crm-today";
 import type { ReadinessIssue, ReadinessStatus } from "@/types/readiness";
 import { CradleFlowDashboard } from "./cradle-flow-dashboard";
@@ -178,6 +178,16 @@ export function CrmTodayShell({
 
   const activeData = data ?? fallbackOperationalData;
   const branchId = attendanceScanFeed.branchId ?? activeData.queueData[0]?.branch_id ?? null;
+
+  useEffect(() => {
+    const onStationChanged = () => {
+      void revalidate().catch(() => {});
+    };
+    window.addEventListener("cradlehub:station-assignment-changed", onStationChanged);
+    return () => {
+      window.removeEventListener("cradlehub:station-assignment-changed", onStationChanged);
+    };
+  }, [revalidate]);
 
   useWorkspaceEntityDelta(branchId, (delta) => {
     if (delta.kind === "booking.status_patched" || delta.kind === "booking.upserted") {

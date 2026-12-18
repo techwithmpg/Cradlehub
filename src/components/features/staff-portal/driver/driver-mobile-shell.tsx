@@ -62,7 +62,7 @@ export function DriverMobileShell({ staff, children, mode, identity }: DriverMob
   return (
     <MobileNavigationProgressProvider>
       <MobileRouteProgress />
-      {mode === "canonical" ? <DriverDispatchWakeListener /> : null}
+      {mode === "canonical" ? <DriverDispatchWakeListener staffId={staff.id} /> : null}
       {mode === "canonical" && identity ? (
         <StaffSafeMemoryProvider identity={identity}>{content}</StaffSafeMemoryProvider>
       ) : (

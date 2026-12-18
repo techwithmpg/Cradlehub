@@ -228,7 +228,7 @@ export async function getDriverRecommendationsAction(
 }
 
 const prospectiveDriverSchema = z.object({
-  branchId: z.string().uuid().optional(),
+  branchId: z.guid("Invalid branch identifier").optional(),
   bookingDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Valid booking date is required"),
   startTime: z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/, "Valid start time is required"),
   endTime: z

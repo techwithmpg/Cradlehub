@@ -24,6 +24,7 @@ import {
 import { createClient } from "@/lib/supabase/client";
 import { assignBookingDriverAction } from "@/lib/actions/driver-actions";
 import { CradleFlowFinancialEntry } from "@/components/features/crm/today/cradle-flow-financial-entry";
+import { useRegisterOperationalAlerts } from "@/components/features/optimization/floating-operations-assistant";
 
 type Presentation = {
   signature: string;
@@ -356,6 +357,13 @@ export function CrmOperationalAlertIsland({
   cards: readonly ReactNode[];
   fallback: () => ReactNode;
 }) {
+  const registerAlerts = useRegisterOperationalAlerts();
+  useEffect(() => {
+    if (!registerAlerts) return;
+    registerAlerts({ events, cards });
+    return () => registerAlerts(null);
+  }, [registerAlerts, events, cards]);
+  if (registerAlerts) return null;
   const entries = cards.map((card, index) => ({
     card,
     key: isValidElement(card) && card.key !== null ? String(card.key) : null,
@@ -749,3 +757,4 @@ export function CrmOperationalAlertIsland({
     </section>
   );
 }
+

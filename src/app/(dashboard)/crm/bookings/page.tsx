@@ -1,4 +1,5 @@
 import { getFrontDeskContext } from "@/lib/queries/crm-context";
+import { PendingBookingRequests } from "@/components/features/bookings/pending-booking-requests";
 import { CrmBookingsView } from "@/components/features/bookings/crm-bookings-view";
 import { updateBookingPaymentAction } from "@/app/(dashboard)/manager/bookings/actions";
 import { confirmBookingPaymentAction } from "./actions";
@@ -43,6 +44,7 @@ export default async function CrmBookingsPage({
 
   return (
     <RetainedWorkspaceModule moduleId="crm-bookings">
+      <PendingBookingRequests />
       <CrmBookingsView
         initialData={initialData}
         initialOptimizationSummary={null}

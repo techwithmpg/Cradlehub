@@ -12,11 +12,19 @@ vi.mock("@/lib/actions/administrative-booking", () => ({
 vi.mock("@/lib/actions/inhouse-booking", () => ({
   createInhouseBookingMultiAction: mocks.createBooking,
 }));
+vi.mock("@/lib/actions/pending-booking-requests", () => ({
+  savePendingBookingRequestAction: vi.fn(async (input: { requestId: string; expectedRevision: number }) => ({
+    ok: true,
+    id: input.requestId,
+    revision: Math.max(1, input.expectedRevision),
+    updatedAt: "2026-12-14T00:00:00Z",
+  })),
+}));
 vi.mock("@/lib/actions/attendance-queue", () => ({
   getAttendanceQueueSuggestionAction: async () => ({ success: true, suggestion: null }),
 }));
 
-import { QuickBookingForm } from "@/components/features/bookings/quick-booking-form";
+import { CrmBookingWorkspace as QuickBookingForm } from "@/components/features/bookings/booking-modal/crm-booking-workspace";
 
 const massageService = {
   id: "22222222-2222-4222-8222-222222222222",
@@ -126,7 +134,7 @@ describe("CRM Multi-Guest Booking Save Component Lifecycle", () => {
     fireEvent.click(guest2Region.getByRole("button", { name: /^Signature Facial,/ }));
 
     // Attempting Save is blocked
-    fireEvent.click(screen.getByRole("button", { name: "Save Booking" }));
+    fireEvent.click(screen.getByRole("button", { name: /^(Confirm booking|Confirm \d+ guest\(s\)|Save Booking)$/i }));
     expect(mocks.createBooking).not.toHaveBeenCalled();
     expect(screen.getAllByText(/Exact therapist allocation is unsupported for group bookings/i).length).toBeGreaterThanOrEqual(1);
 
@@ -157,7 +165,7 @@ describe("CRM Multi-Guest Booking Save Component Lifecycle", () => {
     expect(screen.getByText(/Soft preference for Organizer — not guaranteed/i)).toBeTruthy();
 
     // Save Booking now succeeds with staffId as soft preference and customerRequestedTherapist: false
-    fireEvent.click(screen.getByRole("button", { name: "Save Booking" }));
+    fireEvent.click(screen.getByRole("button", { name: /^(Confirm booking|Confirm \d+ guest\(s\)|Save Booking)$/i }));
     await waitFor(() => expect(mocks.createBooking).toHaveBeenCalledOnce());
     expect(mocks.createBooking.mock.calls[0]?.[0]).toMatchObject({
       staffId: "staff-1",
@@ -177,7 +185,7 @@ describe("CRM Multi-Guest Booking Save Component Lifecycle", () => {
     fireEvent.click(secondGuestRegion.getByRole("button", { name: /^Signature Facial,/ }));
 
     // An unnamed guest must not reach the booking writer.
-    fireEvent.click(screen.getByRole("button", { name: "Save Booking" }));
+    fireEvent.click(screen.getByRole("button", { name: /^(Confirm booking|Confirm \d+ guest\(s\)|Save Booking)$/i }));
 
     expect(screen.getByText("Enter each guest's name (at least 2 characters).")).toBeTruthy();
     expect(mocks.createBooking).not.toHaveBeenCalled();
@@ -187,7 +195,7 @@ describe("CRM Multi-Guest Booking Save Component Lifecycle", () => {
       target: { value: "Second Guest" },
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Save Booking" }));
+    fireEvent.click(screen.getByRole("button", { name: /^(Confirm booking|Confirm \d+ guest\(s\)|Save Booking)$/i }));
 
     await waitFor(() => expect(mocks.createBooking).toHaveBeenCalledOnce());
     const payload = mocks.createBooking.mock.calls[0]?.[0];
@@ -223,7 +231,7 @@ describe("CRM Multi-Guest Booking Save Component Lifecycle", () => {
     fireEvent.change(g3.getByRole("textbox", { name: "Guest 3 name" }), { target: { value: "Charlie Brown" } });
     fireEvent.click(g3.getByRole("button", { name: /^Swedish Massage,/ }));
 
-    fireEvent.click(screen.getByRole("button", { name: "Save Booking" }));
+    fireEvent.click(screen.getByRole("button", { name: /^(Confirm booking|Confirm \d+ guest\(s\)|Save Booking)$/i }));
 
     await waitFor(() => expect(mocks.createBooking).toHaveBeenCalledOnce());
     const payload = mocks.createBooking.mock.calls[0]?.[0];
@@ -272,7 +280,7 @@ describe("CRM Multi-Guest Booking Save Component Lifecycle", () => {
       );
     }
 
-    fireEvent.click(screen.getByRole("button", { name: "Save Booking" }));
+    fireEvent.click(screen.getByRole("button", { name: /^(Confirm booking|Confirm \d+ guest\(s\)|Save Booking)$/i }));
 
     await waitFor(() => expect(mocks.createBooking).toHaveBeenCalledOnce());
     const payload = mocks.createBooking.mock.calls[0]?.[0];
@@ -291,7 +299,7 @@ describe("CRM Multi-Guest Booking Save Component Lifecycle", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add Guest" }));
 
     // Guest 2 has no service selected
-    fireEvent.click(screen.getByRole("button", { name: "Save Booking" }));
+    fireEvent.click(screen.getByRole("button", { name: /^(Confirm booking|Confirm \d+ guest\(s\)|Save Booking)$/i }));
 
     expect(screen.getByText("Select at least one service for Guest 2.")).toBeTruthy();
     expect(mocks.createBooking).not.toHaveBeenCalled();
@@ -307,7 +315,7 @@ describe("CRM Multi-Guest Booking Save Component Lifecycle", () => {
     });
     fireEvent.click(secondGuestRegion.getByRole("button", { name: /^Swedish Massage,/ }));
 
-    fireEvent.click(screen.getByRole("button", { name: "Save Booking" }));
+    fireEvent.click(screen.getByRole("button", { name: /^(Confirm booking|Confirm \d+ guest\(s\)|Save Booking)$/i }));
 
     expect(screen.getByText("Enter each guest's name (at least 2 characters).")).toBeTruthy();
     expect(mocks.createBooking).not.toHaveBeenCalled();
@@ -371,7 +379,7 @@ describe("CRM Multi-Guest Booking Save Component Lifecycle", () => {
     expect(guest1Region.getByText("Coordinating provider")).toBeTruthy();
 
     // Click Save without choosing coordinating provider -> validation error
-    fireEvent.click(screen.getByRole("button", { name: "Save Booking" }));
+    fireEvent.click(screen.getByRole("button", { name: /^(Confirm booking|Confirm \d+ guest\(s\)|Save Booking)$/i }));
     expect(screen.getByText("Select a coordinating provider for this package.")).toBeTruthy();
     expect(mocks.createBooking).not.toHaveBeenCalled();
 
@@ -383,7 +391,7 @@ describe("CRM Multi-Guest Booking Save Component Lifecycle", () => {
     fireEvent.change(staffSelect, { target: { value: "staff-1" } });
 
     // Now Save Booking -> succeeds with staffId: "staff-1"
-    fireEvent.click(screen.getByRole("button", { name: "Save Booking" }));
+    fireEvent.click(screen.getByRole("button", { name: /^(Confirm booking|Confirm \d+ guest\(s\)|Save Booking)$/i }));
     await waitFor(() => expect(mocks.createBooking).toHaveBeenCalledOnce());
     expect(mocks.createBooking.mock.calls[0]?.[0]).toMatchObject({
       bookingFor: "me_and_others",

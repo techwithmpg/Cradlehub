@@ -28,6 +28,24 @@ export function WorkspaceEntityDeltaBridge({ branchId }: { branchId: string }) {
         {
           event: "*",
           schema: "public",
+          table: "crm_booking_requests",
+          filter: `branch_id=eq.${branchId}`,
+        },
+        (payload) => {
+          const row = (payload.new ?? null) as Record<string, unknown> | null;
+          if (row && typeof row.id === "string")
+            emitWorkspaceDomainEvent({
+              name: "booking.request_changed",
+              branchId,
+              payload: { requestId: row.id },
+            });
+        }
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
           table: "bookings",
           filter: `branch_id=eq.${branchId}`,
         },
@@ -156,6 +174,24 @@ export function WorkspaceEntityDeltaBridge({ branchId }: { branchId: string }) {
             branchId,
             taskId: row.id,
             timestamp: Date.now(),
+          });
+        }
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "staff_shift_checkins",
+          filter: `branch_id=eq.${branchId}`,
+        },
+        (payload) => {
+          const row = (payload.new ?? payload.old ?? null) as Record<string, unknown> | null;
+          if (!row) return;
+          emitWorkspaceDomainEvent({
+            name: "attendance.changed",
+            branchId,
+            payload: typeof row.staff_id === "string" ? { staffId: row.staff_id } : {},
           });
         }
       )

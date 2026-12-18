@@ -9,6 +9,7 @@ import { readDispatchJourneys, type DispatchJourney } from "@/lib/driver/dispatc
 import { processDriverNativePush } from "@/lib/driver/native-push";
 import { createNotification } from "@/lib/notifications/create";
 import { computeDynamicTransitionBuffer } from "@/lib/optimization/dynamic-buffer";
+import { isStaffDriverRole } from "@/lib/home-service/driver-eligibility";
 import { haversineDistanceMeters, isValidGeoPoint } from "./route-eta";
 
 function deterministicJourneyUuid(seed: string): string {
@@ -312,18 +313,22 @@ function timeStringToMinutes(raw: string | null | undefined, endsNextDay = false
 
 function resolveShiftWindow(
   daySchedules: Array<{
+    day_of_week?: number;
     start_time: string;
     end_time: string;
     ends_next_day: boolean;
     is_active: boolean;
   }>,
+  allDriverSchedulesCount: number,
   override: {
     is_day_off: boolean;
     start_time: string | null;
     end_time: string | null;
     ends_next_day: boolean;
-  } | null
+  } | null,
+  blocks: Array<{ start_time: string; end_time: string }> = []
 ): { available: boolean; startMinute: number; endMinute: number } {
+  let base: { available: boolean; startMinute: number; endMinute: number } | null = null;
   if (override) {
     if (override.is_day_off) {
       return { available: false, startMinute: 0, endMinute: 0 };
@@ -334,24 +339,50 @@ function resolveShiftWindow(
         startMinute + 60,
         timeStringToMinutes(override.end_time, override.ends_next_day)
       );
-      return { available: true, startMinute, endMinute };
+      base = { available: true, startMinute, endMinute };
     }
   }
-  const active = daySchedules.filter((s) => s.is_active);
-  if (active.length > 0) {
-    let minStart = Number.POSITIVE_INFINITY;
-    let maxEnd = 0;
-    for (const s of active) {
-      const st = timeStringToMinutes(s.start_time, false);
-      const en = timeStringToMinutes(s.end_time, s.ends_next_day);
-      minStart = Math.min(minStart, st);
-      maxEnd = Math.max(maxEnd, en);
-    }
-    if (Number.isFinite(minStart) && maxEnd > minStart) {
-      return { available: true, startMinute: minStart, endMinute: maxEnd };
+  if (!base) {
+    const active = daySchedules.filter((s) => s.is_active);
+    if (active.length > 0) {
+      let minStart = Number.POSITIVE_INFINITY;
+      let maxEnd = 0;
+      for (const s of active) {
+        const st = timeStringToMinutes(s.start_time, false);
+        const en = timeStringToMinutes(s.end_time, s.ends_next_day || s.end_time <= s.start_time);
+        minStart = Math.min(minStart, st);
+        maxEnd = Math.max(maxEnd, en);
+      }
+      if (Number.isFinite(minStart) && maxEnd > minStart) {
+        base = { available: true, startMinute: minStart, endMinute: maxEnd };
+      }
+    } else if (allDriverSchedulesCount > 0) {
+      // Driver has configured schedules on other weekdays (or inactive rows today) -> not scheduled today.
+      return { available: false, startMinute: 0, endMinute: 0 };
     }
   }
-  return { available: true, startMinute: 480, endMinute: 1320 };
+  if (!base) {
+    base = { available: true, startMinute: 480, endMinute: 1320 };
+  }
+
+  let availStart = base.startMinute;
+  let availEnd = base.endMinute;
+  for (const blk of blocks) {
+    const bStart = timeStringToMinutes(blk.start_time, false);
+    const bEnd = timeStringToMinutes(blk.end_time, blk.end_time <= blk.start_time);
+    if (bStart <= availStart && bEnd >= availEnd) {
+      return { available: false, startMinute: 0, endMinute: 0 };
+    }
+    if (bStart <= availStart && bEnd > availStart) {
+      availStart = Math.max(availStart, bEnd);
+    } else if (bStart < availEnd && bEnd >= availEnd) {
+      availEnd = Math.min(availEnd, bStart);
+    }
+  }
+  if (availEnd - availStart < 30) {
+    return { available: false, startMinute: 0, endMinute: 0 };
+  }
+  return { available: true, startMinute: availStart, endMinute: availEnd };
 }
 
 function haversineFallbackPair(
@@ -505,10 +536,9 @@ export async function buildDispatchOptimizerSnapshot(args: {
       .single(),
     supabase
       .from("staff")
-      .select("id, full_name, nickname, staff_type, is_active, metadata")
+      .select("id, full_name, nickname, system_role, staff_type, is_active, metadata")
       .eq("branch_id", branchId)
       .eq("is_active", true)
-      .eq("staff_type", "driver")
       .is("archived_at", null)
       .is("merged_into_staff_id", null),
     supabase
@@ -535,13 +565,18 @@ export async function buildDispatchOptimizerSnapshot(args: {
   }
 
   const rawHomeBookings = homeBookingsRes.data ?? [];
-  const rawDrivers = driversRes.data ?? [];
+  const rawDrivers = (driversRes.data ?? []).filter((d) =>
+    isStaffDriverRole({
+      system_role: (d as { system_role?: string | null }).system_role,
+      staff_type: d.staff_type,
+    })
+  );
   const therapistIds = Array.from(new Set(rawHomeBookings.map((b) => b.staff_id)));
   const allRelevantStaffIds = Array.from(
     new Set([...rawDrivers.map((d) => d.id), ...therapistIds])
   );
 
-  const [therapistStaffRes, schedulesRes, overridesRes, snapshotsRes, therapistDayBookingsRes, assistanceRes] =
+  const [therapistStaffRes, schedulesRes, overridesRes, snapshotsRes, therapistDayBookingsRes, assistanceRes, blockedTimesRes] =
     await Promise.all([
       therapistIds.length > 0
         ? supabase.from("staff").select("id, full_name, nickname").in("id", therapistIds)
@@ -551,12 +586,12 @@ export async function buildDispatchOptimizerSnapshot(args: {
       allRelevantStaffIds.length > 0
         ? supabase
             .from("staff_schedules")
-            .select("staff_id, start_time, end_time, ends_next_day, is_active")
+            .select("staff_id, day_of_week, start_time, end_time, ends_next_day, is_active")
             .in("staff_id", allRelevantStaffIds)
-            .eq("day_of_week", weekday)
         : Promise.resolve({
             data: [] as Array<{
               staff_id: string;
+              day_of_week: number;
               start_time: string;
               end_time: string;
               ends_next_day: boolean;
@@ -685,6 +720,24 @@ export async function buildDispatchOptimizerSnapshot(args: {
           selected_staff_ids: string[] | null;
         }>,
       }),
+      allRelevantStaffIds.length > 0
+        ? (async (): Promise<{
+            data: Array<{ staff_id: string; start_time: string; end_time: string }> | null;
+          }> => {
+            try {
+              const res = await supabase
+                .from("blocked_times")
+                .select("staff_id, start_time, end_time")
+                .in("staff_id", allRelevantStaffIds)
+                .eq("block_date", planningDate);
+              return { data: res?.data ?? [] };
+            } catch {
+              return { data: [] };
+            }
+          })()
+        : Promise.resolve({
+            data: [] as Array<{ staff_id: string; start_time: string; end_time: string }>,
+          }),
     ]);
 
   const activeJourneys = new Map<string, DispatchJourney>();
@@ -708,14 +761,42 @@ export async function buildDispatchOptimizerSnapshot(args: {
     branch_id: branch.id,
   });
 
+  const allSchedulesByStaff = new Map<
+    string,
+    Array<{
+      day_of_week?: number;
+      start_time: string;
+      end_time: string;
+      ends_next_day: boolean;
+      is_active: boolean;
+    }>
+  >();
   const schedulesByStaff = new Map<
     string,
-    Array<{ start_time: string; end_time: string; ends_next_day: boolean; is_active: boolean }>
+    Array<{
+      day_of_week?: number;
+      start_time: string;
+      end_time: string;
+      ends_next_day: boolean;
+      is_active: boolean;
+    }>
   >();
   for (const row of schedulesRes.data ?? []) {
-    const arr = schedulesByStaff.get(row.staff_id) ?? [];
-    arr.push(row);
-    schedulesByStaff.set(row.staff_id, arr);
+    const allArr = allSchedulesByStaff.get(row.staff_id) ?? [];
+    allArr.push(row);
+    allSchedulesByStaff.set(row.staff_id, allArr);
+    const rowDow = (row as { day_of_week?: number }).day_of_week;
+    if (rowDow === undefined || rowDow === weekday) {
+      const arr = schedulesByStaff.get(row.staff_id) ?? [];
+      arr.push(row);
+      schedulesByStaff.set(row.staff_id, arr);
+    }
+  }
+  const blocksByStaff = new Map<string, Array<{ start_time: string; end_time: string }>>();
+  for (const blk of blockedTimesRes.data ?? []) {
+    const arr = blocksByStaff.get(blk.staff_id) ?? [];
+    arr.push({ start_time: blk.start_time, end_time: blk.end_time });
+    blocksByStaff.set(blk.staff_id, arr);
   }
   const overridesByStaff = new Map<
     string,
@@ -800,7 +881,9 @@ export async function buildDispatchOptimizerSnapshot(args: {
   const drivers: OptimizerDriverInput[] = rawDrivers.map((d) => {
     const win = resolveShiftWindow(
       schedulesByStaff.get(d.id) ?? [],
-      overridesByStaff.get(d.id) ?? null
+      (allSchedulesByStaff.get(d.id) ?? []).length,
+      overridesByStaff.get(d.id) ?? null,
+      blocksByStaff.get(d.id) ?? []
     );
     const gps = latestGpsByDriver.get(d.id);
     const startLocId = gps ? `driver_start:${d.id}` : branchLocationId;
@@ -860,12 +943,17 @@ export async function buildDispatchOptimizerSnapshot(args: {
     const journeyEntry = activeJourneys.get(b.id);
     const stage = journeyEntry?.journey.stage ?? null;
     const reqArrMin = timeStringToMinutes(b.start_time);
-    const estEndMin = Math.max(reqArrMin + 30, timeStringToMinutes(b.end_time));
+    const estEndMin = Math.max(
+      reqArrMin + 30,
+      timeStringToMinutes(b.end_time, b.end_time <= b.start_time)
+    );
     const serviceDurMin = Math.max(30, estEndMin - reqArrMin);
 
     const thWin = resolveShiftWindow(
       schedulesByStaff.get(b.staff_id) ?? [],
-      overridesByStaff.get(b.staff_id) ?? null
+      (allSchedulesByStaff.get(b.staff_id) ?? []).length,
+      overridesByStaff.get(b.staff_id) ?? null,
+      blocksByStaff.get(b.staff_id) ?? []
     );
 
     const allDayForTherapist = bookingsByTherapist.get(b.staff_id) ?? [];
@@ -1104,13 +1192,19 @@ export async function buildDispatchOptimizerSnapshot(args: {
 
   const locations = Array.from(locationsMap.values());
   const travel_info = await computeSnapshotTravelMatrix(locations, fetchImpl);
+  const maxDriverEnd = drivers.reduce((mx, d) => Math.max(mx, d.shift_end_minute), 1440);
+  const maxObligationEnd = transport_obligations.reduce(
+    (mx, o) => Math.max(mx, o.dropoff_window.latest_minute, o.pickup_window.latest_minute),
+    1440
+  );
+  const horizon_end_minute = Math.min(4320, Math.max(1440, maxDriverEnd + 60, maxObligationEnd + 60));
 
   return {
     request: {
       snapshot_id: `o4-${branchId.slice(0, 8)}-${planningDate}-${Date.now()}`,
       planning_date: planningDate,
       timezone: "Asia/Manila",
-      horizon_end_minute: 1440,
+      horizon_end_minute,
       drivers,
       therapists,
       transport_obligations,
@@ -1620,7 +1714,7 @@ export async function commitOptimizedDispatchPlan(args: {
       body: "New pooled stop order or collection schedule is ready in Trips.",
       entityType: "branch",
       entityId: branchId,
-      actionHref: "/driver",
+      actionHref: "/staff/driver/trips",
       priority: "high",
       requiresAction: false,
       metadata: { snapshotId, branchId },

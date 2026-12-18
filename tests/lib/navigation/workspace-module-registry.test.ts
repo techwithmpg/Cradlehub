@@ -35,6 +35,40 @@ function activate(
 }
 
 describe("retained workspace registry", () => {
+  it("preserves state and unaffected module identity during generation synchronization", () => {
+    let state = createWorkspaceRegistryState(4);
+    state = activate(state, "/crm/today", 1);
+    state = activate(state, "/crm/bookings", 2);
+    const [today, bookings] = state.entries;
+    if (!today || !bookings) throw new Error("Expected two retained workspace entries");
+    const unchanged = {
+      invalidationGeneration: 0,
+      validatedGeneration: 0,
+      isActive: true,
+      isDirty: false,
+      isRefreshing: false,
+    };
+    const same = reduceWorkspaceRegistry(state, {
+      type: "sync-generations",
+      snapshots: new Map([
+        [today.moduleId, unchanged],
+        [bookings.moduleId, unchanged],
+      ]),
+    });
+    expect(same).toBe(state);
+    const next = reduceWorkspaceRegistry(state, {
+      type: "sync-generations",
+      snapshots: new Map([
+        [today.moduleId, { ...unchanged, invalidationGeneration: 1, isDirty: true }],
+        [bookings.moduleId, unchanged],
+      ]),
+    });
+    expect(next.entries[0]).not.toBe(today);
+    expect(next.entries[0]).toMatchObject({ dirty: true, invalidationGeneration: 1 });
+    expect(next.entries[1]).toBe(bookings);
+    expect(next.restoration[bookings.key]).toBe(state.restoration[bookings.key]);
+  });
+
   it("activates modules, keeps their nodes, and restores the retained instance", () => {
     let state = createWorkspaceRegistryState(WORKSPACE_RETENTION_LIMITS.crm);
     state = activate(state, "/crm/today", 1, "work-queue-instance");

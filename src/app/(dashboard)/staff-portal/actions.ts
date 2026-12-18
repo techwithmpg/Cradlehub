@@ -46,6 +46,7 @@ import {
   triggerUtilityRoomTurnoverOnServiceCompletion,
 } from "@/lib/staff-pwa/utility-turnover";
 import { publishServiceTransition } from "@/lib/bookings/service-transition-notifications";
+import { createNotificationOnce } from "@/lib/notifications/create";
 import { getProviderBusinessDate } from "@/lib/staff-pwa/provider-date";
 import { getActiveAssistanceAssignmentForStaffAtBranch } from "@/lib/staff/interbranch-assistance-eligibility";
 import { addDaysToYmd } from "@/lib/engine/slot-time";
@@ -350,6 +351,25 @@ export async function clockOutFromStaffPortalAction(): Promise<PortalClockOutAct
     await resolveClosingInterventionSignals(admin, checkinId);
   }
   if (ok) {
+    const staffBranchId = typeof result.branch_id === "string" ? result.branch_id : null;
+    const staffId = typeof result.staff_id === "string" ? result.staff_id : null;
+    if (staffBranchId && checkinId) {
+      void createNotificationOnce({
+        branchId: staffBranchId,
+        targetWorkspace: "crm",
+        actorStaffId: staffId,
+        type: "booking_status_changed",
+        title: "Staff clocked out via portal",
+        body: typeof result.message === "string" ? result.message : "Shift clock-out recorded.",
+        entityType: "attendance_record",
+        entityId: checkinId,
+        actionHref: "/crm/attendance",
+        priority: "normal",
+        requiresAction: false,
+        dedupeKey: `crm-ops-feedback:attendance:${checkinId}:out`,
+        metadata: { crm_operational_feedback: true, feedback_kind: "portal_clock_out" },
+      }).catch(() => undefined);
+    }
     revalidateStaffAndOperationalSurfaces(null);
     revalidatePath("/crm/attendance");
     revalidatePath("/owner/attendance");
@@ -1268,6 +1288,30 @@ export async function updateBookingProgressAction({
     };
   }
 
+  if ((nextStatus === "travel_started" || nextStatus === "arrived") && booking.branch_id) {
+    const actorLabel = me.nickname?.trim() || me.full_name?.trim() || (isDriver ? "Driver" : "Therapist");
+    const isArrival = nextStatus === "arrived";
+    void createNotificationOnce({
+      branchId: booking.branch_id,
+      targetWorkspace: "crm",
+      actorStaffId: me.id,
+      type: "booking_status_changed",
+      title: isArrival
+        ? `${actorLabel} arrived at customer location`
+        : `${actorLabel} started Home Service travel`,
+      body: isArrival
+        ? "On-site arrival confirmed from Staff PWA."
+        : "En route to customer destination.",
+      entityType: "booking",
+      entityId: bookingId,
+      actionHref: `/crm/dispatch?bookingId=${encodeURIComponent(bookingId)}&view=map`,
+      priority: "normal",
+      requiresAction: false,
+      dedupeKey: `crm-ops-feedback:progress:${bookingId}:${nextStatus}`,
+      metadata: { crm_operational_feedback: true, feedback_kind: `booking_${nextStatus}` },
+    }).catch(() => undefined);
+  }
+
   if ((nextStatus === "session_started" || nextStatus === "completed") && !alreadyTransitioned) {
     await publishServiceTransition({
       bookingId,
@@ -1446,7 +1490,18 @@ export const getMyProfileAction = cache(async () => {
 // ── Driver: today's dispatch jobs ─────────────────────────────────────────
 import { getDispatchData } from "@/lib/queries/dispatch-queries";
 import { resolveStaffPwaOperationalGroup } from "@/lib/auth/workspace-access";
+import { journeyToDispatchItem, type DriverJourney } from "@/lib/driver/journey";
+import { resolveScheduleForStaffDay } from "@/lib/schedule/resolve-staff-schedule";
+import { formatTime12h } from "@/lib/utils/time-format";
+import { getDayOfWeekFromYmd } from "@/lib/engine/slot-time";
 import type { RealDispatchItem, DispatchStats } from "@/lib/queries/dispatch-queries";
+
+export type DriverShiftSummary = {
+  status: "resolved" | "day_off" | "missing" | "conflict";
+  label: string;
+  startTime: string | null;
+  endTime: string | null;
+};
 
 export type DriverJobsResult =
   | { error: string }
@@ -1455,10 +1510,85 @@ export type DriverJobsResult =
       stats: DispatchStats;
       staff: StaffPortalStaff;
       businessDate?: string;
+      shiftSummary?: DriverShiftSummary;
     };
 
+function mergeUnifiedJourneysIntoItems(
+  items: RealDispatchItem[],
+  journeys: DriverJourney[],
+  branchId: string,
+  filterFn: (item: RealDispatchItem) => boolean
+): RealDispatchItem[] {
+  const byId = new Map(items.map((item) => [item.id, item]));
+  for (const j of journeys) {
+    if (byId.has(j.bookingId)) continue;
+    const mapped = journeyToDispatchItem(j, branchId);
+    if (filterFn(mapped)) {
+      byId.set(mapped.id, mapped);
+    }
+  }
+  return Array.from(byId.values()).sort((a, b) =>
+    `${a.bookingDate}T${a.startTime}`.localeCompare(`${b.bookingDate}T${b.startTime}`)
+  );
+}
+
+async function loadDriverShiftSummary(
+  staff: StaffPortalStaff,
+  date: string
+): Promise<DriverShiftSummary> {
+  try {
+    const [schedules, overrides] = await Promise.all([
+      getStaffSchedule(staff.id),
+      getStaffOverrides(staff.id, date),
+    ]);
+    const dow = getDayOfWeekFromYmd(date);
+    const dayRows = schedules.filter((s) => s.day_of_week === dow);
+    const ov = overrides.find((o) => o.override_date === date) ?? null;
+    const resolved = resolveScheduleForStaffDay({
+      override: ov
+        ? {
+            is_day_off: ov.is_day_off,
+            shift_type: ov.shift_type,
+            start_time: ov.start_time,
+            end_time: ov.end_time,
+          }
+        : null,
+      individualRows: dayRows.map((s) => ({
+        id: s.id,
+        shift_type: s.shift_type,
+        start_time: s.start_time,
+        end_time: s.end_time,
+        is_active: s.is_active,
+        window_order: s.window_order,
+        ends_next_day: s.ends_next_day,
+      })),
+      staff: { system_role: staff.system_role, staff_type: staff.staff_type },
+      operational: true,
+    });
+    if (resolved.status === "resolved" && resolved.windows.length > 0) {
+      const startTime = resolved.windows[0]!.startTime;
+      const endTime = resolved.windows[resolved.windows.length - 1]!.endTime;
+      return {
+        status: "resolved",
+        label: `${formatTime12h(startTime)} – ${formatTime12h(endTime)}`,
+        startTime,
+        endTime,
+      };
+    }
+    if (resolved.status === "day_off") {
+      return { status: "day_off", label: "Day off", startTime: null, endTime: null };
+    }
+    if (resolved.status === "conflict") {
+      return { status: "conflict", label: "Schedule needs review", startTime: null, endTime: null };
+    }
+    return { status: "missing", label: "No shift scheduled", startTime: null, endTime: null };
+  } catch {
+    return { status: "missing", label: "Shift schedule unavailable", startTime: null, endTime: null };
+  }
+}
+
 async function loadDriverWorkspace(
-  options: { date?: string; history?: boolean; bookingId?: string } = {}
+  options: { date?: string; history?: boolean; bookingId?: string; includeShiftSummary?: boolean } = {}
 ) {
   const me = await getMyStaffRecord();
   if (!me || resolveStaffPwaOperationalGroup(me.system_role, me.staff_type) !== "driver") {
@@ -1466,18 +1596,25 @@ async function loadDriverWorkspace(
   }
   if (!me.branch_id) throw new Error("Driver branch unavailable.");
   const today = await getProviderBusinessDate(me.branch_id);
+  const targetDate = options.date ?? today;
   const from = new Date(today + "T12:00:00Z");
   from.setUTCDate(from.getUTCDate() - 30);
   const to = new Date(today + "T12:00:00Z");
   to.setUTCDate(to.getUTCDate() + 14);
+  const journeysPromise =
+    process.env.CRADLEHUB_DRIVER_JOURNEYS_ENABLED === "true"
+      ? import("@/lib/driver/server")
+          .then(({ readDriverJourneys }) => readDriverJourneys(options.bookingId))
+          .catch(() => [] as DriverJourney[])
+      : Promise.resolve([] as DriverJourney[]);
   const scope = {
     branchId: me.branch_id,
-    date: options.date ?? today,
+    date: targetDate,
     role: "driver",
     staffId: me.id,
     throwOnError: true,
   };
-  const [data, history] = await Promise.all([
+  const [data, history, journeys, shiftSummary] = await Promise.all([
     getDispatchData({ ...scope, ...(options.bookingId ? { bookingId: options.bookingId } : {}) }),
     options.history
       ? getDispatchData({
@@ -1486,14 +1623,32 @@ async function loadDriverWorkspace(
           dateTo: to.toISOString().slice(0, 10),
         })
       : Promise.resolve(null),
+    journeysPromise,
+    options.includeShiftSummary ? loadDriverShiftSummary(me, targetDate) : Promise.resolve(undefined),
   ]);
-  return { data, history, staff: me, today };
+  return { data, history, journeys, shiftSummary, staff: me, today };
 }
 
 export async function getMyDriverJobsAction(date?: string): Promise<DriverJobsResult> {
   try {
-    const { data, staff, today } = await loadDriverWorkspace({ date });
-    return { items: data.items, stats: data.stats, staff, businessDate: date ?? today };
+    const { data, journeys, shiftSummary, staff, today } = await loadDriverWorkspace({
+      date,
+      includeShiftSummary: true,
+    });
+    const targetDate = date ?? today;
+    const mergedItems = mergeUnifiedJourneysIntoItems(
+      data.items,
+      journeys,
+      staff.branch_id!,
+      (item) => item.bookingDate === targetDate || item.dispatchStatus === "in_route"
+    );
+    return {
+      items: mergedItems,
+      stats: data.stats,
+      staff,
+      businessDate: targetDate,
+      shiftSummary,
+    };
   } catch (error) {
     return { error: error instanceof Error ? error.message : "Driver work unavailable." };
   }
@@ -1510,10 +1665,22 @@ export type DriverAllJobsResult =
 
 export async function getMyDriverAllJobsAction(): Promise<DriverAllJobsResult> {
   try {
-    const { data, history, staff, today } = await loadDriverWorkspace({ history: true });
+    const { data, history, journeys, staff, today } = await loadDriverWorkspace({ history: true });
+    const mergedToday = mergeUnifiedJourneysIntoItems(
+      data.items.filter((item) => item.bookingDate === today),
+      journeys,
+      staff.branch_id!,
+      (item) => item.bookingDate === today
+    );
+    const mergedOther = mergeUnifiedJourneysIntoItems(
+      (history?.items ?? []).filter((item) => item.bookingDate !== today),
+      journeys,
+      staff.branch_id!,
+      (item) => item.bookingDate !== today
+    );
     return {
-      today: data.items.filter((item) => item.bookingDate === today),
-      recent: (history?.items ?? []).filter((item) => item.bookingDate !== today),
+      today: mergedToday,
+      recent: mergedOther,
       staff,
       businessDate: today,
     };
@@ -1532,8 +1699,10 @@ export type DriverJobByIdResult =
 export async function getMyDriverJobByIdAction(bookingId: string): Promise<DriverJobByIdResult> {
   if (!bookingId) return { error: "Job not found" };
   try {
-    const { data, staff } = await loadDriverWorkspace({ bookingId });
-    const job = data.items[0];
+    const { data, journeys, staff } = await loadDriverWorkspace({ bookingId });
+    const job =
+      data.items[0] ??
+      (journeys[0] ? journeyToDispatchItem(journeys[0], staff.branch_id) : undefined);
     if (!job) return { error: "Job not found" };
     // No arbitrary booking metadata or internal notes cross the Driver boundary.
     return { job: { ...job, durationMinutes: null, notes: null }, staff };
@@ -1593,3 +1762,4 @@ export async function getMyDriverStatsAction(
     inProgressJobs: rows.filter((r) => r.status === "in_progress").length,
   };
 }
+

@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { CrmPageHeader } from "@/components/features/crm/shared/crm-page-header";
 import { CrmPagination } from "@/components/features/crm/shared/crm-pagination";
-import { OpenAdministrativeBookingButton } from "@/components/features/bookings/administrative-booking-modal-provider";
+import { OpenAdministrativeBookingButton } from "@/components/features/bookings/booking-modal/booking-modal-provider";
 import { CrmMotionSection } from "@/components/features/crm/premium/crm-motion-section";
 import { CustomerSegmentTabs } from "./customer-segment-tabs";
 import { CustomerKpiRow } from "./customer-kpi-row";

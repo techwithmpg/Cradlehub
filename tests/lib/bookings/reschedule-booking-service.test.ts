@@ -56,6 +56,7 @@ vi.mock("@/lib/cache/cache-tags", () => ({
 
 const mockAdminClient = {
   from: vi.fn(),
+  rpc: vi.fn(),
 };
 
 vi.mock("@/lib/supabase/admin", () => ({
@@ -218,6 +219,22 @@ function setupDefaultStaffTable() {
 describe("rescheduleBooking — Service-Level Combined Authority", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // Existing row fixtures model the result of the new atomic database boundary.
+    mockAdminClient.rpc.mockImplementation(async (name: string, args: Record<string, unknown>) => {
+      expect(name).toBe("revise_crm_booking_atomic");
+      expect(args.p_expected).toEqual(
+        expect.objectContaining({ metadata: expect.any(Object), status: expect.any(String) })
+      );
+      const result = await mockAdminClient
+        .from("bookings")
+        .update(args.p_patch)
+        .eq("id", args.p_booking_id)
+        .select("id");
+      return {
+        data: result.data?.length ? { booking_id: args.p_booking_id } : null,
+        error: result.error,
+      };
+    });
   });
 
   it("repairs an existing Home Service destination without revalidating the unchanged therapist schedule", async () => {
@@ -956,5 +973,60 @@ describe("rescheduleBooking — Service-Level Combined Authority", () => {
     );
     expect(newTherapistNotifs.length).toBe(1);
     expect(newTherapistNotifs[0]?.[0]?.type).toBe("home_service_assigned");
+  });
+
+  it("preserves extended commercial booking duration when rescheduling and blocks midnight overflow", async () => {
+    const extendedBooking = makeBooking({
+      order_id: "550e8400-e29b-41d4-a716-446655440099",
+      start_time: "10:00:00",
+      end_time: "12:00:00",
+      metadata: {
+        duration_minutes: 120,
+        price_paid: 1200,
+      },
+    });
+    const ctx = makeCtx(extendedBooking);
+    let capturedPatch: Record<string, unknown> | undefined;
+    mockAdminClient.from.mockImplementation((table: string) => {
+      if (table === "staff") return setupDefaultStaffTable();
+      if (table === "customers") return { select: vi.fn().mockReturnValue(makeSelectChain({ full_name: "Customer One" })) };
+      if (table === "services") return { select: vi.fn().mockReturnValue(makeSelectChain({ name: "Massage" })) };
+      if (table === "branches") return { select: vi.fn().mockReturnValue(makeSelectChain({ name: "Main" })) };
+      return {};
+    });
+    mockAdminClient.rpc.mockImplementation(async (name: string, args: Record<string, unknown>) => {
+      if (name === "revise_crm_booking_atomic") {
+        capturedPatch = args.p_patch as Record<string, unknown>;
+        return { data: { booking_id: BOOKING_ID }, error: null };
+      }
+      return { data: null, error: null };
+    });
+    mockedBuildRec.mockResolvedValueOnce({} as never);
+    mockedScore.mockReturnValueOnce([{ staffId: THERAPIST_OLD, status: "available", warnings: [] }] as never);
+
+    const ok = await rescheduleBooking(ctx, {
+      bookingId: BOOKING_ID,
+      date: "2026-09-20",
+      startTime: "14:00",
+    });
+    expect(ok.success).toBe(true);
+    expect(mockedBuildRec).toHaveBeenCalledWith(
+      BOOKING_ID,
+      expect.objectContaining({ start_time: "14:00:00", end_time: "16:00:00" }),
+      expect.anything()
+    );
+    expect(capturedPatch).toMatchObject({
+      booking_date: "2026-09-20",
+      start_time: "14:00:00",
+      end_time: "16:00:00",
+    });
+
+    const overflow = await rescheduleBooking(ctx, {
+      bookingId: BOOKING_ID,
+      date: "2026-09-20",
+      startTime: "22:30",
+    });
+    expect(overflow.success).toBe(false);
+    expect(overflow.error).toContain("midnight");
   });
 });

@@ -1,4 +1,5 @@
 import { getFrontDeskContext } from "@/lib/queries/crm-context";
+import { PendingBookingRequests } from "@/components/features/bookings/pending-booking-requests";
 import { getFrontDeskDutyContext } from "@/lib/queries/front-desk-duty";
 import { getBranchBusinessDate } from "@/lib/engine/slot-time";
 import { CrmTodayShell } from "@/components/features/crm/today/crm-today-shell";
@@ -57,6 +58,7 @@ export default async function CrmTodayPage({
 
   return (
     <RetainedWorkspaceModule moduleId="crm-work-queue">
+      <PendingBookingRequests />
       <CrmTodayShell
         duty={duty}
         handoverConfirmed={duty?.confirmedHandover ?? false}

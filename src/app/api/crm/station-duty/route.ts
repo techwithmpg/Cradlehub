@@ -10,6 +10,11 @@ import {
   isFreshStationCheckin,
   type LiveHandoverSignal,
 } from "@/lib/queries/front-desk-duty-contract";
+import { getFrontDeskReadiness } from "@/lib/queries/front-desk-readiness";
+import type {
+  FrontDeskReadinessEvaluation,
+  WorkstationRole,
+} from "@/lib/queries/front-desk-readiness-contract";
 import { getResolvedStaffSchedulesForDate } from "@/lib/queries/resolved-staff-schedules";
 import { createClient } from "@/lib/supabase/server";
 
@@ -29,6 +34,9 @@ export type LiveStationDutySignalsResponse = {
 
   // Additive read-only contract for the next FD-2 pass.
   dailyDutyEvidence?: DailyDutyOperatorEvidence[];
+
+  // Server-authoritative Front Desk readiness and workstation ownership snapshot.
+  readiness?: FrontDeskReadinessEvaluation;
 };
 
 function previousCalendarDate(ymd: string): string {
@@ -54,6 +62,9 @@ export async function GET(request: NextRequest) {
       );
     }
 
+    const requestedPreferred = request.nextUrl.searchParams.get("preferredStation");
+    const preferredStationRole: WorkstationRole =
+      requestedPreferred === "cashier" ? "cashier" : "intake";
     const businessDate = getBranchBusinessDate();
     const minOpenShiftDate = previousCalendarDate(businessDate);
     const now = new Date();
@@ -92,7 +103,7 @@ export async function GET(request: NextRequest) {
       }
     ).from("cash_sessions");
 
-    const [staffRes, sessionsRes, checkinsRes, overridesRes] = await Promise.all([
+    const [staffRes, sessionsRes, checkinsRes, overridesRes, stationsRes] = await Promise.all([
       supabase
         .from("staff")
         .select("id, full_name, nickname, system_role, staff_type, is_active")
@@ -116,6 +127,28 @@ export async function GET(request: NextRequest) {
         .from("schedule_overrides")
         .select("staff_id, override_date")
         .in("override_date", [minOpenShiftDate, businessDate]),
+      (
+        supabase as unknown as {
+          from: (t: string) => {
+            select: (c: string) => {
+              eq: (
+                c: string,
+                v: string
+              ) => Promise<{
+                data: Array<{
+                  station_role?: string;
+                  active_staff_id?: string | null;
+                  business_date?: string | null;
+                }> | null;
+                error: unknown;
+              }>;
+            };
+          };
+        }
+      )
+        .from("crm_station_assignments")
+        .select("station_role, active_staff_id, business_date")
+        .eq("branch_id", branchId),
     ]);
 
     if (
@@ -214,12 +247,34 @@ export async function GET(request: NextRequest) {
 
     const dailyDutyEvidence = buildDailyDutyEvidence(crmOperators, nowMinute);
 
+    const rawStations = (stationsRes.data ?? []) as Array<{
+      station_role?: string;
+      active_staff_id?: string | null;
+      business_date?: string | null;
+    }>;
+    const intakeRow = rawStations.find((r) => r.station_role === "intake");
+    const cashierRow = rawStations.find((r) => r.station_role === "cashier");
+
     const signal = evaluateLiveHandoverSignal({
       nowMinute,
       currentStaffId: context.staffId ?? null,
       viewedBranchId: branchId,
       currentBusinessDate: businessDate,
       historicalOpenSessionsCount: historicalOpenSessions.length,
+      stations: {
+        intake: intakeRow
+          ? {
+              activeStaffId: intakeRow.active_staff_id ?? null,
+              businessDate: intakeRow.business_date ?? null,
+            }
+          : null,
+        cashier: cashierRow
+          ? {
+              activeStaffId: cashierRow.active_staff_id ?? null,
+              businessDate: cashierRow.business_date ?? null,
+            }
+          : null,
+      },
       activeCashSession: openSession
         ? {
             id: openSession.id,
@@ -231,6 +286,17 @@ export async function GET(request: NextRequest) {
         : null,
       crmOperators,
     });
+
+    const currentStaffName = context.staffId ? (nameByStaffId.get(context.staffId) ?? null) : null;
+    const readiness = await getFrontDeskReadiness({
+      supabase,
+      branchId,
+      currentStaffId: context.staffId ?? null,
+      currentStaffName,
+      currentRole: context.role,
+      preferredStationRole,
+      businessDate,
+    }).catch(() => undefined);
 
     const body: LiveStationDutySignalsResponse = {
       ok: true,
@@ -246,6 +312,7 @@ export async function GET(request: NextRequest) {
       historicalOpenSessionsCount: historicalOpenSessions.length,
       signal,
       dailyDutyEvidence,
+      readiness,
     };
 
     if (openSession && signal.recommendedAlert) {

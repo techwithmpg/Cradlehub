@@ -15,6 +15,9 @@ vi.mock("@/lib/actions/administrative-booking", () => ({
 vi.mock("@/components/features/bookings/quick-booking-form", () => ({
   QuickBookingForm: ({ branchId }: { branchId: string }) => <div>Booking form for {branchId}</div>,
 }));
+vi.mock("@/components/features/bookings/booking-modal/crm-booking-workspace", () => ({
+  CrmBookingWorkspace: ({ branchId }: { branchId: string }) => <div>Modular booking form for {branchId}</div>,
+}));
 vi.mock("@/components/shared/overlays", () => ({
   AdminDialog: ({ children, open }: { children: React.ReactNode; open: boolean }) =>
     open ? <div role="dialog">{children}</div> : null,
@@ -25,7 +28,7 @@ vi.mock("@/components/shared/overlays", () => ({
 import {
   AdministrativeBookingModalProvider,
   useAdministrativeBookingModal,
-} from "@/components/features/bookings/administrative-booking-modal-provider";
+} from "@/components/features/bookings/booking-modal/booking-modal-provider";
 
 function Entry() {
   const { openBookingModal } = useAdministrativeBookingModal();
@@ -34,6 +37,15 @@ function Entry() {
       <p>Today ready</p>
       <button onClick={() => openBookingModal()}>New booking</button>
     </>
+  );
+}
+
+function RebookEntry() {
+  const { openBookingModal } = useAdministrativeBookingModal();
+  return (
+    <button onClick={() => openBookingModal({ rebookedFromBookingId: "booking-1" })}>
+      Rebook client
+    </button>
   );
 }
 
@@ -215,5 +227,23 @@ describe("deferred Quick Booking options", () => {
     expect(screen.getByText("Loading booking workspace…")).toBeTruthy();
     resolveMain({ branchId: "main", options: { bookingRules: {}, services: [], staff: [], resources: [] } });
     expect(await screen.findByText("Booking form for main")).toBeTruthy();
+  });
+
+  it("uses the modular workspace for rebooking without replacing the root booking form", async () => {
+    mocks.loadOptions.mockResolvedValue({
+      branchId: "sm",
+      options: { bookingRules: {}, services: [], staff: [], resources: [] },
+    });
+
+    render(
+      <AdministrativeBookingModalProvider branchId="sm" branchName="SM Branch">
+        <RebookEntry />
+      </AdministrativeBookingModalProvider>
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Rebook client" }));
+
+    expect(await screen.findByText("Modular booking form for sm")).toBeTruthy();
+    expect(screen.queryByText("Booking form for sm")).toBeNull();
   });
 });

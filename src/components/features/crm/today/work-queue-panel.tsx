@@ -7,7 +7,7 @@ import { Copy, ExternalLink, MoreHorizontal, RefreshCw } from "lucide-react";
 import { BookingActionMenu } from "@/components/features/dashboard/booking-action-menu";
 import { PaymentActionMenu } from "@/components/features/dashboard/payment-action-menu";
 import { DriverAssignMenu, type AvailableDriver } from "@/components/features/control-console/driver-assign-menu";
-import { OpenAdministrativeBookingButton } from "@/components/features/bookings/administrative-booking-modal-provider";
+import { OpenAdministrativeBookingButton } from "@/components/features/bookings/booking-modal/booking-modal-provider";
 import { refreshHomeServiceEtaAction } from "@/lib/actions/eta-actions";
 import {
   getWorkQueueNextAction,

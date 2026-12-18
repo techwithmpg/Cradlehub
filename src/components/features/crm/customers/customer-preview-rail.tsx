@@ -8,7 +8,7 @@ import { CrmPreviewRailShell } from "@/components/features/crm/premium/crm-previ
 import { CrmStatusBadge } from "@/components/features/crm/premium/crm-status-badge";
 import { CrmLoadingShimmer } from "@/components/features/crm/premium/crm-loading-shimmer";
 import { CrmMotionSection } from "@/components/features/crm/premium/crm-motion-section";
-import { OpenAdministrativeBookingButton } from "@/components/features/bookings/administrative-booking-modal-provider";
+import { OpenAdministrativeBookingButton } from "@/components/features/bookings/booking-modal/booking-modal-provider";
 import { getCustomerProfileAction, updateCustomerAction } from "@/app/(dashboard)/crm/actions";
 import { PremiumSuccessToast } from "@/components/shared/motion/premium-success-toast";
 import { formatCurrency, formatDate } from "@/lib/utils";

@@ -418,6 +418,45 @@ export async function getCradleLiveData(): Promise<LiveBoardData> {
       transportJourneys: tripsRaw.transportJourneys,
       nowMs: now.getTime(),
     });
+  const activeTransportStages = new Set([
+    "pickup_enroute",
+    "delivery_enroute",
+    "collection_enroute",
+    "return_enroute",
+  ]);
+
+  const journeysByBooking = new Map(
+    (tripsRaw?.transportJourneys ?? []).map(({ journey }) => [
+      journey.bookingId,
+      journey,
+    ])
+  );
+
+  const needsDriverGps = (
+    driver: NonNullable<typeof dispatch>["drivers"][number]
+  ) =>
+    driver.stops.some((stop) => {
+      const journey = journeysByBooking.get(stop.bookingId);
+
+      if (journey) {
+        const owner =
+          journey.activeDriverId ??
+          (journey.leg === "collection" || journey.leg === "return"
+            ? journey.collectionDriverId
+            : journey.deliveryDriverId);
+
+        return (
+          activeTransportStages.has(journey.stage) &&
+          owner === driver.driverId
+        );
+      }
+
+      return (
+        stop.statusLabel === "En route" ||
+        stop.statusLabel === "Collection en route"
+      );
+    });
+
   const committed = new Set(
     (tripsRaw?.transportJourneys ?? [])
       .filter(({ journey }) => journey.stage !== "complete" && journey.stage !== "pickup_pending")
@@ -711,7 +750,7 @@ export async function getCradleLiveData(): Promise<LiveBoardData> {
       href: `/crm/dispatch?view=map&bookingId=${encodeURIComponent(trip.id)}`,
     })),
     ...(dispatch?.drivers ?? [])
-      .filter((driver) => driver.reliability.isStale)
+      .filter((driver) => needsDriverGps(driver) && driver.reliability.isStale)
       .map((driver) => ({
         id: `gps:${driver.driverKey}`,
         title: `${driver.driverName} · ${driver.reliability.label}`,
@@ -1027,7 +1066,7 @@ export async function getCradleLiveData(): Promise<LiveBoardData> {
 
   // 3. Stale driver GPS distinguished cleanly from traffic delay
   for (const driver of dispatch?.drivers ?? []) {
-    if (driver.reliability.isStale) {
+    if (needsDriverGps(driver) && driver.reliability.isStale) {
       operationalEvents.push({
         id: `gps-stale:${driver.driverKey}`,
         category: "dispatch",

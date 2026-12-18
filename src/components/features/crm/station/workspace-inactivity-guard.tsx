@@ -4,6 +4,10 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { usePathname, useSearchParams, useRouter } from "next/navigation";
 import { createBrowserClient } from "@supabase/ssr";
 import { Lock, LogOut, ShieldAlert, UserCheck, KeyRound } from "lucide-react";
+import {
+  markGoogleOneTapSuppressed,
+  revokeGoogleAutoSelect,
+} from "@/lib/auth/google-identity";
 import { clearSharedStationClientState } from "@/lib/station/client-storage";
 
 const STORAGE_LOCKED_KEY = "cradlehub:workspace_soft_locked";
@@ -67,11 +71,13 @@ export function WorkspaceInactivityGuard({
       pathname + (searchParams?.toString() ? `?${searchParams.toString()}` : "");
     try {
       clearSharedStationClientState();
+      markGoogleOneTapSuppressed("logout");
+      revokeGoogleAutoSelect();
       await supabase.auth.signOut();
     } catch {
       // ignore
     }
-    router.replace(`/login?returnTo=${encodeURIComponent(currentFullUrl)}`);
+    router.replace(`/login?loggedOut=1&returnTo=${encodeURIComponent(currentFullUrl)}`);
   }, [pathname, router, searchParams, supabase]);
 
   useEffect(() => {

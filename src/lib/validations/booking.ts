@@ -150,9 +150,14 @@ export const createWalkinBookingSchema = z
 export type CreateWalkinBookingInput = z.infer<typeof createWalkinBookingSchema>;
 
 // ── In-house wizard booking (CRM/Manager): multi-service + optional therapist ──
-export const createInhouseBookingMultiSchema = z
+const inhouseBookingFieldsSchema = z
   .object({
     idempotencyKey: uuid.optional(),
+    pendingRequestId: uuid.optional(),
+    pendingRequestRevision: z.number().int().positive().max(2147483646).optional(),
+    confirmAttendeeIds: z.array(uuid).min(1).optional(),
+    rebookedFromBookingId: uuid.optional(),
+    rebookedRecipientName: z.string().trim().min(1).max(100).optional(),
     branchId: uuid.optional(), // defaults to operator's branch when omitted
     customerId: uuid.optional(),
     serviceIds: z.array(uuid).min(1, "Select a service."),
@@ -167,6 +172,9 @@ export const createInhouseBookingMultiSchema = z
             isOrganizer: z.boolean(),
             serviceIds: z.array(uuid).min(1, "Select a service for each guest."),
             serviceLines: z.array(serviceLineRequestSchema).optional(),
+            staffId: uuid.optional(),
+            resourceId: uuid.optional(),
+            startTime: timeStr.optional(),
           })
           .strict()
       )
@@ -208,6 +216,7 @@ export const createInhouseBookingMultiSchema = z
     // Optional, explicitly authorized full advance payment at booking creation.
     paymentReceived: z.boolean().optional(),
     driverId: uuid.optional().nullable(),
+    driverArrangement: z.enum(["automatic", "manual", "later"]).optional(),
     paymentMethod: z
       .enum(["cash", "gcash", "maya", "card", "other"], {
         message: "Please select a payment method.",
@@ -228,148 +237,200 @@ export const createInhouseBookingMultiSchema = z
       .min(1)
       .optional(),
   })
-  .superRefine((data, ctx) => {
-    if (data.customerRequestedTherapist && !data.staffId) {
-      ctx.addIssue({
-        code: "custom",
-        message: "Select a therapist requested by the customer.",
-        path: ["staffId"],
-      });
-    }
-    if (data.attendees) {
-      const attendeeIds = data.attendees.map((attendee) => attendee.id);
-      if (new Set(attendeeIds).size !== attendeeIds.length) {
-        ctx.addIssue({
-          code: "custom",
-          message: "Each guest must have a distinct ID.",
-          path: ["attendees"],
-        });
-      }
-      if (
-        data.attendees.filter((attendee) => attendee.isOrganizer).length !== 1 ||
-        !data.attendees[0]?.isOrganizer
-      ) {
-        ctx.addIssue({
-          code: "custom",
-          message: "The first guest must be the organizer.",
-          path: ["attendees"],
-        });
-      }
-      if (
-        data.attendees[0]?.name.toLocaleLowerCase() !== data.fullName.trim().toLocaleLowerCase()
-      ) {
-        ctx.addIssue({
-          code: "custom",
-          message: "The organizer name must match the customer.",
-          path: ["attendees", 0, "name"],
-        });
-      }
-      const union = new Set(data.attendees.flatMap((attendee) => attendee.serviceIds));
-      if (
-        union.size !== new Set(data.serviceIds).size ||
-        [...union].some((id) => !data.serviceIds.includes(id))
-      ) {
-        ctx.addIssue({
-          code: "custom",
-          message: "Guest services must match the selected services.",
-          path: ["serviceIds"],
-        });
-      }
-      if (data.attendees.length > 1 && data.bookingFor !== "me_and_others") {
-        ctx.addIssue({
-          code: "custom",
-          message: "Choose booking for me and others when adding guests.",
-          path: ["bookingFor"],
-        });
-      }
-      if (
-        data.bookingFor === "me_and_others" &&
-        (!data.attendees[0]?.isOrganizer ||
-          data.attendees.slice(1).some((attendee) => attendee.isOrganizer))
-      ) {
-        ctx.addIssue({
-          code: "custom",
-          message: "The first guest must be the organizer.",
-          path: ["attendees"],
-        });
-      }
-      if (
-        data.bookingFor === "me_and_others" &&
-        data.attendees[0]?.name.toLocaleLowerCase() !== data.fullName.trim().toLocaleLowerCase()
-      ) {
-        ctx.addIssue({
-          code: "custom",
-          message: "The organizer name must match the customer.",
-          path: ["attendees", 0, "name"],
-        });
-      }
-    }
-    const deliveryType =
-      data.deliveryType ?? (data.type === "home_service" ? "home_service" : "in_spa");
-    const isHomeService = deliveryType === "home_service";
-    const isFutureOrHome =
-      isHomeService || data.crmBookingMode === "phone" || data.crmBookingMode === "standard_future";
-    const cleanPhone = (data.phone ?? "").trim();
-
-    if (isFutureOrHome) {
-      if (!cleanPhone) {
-        ctx.addIssue({
-          code: "custom",
-          message: isHomeService
-            ? "Enter the customer's phone number for home service."
-            : "Enter the customer's phone number for future bookings.",
-          path: ["phone"],
-        });
-      } else if (cleanPhone.length < 7 || !/^[0-9+\-\s()]+$/.test(cleanPhone)) {
-        ctx.addIssue({
-          code: "custom",
-          message: "Please enter a valid phone number (at least 7 digits).",
-          path: ["phone"],
-        });
-      }
-    } else if (cleanPhone) {
-      if (cleanPhone.length < 7 || !/^[0-9+\-\s()]+$/.test(cleanPhone)) {
-        ctx.addIssue({
-          code: "custom",
-          message: "Please enter a valid phone number (at least 7 digits).",
-          path: ["phone"],
-        });
-      }
-    }
-
-    if (deliveryType !== "home_service" && data.driverId) {
-      ctx.addIssue({
-        code: "custom",
-        message: "Driver assignment is only available for home-service bookings.",
-        path: ["driverId"],
-      });
-    }
-
-    if (deliveryType === "home_service" && !isPreciseHomeServiceLocation(data)) {
-      ctx.addIssue({
-        code: "custom",
-        message: CRM_PRECISE_HOME_SERVICE_LOCATION_MESSAGE,
-        path: ["homeServicePlaceId"],
-      });
-    }
-
-    const paymentReceived = data.paymentReceived ?? false;
-    if (paymentReceived && !data.paymentMethod) {
-      ctx.addIssue({
-        code: "custom",
-        message: "Please select a payment method.",
-        path: ["paymentMethod"],
-      });
-    }
-    if (paymentReceived && !data.idempotencyKey) {
-      ctx.addIssue({
-        code: "custom",
-        message: "A stable booking request key is required when payment is collected.",
-        path: ["idempotencyKey"],
-      });
-    }
-  })
   .strict();
+
+function validateInhouseBookingInput(
+  data: z.infer<typeof inhouseBookingFieldsSchema>,
+  ctx: z.RefinementCtx,
+  requireConfirmedArrangement: boolean
+) {
+  if (requireConfirmedArrangement && data.customerRequestedTherapist && !data.staffId) {
+    ctx.addIssue({
+      code: "custom",
+      message: "Select a therapist requested by the customer.",
+      path: ["staffId"],
+    });
+  }
+  if (requireConfirmedArrangement && data.driverArrangement === "manual" && !data.driverId) {
+    ctx.addIssue({code:"custom",message:"Select the requested driver or use Automatic / arrange later.",path:["driverId"]});
+  }
+  if (data.attendees) {
+    if (data.confirmAttendeeIds && (!data.pendingRequestId || new Set(data.confirmAttendeeIds).size !== data.confirmAttendeeIds.length ||
+      data.confirmAttendeeIds.some((id) => !data.attendees?.some((guest) => guest.id===id)))) {
+      ctx.addIssue({code:"custom",message:"Confirm an explicit selection of saved, unconfirmed guests.",path:["confirmAttendeeIds"]});
+    }
+    for (const [index, attendee] of data.attendees.entries()) {
+      if (attendee.startTime && attendee.startTime < data.startTime) {
+        ctx.addIssue({
+          code: "custom",
+          message: "Guest start time cannot be earlier than the group's requested start.",
+          path: ["attendees", index, "startTime"],
+        });
+      }
+    }
+    const attendeeIds = data.attendees.map((attendee) => attendee.id);
+    if (new Set(attendeeIds).size !== attendeeIds.length) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Each guest must have a distinct ID.",
+        path: ["attendees"],
+      });
+    }
+    if (
+      data.attendees.filter((attendee) => attendee.isOrganizer).length !== 1 ||
+      !data.attendees[0]?.isOrganizer
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        message: "The first guest must be the organizer.",
+        path: ["attendees"],
+      });
+    }
+    if (data.attendees[0]?.name.toLocaleLowerCase() !== data.fullName.trim().toLocaleLowerCase()) {
+      ctx.addIssue({
+        code: "custom",
+        message: "The organizer name must match the customer.",
+        path: ["attendees", 0, "name"],
+      });
+    }
+    const union = new Set(data.attendees.flatMap((attendee) => attendee.serviceIds));
+    if (
+      union.size !== new Set(data.serviceIds).size ||
+      [...union].some((id) => !data.serviceIds.includes(id))
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Guest services must match the selected services.",
+        path: ["serviceIds"],
+      });
+    }
+    if (data.attendees.length > 1 && data.bookingFor !== "me_and_others") {
+      ctx.addIssue({
+        code: "custom",
+        message: "Choose booking for me and others when adding guests.",
+        path: ["bookingFor"],
+      });
+    }
+    if (
+      data.bookingFor === "me_and_others" &&
+      (!data.attendees[0]?.isOrganizer ||
+        data.attendees.slice(1).some((attendee) => attendee.isOrganizer))
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        message: "The first guest must be the organizer.",
+        path: ["attendees"],
+      });
+    }
+    if (
+      data.bookingFor === "me_and_others" &&
+      data.attendees[0]?.name.toLocaleLowerCase() !== data.fullName.trim().toLocaleLowerCase()
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        message: "The organizer name must match the customer.",
+        path: ["attendees", 0, "name"],
+      });
+    }
+  }
+  const deliveryType =
+    data.deliveryType ?? (data.type === "home_service" ? "home_service" : "in_spa");
+  const isHomeService = deliveryType === "home_service";
+  const isFutureOrHome =
+    isHomeService || data.crmBookingMode === "phone" || data.crmBookingMode === "standard_future";
+  const cleanPhone = (data.phone ?? "").trim();
+
+  if (isFutureOrHome) {
+    if (!cleanPhone) {
+      ctx.addIssue({
+        code: "custom",
+        message: isHomeService
+          ? "Enter the customer's phone number for home service."
+          : "Enter the customer's phone number for future bookings.",
+        path: ["phone"],
+      });
+    } else if (cleanPhone.length < 7 || !/^[0-9+\-\s()]+$/.test(cleanPhone)) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Please enter a valid phone number (at least 7 digits).",
+        path: ["phone"],
+      });
+    }
+  } else if (cleanPhone) {
+    if (cleanPhone.length < 7 || !/^[0-9+\-\s()]+$/.test(cleanPhone)) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Please enter a valid phone number (at least 7 digits).",
+        path: ["phone"],
+      });
+    }
+  }
+
+  if (deliveryType !== "home_service" && data.driverId) {
+    ctx.addIssue({
+      code: "custom",
+      message: "Driver assignment is only available for home-service bookings.",
+      path: ["driverId"],
+    });
+  }
+
+  if (
+    requireConfirmedArrangement &&
+    deliveryType === "home_service" &&
+    !isPreciseHomeServiceLocation(data)
+  ) {
+    ctx.addIssue({
+      code: "custom",
+      message: CRM_PRECISE_HOME_SERVICE_LOCATION_MESSAGE,
+      path: ["homeServicePlaceId"],
+    });
+  }
+
+  if (
+    !requireConfirmedArrangement &&
+    isHomeService &&
+    !data.homeServiceAddress?.trim() &&
+    !data.homeServiceFormattedAddress?.trim()
+  ) {
+    ctx.addIssue({
+      code: "custom",
+      message: "Enter the Home Service address.",
+      path: ["homeServiceAddress"],
+    });
+  }
+  if (
+    requireConfirmedArrangement &&
+    Boolean(data.pendingRequestId) !== Boolean(data.pendingRequestRevision)
+  ) {
+    ctx.addIssue({
+      code: "custom",
+      message: "Reopen the saved customer request before confirming.",
+      path: ["pendingRequestId"],
+    });
+  }
+  const paymentReceived = requireConfirmedArrangement && (data.paymentReceived ?? false);
+  if (paymentReceived && !data.paymentMethod) {
+    ctx.addIssue({
+      code: "custom",
+      message: "Please select a payment method.",
+      path: ["paymentMethod"],
+    });
+  }
+  if (paymentReceived && !data.idempotencyKey) {
+    ctx.addIssue({
+      code: "custom",
+      message: "A stable booking request key is required when payment is collected.",
+      path: ["idempotencyKey"],
+    });
+  }
+}
+
+export const createInhouseBookingMultiSchema = inhouseBookingFieldsSchema.superRefine((data, ctx) =>
+  validateInhouseBookingInput(data, ctx, true)
+);
+export const pendingCrmBookingInputSchema = inhouseBookingFieldsSchema.superRefine((data, ctx) =>
+  validateInhouseBookingInput(data, ctx, false)
+);
 export type CreateInhouseBookingMultiInput = z.infer<typeof createInhouseBookingMultiSchema>;
 
 // ── Manager edit any booking field ────────────────────────────────────────

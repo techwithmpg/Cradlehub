@@ -35,7 +35,7 @@ import {
 import { CrmPageHeader } from "@/components/features/crm/shared/crm-page-header";
 import { CrmPagination } from "@/components/features/crm/shared/crm-pagination";
 import { BookingsQuickFilters } from "./bookings-quick-filters";
-import { useAdministrativeBookingModal } from "./administrative-booking-modal-provider";
+import { useAdministrativeBookingModal } from "./booking-modal/booking-modal-provider";
 import { BookingsModalStack, type BookingModalState } from "./bookings-modal-stack";
 import { SheetBookingReferenceDetail } from "./sheet-booking-reference-row";
 import { SheetFreshnessControl } from "./sheet-freshness-control";

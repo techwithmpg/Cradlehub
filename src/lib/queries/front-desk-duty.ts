@@ -98,7 +98,7 @@ export async function getFrontDeskDutyContext(
     const scheduleStaff = [
       { id: staff.id, staff_type: staff.staff_type, system_role: staff.system_role },
     ];
-    const [schedules, previousDaySchedules, sessionsRes] = await Promise.all([
+    const [schedules, previousDaySchedules, sessionsRes, stationsRes] = await Promise.all([
       getResolvedStaffSchedulesForDate({
         supabase,
         branchId: context.branchId,
@@ -117,6 +117,28 @@ export async function getFrontDeskDutyContext(
         .eq("branch_id", context.branchId)
         .eq("status", "open")
         .order("opened_at", { ascending: false }),
+      (
+        supabase as unknown as {
+          from: (t: string) => {
+            select: (c: string) => {
+              eq: (
+                c: string,
+                v: string
+              ) => Promise<{
+                data: Array<{
+                  station_role?: string;
+                  active_staff_id?: string | null;
+                  business_date?: string | null;
+                }> | null;
+                error: unknown;
+              }>;
+            };
+          };
+        }
+      )
+        .from("crm_station_assignments")
+        .select("station_role, active_staff_id, business_date")
+        .eq("branch_id", context.branchId),
     ]);
 
     const nowMinute = getBranchTime(new Date(), BRANCH_TIMEZONE).minutesIntoDay;
@@ -130,6 +152,20 @@ export async function getFrontDeskDutyContext(
           : `${window.shiftType === "opening" ? "Opening" : "Closing"} CSR duty`;
     }
 
+    const stationRows = (stationsRes.data ?? []) as Array<{
+      station_role?: string;
+      active_staff_id?: string | null;
+      business_date?: string | null;
+    }>;
+    const ownsAssignedStationToday = stationRows.some(
+      (row) =>
+        row.active_staff_id === staff.id &&
+        (!row.business_date || row.business_date === businessDate || row.business_date === previousDate)
+    );
+    if (ownsAssignedStationToday) {
+      result.activeOperator = true;
+    }
+
     const allSessions = sessionsRes.data ?? [];
     if (sessionsRes.error || !allSessions.length) return result;
     // Separate historical unresolved cash sessions (e.g. Sep/Nov) from current-day opening duty.
@@ -140,7 +176,7 @@ export async function getFrontDeskDutyContext(
     const ownSession = currentSessions.find(
       (session) => (session.current_custodian_id || session.opened_by) === staff.id
     );
-    result.activeOperator = Boolean(ownSession);
+    result.activeOperator = Boolean(ownSession) || ownsAssignedStationToday;
 
     if (ownSession && handoverId && /^[0-9a-f-]{36}$/i.test(handoverId)) {
       type Handover = {

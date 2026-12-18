@@ -24,12 +24,13 @@ const CradleFlowFinancialEntry = dynamic(
   { ssr: false }
 );
 import { serviceTransitionEventId } from "@/lib/bookings/service-transition-event";
+import { useAdministrativeBookingModal } from "./booking-modal/booking-modal-provider";
 import type { BookingActionFn, WorkspaceBookingRow } from "./booking-workspace-types";
 import { BookingSessionWorkspace } from "./booking-session-workspace";
 import { HorizontalBookingQuickEdit } from "./horizontal-booking-quick-edit";
 
 export function BookingDetailsModal({
-  open, group, initialSelectedLineId, onOpenChange, onChanged, onReschedule, onAssignRoom, paymentAction,
+  open, group, initialSelectedLineId, onOpenChange, onChanged, onReschedule, onAssignRoom, onRebook, paymentAction,
 }: {
   open: boolean;
   group: CrmBookingGroup | null;
@@ -39,8 +40,16 @@ export function BookingDetailsModal({
   onReschedule: (booking: WorkspaceBookingRow) => void;
   onArrive: (booking: WorkspaceBookingRow) => void;
   onAssignRoom?: (booking: WorkspaceBookingRow) => void;
+  onRebook?: (booking: WorkspaceBookingRow) => void;
   paymentAction?: BookingActionFn;
 }) {
+  let optionalBookingModal: ReturnType<typeof useAdministrativeBookingModal> | null = null;
+  try {
+    // eslint-disable-next-line react-hooks/rules-of-hooks
+    optionalBookingModal = useAdministrativeBookingModal();
+  } catch {
+    optionalBookingModal = null;
+  }
   const [resetKey, setResetKey] = useState(0);
   const [editResetKey, setEditResetKey] = useState(0);
   const [selectedLineId, setSelectedLineId] = useState<string | null>(initialSelectedLineId ?? null);
@@ -222,6 +231,64 @@ export function BookingDetailsModal({
                   className="min-h-9 rounded-lg bg-[#1F4E33] px-3 text-xs font-semibold text-white transition hover:bg-[#163B26] disabled:opacity-50">
                   {actionBusy ? "Working…" : progress === "in_service" ? "Complete Service" : "Start Service"}
                 </button>}
+              {line.status === "cancelled" && (line.service_id ?? firstBookingRelation(line.services)?.id) && (onRebook || optionalBookingModal?.openBookingModal) && (
+                <button
+                  type="button"
+                  data-testid="rebook-cancelled-booking-button"
+                  disabled={actionBusy}
+                  onClick={() => {
+                    onOpenChange(false);
+                    if (onRebook) {
+                      onRebook(line);
+                      return;
+                    }
+                    const order = firstBookingRelation(line.booking_orders);
+                    const organizerCustomerId =
+                      order?.organizer_customer_id ??
+                      attendee?.customer_id ??
+                      customer?.id ??
+                      undefined;
+                    const organizerName =
+                      (group.organizerName && group.organizerName !== "Customer"
+                        ? group.organizerName
+                        : null) ??
+                      customer?.full_name?.trim() ??
+                      "";
+                    const isHS = isHomeServiceBooking(line);
+                    const rawAddr = line.metadata?.home_service_address;
+                    const homeAddress =
+                      typeof rawAddr === "string"
+                        ? rawAddr.trim()
+                        : rawAddr && typeof rawAddr === "object" && !Array.isArray(rawAddr)
+                          ? String(
+                              (rawAddr as Record<string, unknown>).formatted_address ??
+                                (rawAddr as Record<string, unknown>).full_address ??
+                                ""
+                            ).trim()
+                          : undefined;
+                    const homeAccessNote =
+                      rawAddr && typeof rawAddr === "object" && !Array.isArray(rawAddr)
+                        ? String((rawAddr as Record<string, unknown>).access_note ?? "").trim() || undefined
+                        : undefined;
+                    optionalBookingModal?.openBookingModal({
+                      mode: isHS ? "home_service" : "phone",
+                      rebookedFromBookingId: line.id,
+                      rebookedGuestName: partyIdentity.isGuest ? recipient : undefined,
+                      branchId: line.branch_id ?? undefined,
+                      customerId: organizerCustomerId,
+                      name: organizerName,
+                      phone: customer?.phone ?? "",
+                      serviceId: line.service_id ?? firstBookingRelation(line.services)?.id ?? undefined,
+                      notes: typeof line.metadata?.customer_notes === "string" ? line.metadata.customer_notes : undefined,
+                      homeServiceAddress: isHS ? homeAddress : undefined,
+                      homeServiceAccessNote: isHS ? homeAccessNote : undefined,
+                    });
+                  }}
+                  className="min-h-9 rounded-lg bg-[#1F4E33] px-3 text-xs font-semibold text-white transition hover:bg-[#163B26] disabled:opacity-50"
+                >
+                  Rebook appointment
+                </button>
+              )}
               {!isGroup && (group.orderId ?? line.order_id) ? (
                 !payment?.isPaid ? (
                   <button

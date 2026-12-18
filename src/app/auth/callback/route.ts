@@ -7,7 +7,9 @@ import {
   PASSWORD_RECOVERY_SESSION_COOKIE,
   PASSWORD_RESET_PATH,
   sanitizeAuthRedirectPath,
+  sanitizePublicAuthRedirectPath,
 } from "@/lib/auth/auth-redirects";
+import { resolveAuthenticatedStaffLogin } from "@/lib/auth/google-staff-access";
 import { logError } from "@/lib/logger";
 import { createClient } from "@/lib/supabase/server";
 
@@ -19,13 +21,20 @@ export async function GET(request: NextRequest) {
   const providerError =
     requestUrl.searchParams.get("error_description") ?? requestUrl.searchParams.get("error");
   const requestedNextPath = requestUrl.searchParams.get("next");
+  const portal = requestUrl.searchParams.get("portal");
+  const isStaffPwaPortal = portal === "staff_pwa";
+  const isStaffPortal = portal === "staff" || isStaffPwaPortal;
+  const isPublicPortal = portal === "public";
   const isRecoveryCallback = type === "recovery";
   const hasRecoveryIntent =
     isRecoveryCallback || Boolean(tokenHash) || requestedNextPath === PASSWORD_RESET_PATH;
-  const sanitizedNextPath = sanitizeAuthRedirectPath(
-    requestedNextPath,
-    isRecoveryCallback ? PASSWORD_RESET_PATH : DEFAULT_AUTH_REDIRECT_PATH
-  );
+  const staffFallbackLoginPath = isStaffPwaPortal ? "/staff/login" : "/login";
+  const sanitizedNextPath = isPublicPortal
+    ? sanitizePublicAuthRedirectPath(requestedNextPath, "/")
+    : sanitizeAuthRedirectPath(
+        requestedNextPath,
+        isRecoveryCallback ? PASSWORD_RESET_PATH : DEFAULT_AUTH_REDIRECT_PATH
+      );
   const nextPath =
     !isRecoveryCallback && sanitizedNextPath === PASSWORD_RESET_PATH
       ? DEFAULT_AUTH_REDIRECT_PATH
@@ -44,15 +53,21 @@ export async function GET(request: NextRequest) {
 
   if (providerError) {
     logError("auth.callback_provider_error", { error: providerError });
-    return hasRecoveryIntent
-      ? invalidRecoveryResponse()
-      : clearRecoveryMarker(NextResponse.redirect(new URL("/login", requestUrl.origin)));
+    if (hasRecoveryIntent) return invalidRecoveryResponse();
+    if (isPublicPortal) {
+      return clearRecoveryMarker(NextResponse.redirect(new URL(sanitizedNextPath, requestUrl.origin)));
+    }
+    return clearRecoveryMarker(
+      NextResponse.redirect(new URL(`${staffFallbackLoginPath}?authError=oauth_failed`, requestUrl.origin))
+    );
   }
 
   if (!code && !(tokenHash && isRecoveryCallback)) {
-    return hasRecoveryIntent
-      ? invalidRecoveryResponse()
-      : clearRecoveryMarker(NextResponse.redirect(new URL("/login", requestUrl.origin)));
+    if (hasRecoveryIntent) return invalidRecoveryResponse();
+    if (isPublicPortal) {
+      return clearRecoveryMarker(NextResponse.redirect(new URL(sanitizedNextPath, requestUrl.origin)));
+    }
+    return clearRecoveryMarker(NextResponse.redirect(new URL(staffFallbackLoginPath, requestUrl.origin)));
   }
 
   const supabase = await createClient();
@@ -66,9 +81,35 @@ export async function GET(request: NextRequest) {
 
   if (error) {
     logError("auth.callback_code_exchange_failed", { error });
-    return isRecoveryCallback
-      ? invalidRecoveryResponse()
-      : clearRecoveryMarker(NextResponse.redirect(new URL("/login", requestUrl.origin)));
+    if (isRecoveryCallback) return invalidRecoveryResponse();
+    if (isPublicPortal) {
+      return clearRecoveryMarker(NextResponse.redirect(new URL(sanitizedNextPath, requestUrl.origin)));
+    }
+    return clearRecoveryMarker(
+      NextResponse.redirect(new URL(`${staffFallbackLoginPath}?authError=oauth_failed`, requestUrl.origin))
+    );
+  }
+
+  if (isStaffPortal && !isRecoveryCallback) {
+    const resolution = await resolveAuthenticatedStaffLogin({
+      staffPwa: isStaffPwaPortal,
+      returnTo: requestedNextPath,
+      requireVerifiedEmail: true,
+      authProvider: "google",
+    });
+
+    if (!resolution.ok) {
+      return clearRecoveryMarker(
+        NextResponse.redirect(
+          new URL(
+            `${staffFallbackLoginPath}?authError=${encodeURIComponent(resolution.code)}`,
+            requestUrl.origin
+          )
+        )
+      );
+    }
+
+    return clearRecoveryMarker(NextResponse.redirect(new URL(resolution.redirectTo, requestUrl.origin)));
   }
 
   if (isRecoveryCallback) {

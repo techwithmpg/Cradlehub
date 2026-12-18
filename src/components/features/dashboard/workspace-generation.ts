@@ -32,7 +32,7 @@ export function createWorkspaceGenerationStore() {
   };
   const notify = () => listeners.forEach((listener) => listener());
   const invalidateMany = (ids: readonly WorkspaceRuntimeModuleId[]) => {
-    if (!connected) return;
+    if (!connected || ids.length === 0) return;
     for (const id of new Set(ids)) {
       publish(id, { invalidationGeneration: getSnapshot(id).invalidationGeneration + 1 });
     }

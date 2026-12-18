@@ -1,0 +1,88 @@
+name: CRM Chrome performance QA
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/app/(dashboard)/layout.tsx'
+      - 'src/components/features/dashboard/header.tsx'
+      - 'src/components/features/crm/station/crm-station-control-bar.tsx'
+      - 'src/components/features/notifications/crm-operational-alert-bar.tsx'
+      - 'src/lib/crm/coalesced-refresh.ts'
+      - 'tests/lib/crm/coalesced-refresh.test.ts'
+      - 'tests/components/dashboard/dashboard-layout-performance.test.ts'
+      - 'tests/components/notifications/crm-operational-alert-bar.test.tsx'
+      - 'src/components/features/dashboard/workspace-generation.ts'
+      - 'src/components/features/dashboard/workspace-module-registry.ts'
+      - 'src/components/features/dashboard/retained-workspace-provider.tsx'
+      - 'src/components/features/optimization/floating-operations-assistant.tsx'
+      - 'src/components/features/optimization/use-crm-optimization-assistant.ts'
+      - 'tests/lib/navigation/workspace-generation.test.ts'
+      - 'tests/lib/navigation/workspace-module-registry.test.ts'
+      - 'tests/components/optimization/crm-assistant-background-reads.test.tsx'
+      - 'src/components/features/bookings/booking-modal/use-booking-modal-state.ts'
+      - 'src/components/features/bookings/booking-modal/booking-modal-footer.tsx'
+      - 'src/components/features/bookings/booking-modal/crm-booking-workspace.tsx'
+      - 'tests/components/crm/adaptive-booking-recovery.test.tsx'
+      - '.github/workflows/crm-chrome-performance-qa.yml'
+permissions:
+  contents: read
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - run: npm install --global pnpm@10.33.2
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm type-check
+      - name: Regression tests
+        run: >-
+          pnpm exec vitest run
+          tests/lib/crm/coalesced-refresh.test.ts
+          tests/components/dashboard/dashboard-layout-performance.test.ts
+          tests/components/notifications/crm-operational-alert-bar.test.tsx
+          tests/components/crm/crm-station-control-flow.test.tsx
+          tests/components/crm/crm-station-header.test.tsx
+          tests/components/dashboard/header-logout-cache.test.tsx
+          tests/app/auth/login-actions.test.ts
+          tests/lib/navigation/workspace-generation.test.ts
+          tests/lib/navigation/workspace-module-registry.test.ts
+          tests/components/dashboard/retained-workspace-provider.test.tsx
+          tests/components/dashboard/workspace-generation-swr.test.tsx
+          tests/components/optimization/crm-assistant-background-reads.test.tsx
+          tests/components/crm/adaptive-booking-recovery.test.tsx
+          tests/components/crm/quick-booking-failure-diagnostics.test.tsx
+          tests/components/crm/quick-booking-multi-guest-save.test.tsx
+          tests/components/crm/quick-booking-payment-intent.test.tsx
+          tests/lib/bookings/pending-request-contract.test.ts
+          tests/lib/bookings/inhouse-atomic-boundary.test.ts
+      - name: Lint changed files
+        run: >-
+          pnpm exec eslint
+          'src/app/(dashboard)/layout.tsx'
+          src/components/features/dashboard/header.tsx
+          src/components/features/crm/station/crm-station-control-bar.tsx
+          src/components/features/notifications/crm-operational-alert-bar.tsx
+          src/lib/crm/coalesced-refresh.ts
+          tests/lib/crm/coalesced-refresh.test.ts
+          tests/components/dashboard/dashboard-layout-performance.test.ts
+          tests/components/notifications/crm-operational-alert-bar.test.tsx
+          src/components/features/dashboard/workspace-generation.ts
+          src/components/features/dashboard/workspace-module-registry.ts
+          src/components/features/dashboard/retained-workspace-provider.tsx
+          src/components/features/optimization/floating-operations-assistant.tsx
+          src/components/features/optimization/use-crm-optimization-assistant.ts
+          tests/lib/navigation/workspace-generation.test.ts
+          tests/lib/navigation/workspace-module-registry.test.ts
+          tests/components/optimization/crm-assistant-background-reads.test.tsx
+          src/components/features/bookings/booking-modal/use-booking-modal-state.ts
+          src/components/features/bookings/booking-modal/booking-modal-footer.tsx
+          src/components/features/bookings/booking-modal/crm-booking-workspace.tsx
+          tests/components/crm/adaptive-booking-recovery.test.tsx
+      - name: Isolated production build
+        run: node scripts/ci/isolated-build-fixture.mjs

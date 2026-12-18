@@ -16,11 +16,19 @@ vi.mock("@/lib/actions/administrative-booking", () => ({
 vi.mock("@/lib/actions/inhouse-booking", () => ({
   createInhouseBookingMultiAction: mocks.createBooking,
 }));
+vi.mock("@/lib/actions/pending-booking-requests", () => ({
+  savePendingBookingRequestAction: vi.fn(async (input: { requestId: string; expectedRevision: number }) => ({
+    ok: true,
+    id: input.requestId,
+    revision: Math.max(1, input.expectedRevision),
+    updatedAt: "2026-12-14T00:00:00Z",
+  })),
+}));
 vi.mock("@/lib/actions/attendance-queue", () => ({
   getAttendanceQueueSuggestionAction: async () => ({ success: true, suggestion: null }),
 }));
 
-import { QuickBookingForm } from "@/components/features/bookings/quick-booking-form";
+import { CrmBookingWorkspace as QuickBookingForm } from "@/components/features/bookings/booking-modal/crm-booking-workspace";
 
 const massageService = {
   id: "22222222-2222-4222-8222-222222222222",
@@ -130,7 +138,7 @@ describe("QuickBookingForm Failure Diagnostics & Form State Retention", () => {
     fireEvent.click(secondGuestRegion.getByRole("button", { name: /^Signature Facial,/ }));
 
     // Submit the form
-    const saveButton = screen.getByRole("button", { name: /Save Booking/i });
+    const saveButton = screen.getByRole("button", { name: /^(Confirm booking|Confirm \d+ guest\(s\)|Save Booking)$/i });
     fireEvent.click(saveButton);
 
     await waitFor(() => {
@@ -198,7 +206,7 @@ describe("QuickBookingForm Failure Diagnostics & Form State Retention", () => {
 
     fireEvent.click(secondGuestRegion.getByRole("button", { name: /^Signature Facial,/ }));
 
-    const saveButton = screen.getByRole("button", { name: /Save Booking/i });
+    const saveButton = screen.getByRole("button", { name: /^(Confirm booking|Confirm \d+ guest\(s\)|Save Booking)$/i });
     fireEvent.click(saveButton);
 
     await waitFor(() => {
@@ -254,7 +262,7 @@ describe("QuickBookingForm Failure Diagnostics & Form State Retention", () => {
 
     render(<QuickBookingForm {...baseProps} />);
 
-    const saveButton = screen.getByRole("button", { name: /Save Booking/i });
+    const saveButton = screen.getByRole("button", { name: /^(Confirm booking|Confirm \d+ guest\(s\)|Save Booking)$/i });
     fireEvent.click(saveButton);
 
     await waitFor(() => {
@@ -282,7 +290,7 @@ describe("QuickBookingForm Failure Diagnostics & Form State Retention", () => {
 
     render(<QuickBookingForm {...baseProps} />);
 
-    const saveButton = screen.getByRole("button", { name: /Save Booking/i });
+    const saveButton = screen.getByRole("button", { name: /^(Confirm booking|Confirm \d+ guest\(s\)|Save Booking)$/i });
     fireEvent.click(saveButton);
 
     await waitFor(() => {
@@ -312,11 +320,11 @@ describe("QuickBookingForm Failure Diagnostics & Form State Retention", () => {
     );
 
     fireEvent.click(
-      screen.getByRole("button", { name: /Save Booking/i })
+      screen.getByRole("button", { name: /^(Confirm booking|Confirm \d+ guest\(s\)|Save Booking)$/i })
     );
 
     expect(
-      screen.getByRole("button", { name: "Checking…" })
+      await screen.findByRole("button", { name: "Checking…" })
     ).toBeTruthy();
 
     fireEvent.change(screen.getByRole("textbox", { name: "Phone" }), {
@@ -343,7 +351,7 @@ describe("QuickBookingForm Failure Diagnostics & Form State Retention", () => {
     expect(screen.getByDisplayValue("09179876543")).toBeTruthy();
 
     fireEvent.click(
-      screen.getByRole("button", { name: /Save Booking/i })
+      screen.getByRole("button", { name: /^(Confirm booking|Confirm \d+ guest\(s\)|Save Booking)$/i })
     );
 
     await waitFor(() =>
@@ -368,11 +376,11 @@ describe("QuickBookingForm Failure Diagnostics & Form State Retention", () => {
     );
 
     fireEvent.click(
-      screen.getByRole("button", { name: /Save Booking/i })
+      screen.getByRole("button", { name: /^(Confirm booking|Confirm \d+ guest\(s\)|Save Booking)$/i })
     );
 
     expect(
-      screen.getByRole("button", { name: "Checking…" })
+      await screen.findByRole("button", { name: "Checking…" })
     ).toBeTruthy();
 
     view.unmount();
@@ -395,7 +403,7 @@ describe("QuickBookingForm Failure Diagnostics & Form State Retention", () => {
     // Render with empty phone
     render(<QuickBookingForm {...baseProps} initialMode="standard_future" initialPhone="" />);
 
-    const saveButton = screen.getByRole("button", { name: /Save Booking/i });
+    const saveButton = screen.getByRole("button", { name: /^(Confirm booking|Confirm \d+ guest\(s\)|Save Booking)$/i });
     fireEvent.click(saveButton);
 
     await waitFor(() => {
@@ -418,7 +426,7 @@ describe("QuickBookingForm Failure Diagnostics & Form State Retention", () => {
 
     render(<QuickBookingForm {...baseProps} />);
 
-    const saveButton = screen.getByRole("button", { name: /Save Booking/i });
+    const saveButton = screen.getByRole("button", { name: /^(Confirm booking|Confirm \d+ guest\(s\)|Save Booking)$/i });
     fireEvent.click(saveButton);
 
     await waitFor(() => {
@@ -442,7 +450,7 @@ describe("QuickBookingForm Failure Diagnostics & Form State Retention", () => {
 
     render(<QuickBookingForm {...baseProps} onSuccess={onSuccess} />);
 
-    const saveButton = screen.getByRole("button", { name: /Save Booking/i });
+    const saveButton = screen.getByRole("button", { name: /^(Confirm booking|Confirm \d+ guest\(s\)|Save Booking)$/i });
     fireEvent.click(saveButton);
 
     await waitFor(() => {
@@ -511,7 +519,7 @@ describe("QuickBookingForm Failure Diagnostics & Form State Retention", () => {
 
     render(<QuickBookingForm {...baseProps} />);
 
-    fireEvent.click(screen.getByRole("button", { name: /Save Booking/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^(Confirm booking|Confirm \d+ guest\(s\)|Save Booking)$/i }));
 
     await waitFor(() => {
       expect(screen.getByTestId("crm-booking-failure-card")).toBeDefined();
@@ -535,7 +543,7 @@ describe("QuickBookingForm Failure Diagnostics & Form State Retention", () => {
       expect(screen.queryByTestId("crm-booking-failure-card")).toBeNull();
     });
 
-    const normalSaveBtn = screen.getByRole("button", { name: /Save Booking/i });
+    const normalSaveBtn = screen.getByRole("button", { name: /^(Confirm booking|Confirm \d+ guest\(s\)|Save Booking)$/i });
     expect((normalSaveBtn as HTMLButtonElement).disabled).toBe(false);
 
     mocks.createBooking.mockResolvedValueOnce({

@@ -54,7 +54,11 @@ vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     from: mocks.adminFrom,
     rpc: (fn: string, args: unknown) => {
-      if (fn === "get_booking_bed_options" || fn === "assign_booking_bed")
+      if (
+        fn === "get_booking_bed_options" ||
+        fn === "assign_booking_bed" ||
+        fn === "revise_crm_booking_atomic"
+      )
         return mocks.adminRpc(fn, args);
       return { range: async () => mocks.adminRpc(fn, args) };
     },
@@ -440,6 +444,18 @@ describe("OPS01-D01 resolveExactCrmBookingTime & room adapter self-exclusion", (
 describe("OPS01-D02, OPS01-D10, OPS01-D15 crm-booking-operations", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.adminRpc.mockImplementation(async (name: string, args: Record<string, unknown>) => {
+      expect(name).toBe("revise_crm_booking_atomic");
+      const result = await mocks
+        .adminFrom("bookings")
+        .update(args.p_patch)
+        .eq("id", args.p_booking_id)
+        .select("id");
+      return {
+        data: result.data?.length ? { booking_id: args.p_booking_id } : null,
+        error: result.error,
+      };
+    });
     mocks.isResourceAvailable.mockResolvedValue(true);
     mocks.computeEndTime.mockResolvedValue("15:00:00");
   });

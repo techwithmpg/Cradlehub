@@ -1,4 +1,6 @@
 import { z } from "zod";
+import type { DispatchStatus } from "@/features/dispatch/types";
+import type { RealDispatchItem } from "@/lib/queries/dispatch-queries";
 export const journeyStages = [
   "pickup_pending",
   "pickup_enroute",
@@ -146,7 +148,12 @@ export function journeyLabel(j: DriverJourney): string {
     review: "Dispatch review required",
   }[j.stage];
 }
+export function isJourneyLegOwner(j: Pick<DriverJourney, "viewerDriverId" | "activeDriverId">): boolean {
+  return !j.viewerDriverId || !j.activeDriverId || j.viewerDriverId === j.activeDriverId;
+}
+
 export function nextJourneyAction(j: DriverJourney) {
+  if (!isJourneyLegOwner(j)) return null;
   if (j.stage.endsWith("_pending") && j.destination)
     return { action: "start" as const, label: "Start navigation" };
   if (j.stage === "pickup_arrived" || j.stage === "collection_arrived")
@@ -184,4 +191,80 @@ export function validArrivalPoint(
     6371000 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(Math.max(0, 1 - a))) + point.accuracyMeters <=
     100
   );
+}
+
+export function journeyToDispatchItem(
+  j: DriverJourney,
+  fallbackBranchId?: string | null
+): RealDispatchItem {
+  const dispatchStatus: DispatchStatus =
+    j.stage === "complete"
+      ? "completed"
+      : j.stage === "review"
+        ? "cancelled"
+        : travellingStages.has(j.stage)
+          ? "in_route"
+          : j.stage === "service_active"
+            ? "service_started"
+            : j.stage.endsWith("_arrived")
+              ? "arrived_at_customer"
+              : "ready";
+
+  const bookingProgressStatus =
+    j.stage === "complete"
+      ? "completed"
+      : travellingStages.has(j.stage)
+        ? "travel_started"
+        : j.stage === "service_active"
+          ? "session_started"
+          : j.stage.endsWith("_arrived")
+            ? "arrived"
+            : "not_started";
+
+  const coords = j.destination ?? j.customerCoords ?? j.pickupCoords ?? null;
+  const address = j.destination?.label ?? j.customerAddress ?? j.pickupLabel ?? null;
+
+  return {
+    id: j.bookingId,
+    branchId: fallbackBranchId ?? undefined,
+    number: `#${j.bookingId.slice(0, 8)}`,
+    bookingDate: j.bookingDate ?? "",
+    startTime: j.startTime ?? "00:00:00",
+    endTime: j.endTime ?? j.startTime ?? "00:00:00",
+    customerName: j.customerName ?? "Assigned guest",
+    serviceName: journeyLabel(j),
+    area: address,
+    formattedAddress: address,
+    lat: coords?.lat ?? null,
+    lng: coords?.lng ?? null,
+    branchName: j.branchName ?? null,
+    branchLat: j.pickupCoords?.lat ?? null,
+    branchLng: j.pickupCoords?.lng ?? null,
+    needsLocationReview: !coords,
+    driverId: j.activeDriverId ?? j.deliveryDriverId ?? j.collectionDriverId ?? null,
+    driverName: null,
+    therapistId: j.therapistId ?? "",
+    therapistName: j.therapistName ?? null,
+    dispatchStatus,
+    bookingStatus: j.bookingStatus ?? (j.stage === "complete" ? "completed" : "confirmed"),
+    bookingProgressStatus,
+    paymentStatus: "unknown",
+    etaMinutes: null,
+    travelStartedAt: j.boardedAt ?? null,
+    arrivedAt: j.deliveredAt ?? null,
+    sessionStartedAt: j.sessionStartedAt ?? null,
+    sessionDueAt: j.sessionDueAt ?? null,
+    sessionCompletedAt: j.sessionCompletedAt ?? null,
+    sessionCompletionSource: j.sessionCompletionSource ?? null,
+    completedAt: j.collectedAt ?? null,
+    rating: null,
+    collectionRequirement: j.collectionDecision
+      ? {
+          decision: j.collectionDecision,
+          collectionDriverId: j.collectionDriverId ?? null,
+          collectionConfirmed: Boolean(j.collectedAt),
+        }
+      : null,
+    currentLocation: null,
+  };
 }

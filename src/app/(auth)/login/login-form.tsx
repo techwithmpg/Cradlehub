@@ -7,6 +7,11 @@ import { AlertCircle, CheckCircle2, Loader2, Lock, Mail, ShieldCheck } from "luc
 import { PasswordInput } from "@/components/shared/password-input";
 import { GooglePersonalizedSignIn } from "./google-personalized-sign-in";
 import { loginAction, type LoginState } from "./actions";
+import {
+  markGoogleOneTapSuppressed,
+  recordLastAuthMethod,
+  resolveAuthPortalErrorMessage,
+} from "@/lib/auth/google-identity";
 import { PASSWORD_UPDATED_LOGIN_MESSAGE } from "./messages";
 import styles from "./login-branding.module.css";
 
@@ -30,20 +35,33 @@ export function LoginForm({
   passwordUpdated,
   staffPwa = false,
   returnTo = null,
+  loggedOut = false,
+  authError = null,
 }: {
   passwordUpdated: boolean;
   staffPwa?: boolean;
   returnTo?: string | null;
+  loggedOut?: boolean;
+  authError?: string | null;
 }) {
   const [state, formAction, pending] = useActionState(loginAction, initialState);
 
-  const [googleError, setGoogleError] = useState<string | null>(null);
+  const [googleError, setGoogleError] = useState<string | null>(() =>
+    resolveAuthPortalErrorMessage(authError)
+  );
 
   const googleClientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID?.trim();
 
   const visibleError = googleError ?? state.error;
 
   const clearGoogleError = useCallback(() => setGoogleError(null), []);
+  const handlePasswordFormSubmit = useCallback(() => {
+    clearGoogleError();
+    recordLastAuthMethod("password");
+    if (loggedOut) {
+      markGoogleOneTapSuppressed("logout");
+    }
+  }, [clearGoogleError, loggedOut]);
 
   if (staffPwa) {
     return (
@@ -100,7 +118,7 @@ export function LoginForm({
 
               {visibleError ? (
                 <div
-                  className="flex items-start gap-2 rounded-xl border border-[#D9B5AE]/45 bg-[#3B1915] px-3 py-2.5 text-xs text-[#F9E3DF]"
+                  className="flex items-start gap-2 whitespace-pre-line rounded-xl border border-[#D9B5AE]/45 bg-[#3B1915] px-3 py-2.5 text-xs text-[#F9E3DF]"
                   role={googleError ? "alert" : undefined}
                 >
                   <AlertCircle className="mt-px size-4 shrink-0 text-[#E5988E]" />
@@ -114,6 +132,8 @@ export function LoginForm({
                     clientId={googleClientId}
                     onError={setGoogleError}
                     staffPwa={true}
+                    returnTo={returnTo}
+                    loggedOut={loggedOut}
                   />
                   <div className="flex items-center gap-2.5">
                     <span className="h-px flex-1 bg-[#355044]" />
@@ -129,7 +149,7 @@ export function LoginForm({
                 action={formAction}
                 className="flex flex-col gap-3"
                 onFocusCapture={clearGoogleError}
-                onSubmit={clearGoogleError}
+                onSubmit={handlePasswordFormSubmit}
               >
                 <input type="hidden" name="staffPwa" value="1" />
                 {returnTo ? <input type="hidden" name="returnTo" value={returnTo} /> : null}
@@ -319,7 +339,7 @@ export function LoginForm({
 
             {visibleError ? (
               <div
-                className="flex items-start gap-2 rounded-xl border border-[#EDCCCC] bg-[#F8EEEE] px-3 py-2.5 text-[11px] text-[#5A1A1A]"
+                className="flex items-start gap-2 whitespace-pre-line rounded-xl border border-[#EDCCCC] bg-[#F8EEEE] px-3 py-2.5 text-[11px] text-[#5A1A1A]"
                 role={googleError ? "alert" : undefined}
               >
                 <AlertCircle className="mt-px size-3.5 shrink-0" />
@@ -334,6 +354,8 @@ export function LoginForm({
                   clientId={googleClientId}
                   onError={setGoogleError}
                   staffPwa={staffPwa}
+                  returnTo={returnTo}
+                  loggedOut={loggedOut}
                 />
 
                 <CompactDivider />
@@ -344,7 +366,7 @@ export function LoginForm({
               action={formAction}
               className="flex flex-col gap-3"
               onFocusCapture={clearGoogleError}
-              onSubmit={clearGoogleError}
+              onSubmit={handlePasswordFormSubmit}
             >
               {staffPwa ? <input type="hidden" name="staffPwa" value="1" /> : null}
               {returnTo ? <input type="hidden" name="returnTo" value={returnTo} /> : null}

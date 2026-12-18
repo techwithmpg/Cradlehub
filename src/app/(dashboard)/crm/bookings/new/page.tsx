@@ -1,8 +1,8 @@
 import {
-  QuickBookingForm,
-  type QuickBookingCustomerOption,
-  type QuickBookingMode,
-} from "@/components/features/bookings/quick-booking-form";
+  CrmBookingWorkspace,
+  type BookingCustomerOption,
+  type CrmBookingMode,
+} from "@/components/features/bookings/booking-modal/crm-booking-workspace";
 import { getFrontDeskContext } from "@/lib/queries/crm-context";
 import {
   getQuickBookingContext,
@@ -21,7 +21,7 @@ type SearchParams = {
   phone?: string;
 };
 
-function normalizeQuickBookingMode(params: SearchParams): QuickBookingMode {
+function normalizeQuickBookingMode(params: SearchParams): CrmBookingMode {
   const raw = params.mode ?? params.type ?? "walkin";
   if (raw === "phone") return "phone";
   if (raw === "future" || raw === "standard_future") return "standard_future";
@@ -31,7 +31,7 @@ function normalizeQuickBookingMode(params: SearchParams): QuickBookingMode {
 
 async function getCustomerPrefill(
   customerId: string | undefined
-): Promise<QuickBookingCustomerOption | null> {
+): Promise<BookingCustomerOption | null> {
   return getQuickBookingCustomerPrefill(customerId);
 }
 
@@ -48,7 +48,7 @@ export default async function CrmBookingWizardPage({
   ]);
 
   return (
-    <QuickBookingForm
+    <CrmBookingWorkspace
       branchId={branchId}
       branchName={branchName}
       bookingRules={bookingContext.bookingRules}

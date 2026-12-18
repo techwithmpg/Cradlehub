@@ -177,6 +177,7 @@ let replayOrder: Record<string, unknown> | null = null;
 let replayAttendees: Array<Record<string, unknown>> = [];
 let replayBookings: Array<Record<string, unknown>> = [];
 let serviceBBufferAfter = 0;
+let pendingSnapshot: Record<string,unknown>|null=null;
 function adminClient() {
   return {
     from(table: string) {
@@ -227,7 +228,7 @@ function adminClient() {
                   ? replayAttendees
                   : table === "bookings"
                     ? replayBookings
-                    : [];
+                    : table === "crm_booking_requests" && pendingSnapshot ? [pendingSnapshot] : [];
       let selectedIds: unknown[] | null = null;
       const selected = () =>
         selectedIds
@@ -259,6 +260,7 @@ describe("in-house server to atomic database boundary", () => {
     replayAttendees = [];
     replayBookings = [];
     serviceBBufferAfter = 0;
+    pendingSnapshot=null;
     createAdmin.mockImplementation(adminClient);
     rpc.mockResolvedValue({
       data: {
@@ -290,6 +292,42 @@ describe("in-house server to atomic database boundary", () => {
     });
 
     expect(rpc).toHaveBeenCalledOnce();
+  });
+
+  it("confirms only explicitly selected guests and their prices while preserving the complete request",async()=>{
+    pendingSnapshot={status:"pending",revision:1,confirmed_segments:[],confirmation_key:null,confirmation_result:null};
+    rpc.mockResolvedValueOnce({data:{order_id:"10101010-1010-4010-8010-101010101010",attendee_ids:["20202020-2020-4020-8020-202020202020"],service_line_ids:["88888888-8888-4888-8888-888888888888"],
+      idempotency_status:"created",remaining_attendee_ids:[attendeeOne],request_revision:2},error:null});
+    const result=await executeInhouseBookingCreation({...group,pendingRequestId:"abababab-abab-4bab-8bab-abababababab",pendingRequestRevision:1,confirmAttendeeIds:[attendeeTwo]},operator);
+    if(!result.ok) throw new Error(`${result.code}: ${result.message}`);
+    expect(result).toMatchObject({ok:true,attendeeCount:1,remainingAttendeeIds:[attendeeOne]});
+    const [name,args]=rpc.mock.calls[0]!;
+    expect(name).toBe("confirm_crm_booking_request_atomic");
+    expect(args.p_attendees).toHaveLength(1);
+    expect(args.p_service_lines).toHaveLength(1);
+    expect(args.p_order.metadata.total_amount).toBe(700);
+    expect(args.p_request_payload.attendees).toHaveLength(2);
+    expect(args.p_request_payload).not.toHaveProperty("confirmAttendeeIds");
+    expect(args.p_confirm_attendee_ids).toEqual([attendeeTwo]);
+  });
+
+  it("replays an already-confirmed subset before availability and never creates another order",async()=>{
+    pendingSnapshot={status:"pending",revision:2,confirmed_segments:[{key:base.idempotencyKey,attendee_ids:[attendeeTwo],result:{
+      order_id:"10101010-1010-4010-8010-101010101010",service_line_ids:["88888888-8888-4888-8888-888888888888"]}}]};
+    const result=await executeInhouseBookingCreation({...group,pendingRequestId:"abababab-abab-4bab-8bab-abababababab",pendingRequestRevision:1,confirmAttendeeIds:[attendeeTwo]},operator);
+    expect(result).toMatchObject({ok:true,remainingAttendeeIds:[attendeeOne],requestRevision:2});
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("rejects confirming under a new key when an already-confirmed guest is included or omitted",async()=>{
+    pendingSnapshot={status:"pending",revision:2,confirmed_segments:[{key:base.idempotencyKey,attendee_ids:[attendeeTwo],result:{
+      order_id:"10101010-1010-4010-8010-101010101010",service_line_ids:["88888888-8888-4888-8888-888888888888"]}}]};
+    const newKey="98989898-9898-4989-8989-989898989898";
+    const explicitOverlap=await executeInhouseBookingCreation({...group,idempotencyKey:newKey,pendingRequestId:"abababab-abab-4bab-8bab-abababababab",pendingRequestRevision:2,confirmAttendeeIds:[attendeeTwo]},operator);
+    expect(explicitOverlap).toMatchObject({ok:false,code:"REQUEST_ALREADY_CONFIRMED",retrySafety:"do_not_retry"});
+    const omittedFilter=await executeInhouseBookingCreation({...group,idempotencyKey:newKey,pendingRequestId:"abababab-abab-4bab-8bab-abababababab",pendingRequestRevision:2},operator);
+    expect(omittedFilter).toMatchObject({ok:false,code:"REQUEST_ALREADY_CONFIRMED",retrySafety:"do_not_retry"});
+    expect(rpc).not.toHaveBeenCalled();
   });
 
   it("creates an unpaid order with pay-on-site intent and no tender", async () => {
@@ -645,5 +683,42 @@ describe("in-house server to atomic database boundary", () => {
     expect(
       await executeInhouseBookingCreation({ ...group, notes: "different" }, operator)
     ).toMatchObject({ ok: false, code: "IDEMPOTENCY_CONFLICT" });
+  });
+
+  it("records cancelled booking provenance without resurrecting cancellation or old payments", async () => {
+    const cancelledId = "12121212-1212-4121-8121-121212121212";
+    const priorOrderId = "34343434-3434-4343-8343-343434343434";
+    replayBookings = [
+      { id: cancelledId, branch_id: branchId, order_id: priorOrderId, status: "cancelled" },
+    ];
+    const result = await executeInhouseBookingCreation(
+      {
+        ...base,
+        rebookedFromBookingId: cancelledId,
+        rebookedRecipientName: "Anna Recipient",
+      },
+      operator
+    );
+    expect(result).toMatchObject({ ok: true });
+    const args = rpc.mock.calls[0]?.[1];
+    expect(args.p_idempotency_key).toBe(base.idempotencyKey);
+    expect(args.p_order.metadata).toMatchObject({
+      rebooked_from_booking_id: cancelledId,
+      rebooked_from_order_id: priorOrderId,
+      rebooked_recipient_name: "Anna Recipient",
+      payment_received: false,
+    });
+    expect(args.p_service_lines[0].metadata).toMatchObject({
+      rebooked_from_booking_id: cancelledId,
+      rebooked_from_order_id: priorOrderId,
+      rebooked_recipient_name: "Anna Recipient",
+    });
+
+    replayBookings = [
+      { id: cancelledId, branch_id: branchId, order_id: priorOrderId, status: "confirmed" },
+    ];
+    expect(
+      await executeInhouseBookingCreation({ ...base, rebookedFromBookingId: cancelledId }, operator)
+    ).toMatchObject({ ok: false, code: "REBOOK_SOURCE_INVALID", retrySafety: "do_not_retry" });
   });
 });

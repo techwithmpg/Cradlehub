@@ -137,6 +137,20 @@ beforeEach(() => {
     ],
   });
   mocks.admin.mockReturnValue(db.client);
+  db.client.rpc.mockImplementation(async (name: string, args: Record<string, unknown>) => {
+    if (name !== "revise_crm_booking_atomic") return undefined;
+    const result = await db.client
+      .from("bookings")
+      .update(args.p_patch as Record<string, unknown>)
+      .eq("id", args.p_booking_id)
+      .select("id");
+    if (result.error) return result;
+    if (!Array.isArray(result.data) || !result.data.length) return { data: null, error: null };
+    await db.client
+      .from("booking_events")
+      .insert({ booking_id: args.p_booking_id, notes: "Synthetic atomic revision audit" });
+    return { data: { booking_id: args.p_booking_id }, error: null };
+  });
   mocks.cookie.mockResolvedValue(db.client);
   db.client.auth.getUser.mockResolvedValue({ data: { user: { id: "user" } } });
   db.rows.staff!.push({

@@ -2,13 +2,12 @@ import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import Link from "next/link";
-import { ChevronDown, HelpCircle, Settings, Shuffle, UserRound } from "lucide-react";
+import { ChevronDown, HelpCircle, Settings, ShieldCheck, Shuffle, UserRound } from "lucide-react";
 import { HeaderLogoutSubmitButton } from "./header-logout-button";
 import { WorkspaceSwitchLink } from "@/components/shared/workspace-switch-link";
 import { UserAvatar } from "@/components/shared/user-avatar";
 import { NotificationBell } from "@/components/features/notifications/notification-bell";
 import { WorkspaceBreadcrumb } from "./workspace-breadcrumb";
-import { WorkspaceReadinessIndicator } from "./workspace-readiness-indicator";
 import type { WorkspaceAccess } from "@/lib/auth/workspace-access";
 import type { ReadinessResult } from "@/types/readiness";
 
@@ -50,7 +49,6 @@ export function Header({
   fullName,
   displayName,
   avatarUrl,
-  readiness,
   workspaces = [],
 }: HeaderProps) {
   const canSwitchWorkspace = workspaces.length > 1;
@@ -108,13 +106,6 @@ export function Header({
           style={{ width: 1, height: 16, background: "var(--cs-border)", margin: "0 2px" }}
         />
 
-        <WorkspaceReadinessIndicator
-          readiness={readiness ?? null}
-          canOpenAdminSetup={settingsDestination === "/crm/setup"}
-        />
-
-        <div style={{ width: 1, height: 16, background: "var(--cs-border)", margin: "0 2px" }} />
-
         <NotificationBell
           role={role}
           userId={userId}
@@ -160,6 +151,14 @@ export function Header({
               My Profile
             </Link>
 
+            <Link
+              className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-sm text-[var(--cs-text-secondary)] transition hover:bg-[var(--cs-surface-warm)] focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-[var(--cs-sand)]/30"
+              href="/account/security"
+            >
+              <ShieldCheck className="size-4" />
+              Google Sign-In
+            </Link>
+
             {canSwitchWorkspace ? (
               <WorkspaceSwitchLink
                 className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-sm text-[var(--cs-text-secondary)] transition hover:bg-[var(--cs-surface-warm)] focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-[var(--cs-sand)]/30"
@@ -200,3 +199,4 @@ export function Header({
     </header>
   );
 }
+

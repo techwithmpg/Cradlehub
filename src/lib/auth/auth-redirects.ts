@@ -10,13 +10,26 @@ const ALLOWED_REDIRECT_PREFIXES = [
   PASSWORD_RESET_PATH,
   DEFAULT_AUTH_REDIRECT_PATH,
   "/account/setup",
+  "/account/security",
   "/owner",
   "/manager",
   "/crm",
   "/staff-portal",
+  "/staff",
   "/driver",
   "/staff/utility",
   "/utility",
+] as const;
+
+const PUBLIC_REDIRECT_PREFIXES = [
+  "/services",
+  "/products",
+  "/branches",
+  "/about",
+  "/contact",
+  "/book",
+  "/home-service-massage-bacolod",
+  "/massage-spa-bacolod",
 ] as const;
 
 type HeadersLike = {
@@ -74,6 +87,46 @@ export function sanitizeAuthRedirectPath(
   }
 
   if (!isAllowedRedirectPath(url.pathname)) return fallback;
+  return `${url.pathname}${url.search}${url.hash}`;
+}
+
+export function sanitizePublicAuthRedirectPath(
+  value: string | null | undefined,
+  fallback = "/"
+): string {
+  const raw = value?.trim();
+  if (!raw) return fallback;
+
+  let decoded = raw;
+  try {
+    decoded = decodeURIComponent(raw);
+  } catch {
+    return fallback;
+  }
+
+  if (
+    !decoded.startsWith("/") ||
+    decoded.startsWith("//") ||
+    decoded.includes("\\") ||
+    decoded.includes("\r") ||
+    decoded.includes("\n")
+  ) {
+    return fallback;
+  }
+
+  let url: URL;
+  try {
+    url = new URL(decoded, "https://cradlehub.local");
+  } catch {
+    return fallback;
+  }
+
+  const isAllowedPublic =
+    url.pathname === "/" ||
+    PUBLIC_REDIRECT_PREFIXES.some(
+      (prefix) => url.pathname === prefix || url.pathname.startsWith(`${prefix}/`)
+    );
+  if (!isAllowedPublic) return fallback;
   return `${url.pathname}${url.search}${url.hash}`;
 }
 

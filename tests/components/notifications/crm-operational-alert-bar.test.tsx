@@ -110,15 +110,19 @@ describe("CrmOperationalAlertBar (WP-06 / WP-07)", () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
 
     signalRefresh();
+    signalRefresh();
 
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
-    await waitFor(() => expect(screen.queryByText(alertTitle)).toBeNull());
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
 
     await act(async () => {
       resolveOlder(alertResponse("branch-1"));
     });
 
-    expect(screen.queryByText(alertTitle)).toBeNull();
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(screen.queryByText(alertTitle)).toBeNull());
   });
 
   it("isolates notifications across branch changes", async () => {

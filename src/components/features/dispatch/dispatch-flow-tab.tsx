@@ -567,7 +567,7 @@ export function DispatchFlowTab({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <p className="font-bold">
-                  Route Plan Ready ({optimizerPlan.response.feasibility_status}) ·{" "}
+                  Simulated Route Preview — Not Yet Dispatched ({optimizerPlan.response.feasibility_status}) ·{" "}
                   {optimizerPlan.response.metrics.active_driver_count} driver(s),{" "}
                   {optimizerPlan.response.metrics.pooled_route_count} pooled route(s),{" "}
                   {Math.round(optimizerPlan.response.metrics.total_driving_minutes)} driving min

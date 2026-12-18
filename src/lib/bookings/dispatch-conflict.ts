@@ -58,12 +58,53 @@ type HomeServiceAddress = {
 
 type HomeServiceBookingRow = {
   id: string;
+  order_id?: string | null;
   start_time: string;
   end_time: string;
   metadata: Record<string, unknown> | null;
   status: string | null;
   hold_expires_at: string | null;
 };
+
+/** One customer visit may contain many guest/service rows; it is not many vehicles. */
+export function groupHomeServiceCommitments(
+  rows: HomeServiceBookingRow[]
+): HomeServiceBookingRow[] {
+  const grouped = new Map<string, HomeServiceBookingRow>();
+  for (const row of rows) {
+    const address = row.metadata?.home_service_address;
+    const place =
+      address && typeof address === "object" && !Array.isArray(address)
+        ? (address as Record<string, unknown>)
+        : null;
+    const location =
+      typeof place?.place_id === "string" && place.place_id
+        ? `place:${place.place_id}`
+        : typeof place?.lat === "number" && typeof place?.lng === "number"
+          ? `coordinates:${place.lat}:${place.lng}`
+          : null;
+    // No inferred pooling across unrelated orders or unverified destinations.
+    const key = row.order_id && location ? `${row.order_id}:${location}` : `booking:${row.id}`;
+    const existing = grouped.get(key);
+    grouped.set(
+      key,
+      existing
+        ? {
+            ...existing,
+            start_time:
+              timeToMins(existing.start_time) <= timeToMins(row.start_time)
+                ? existing.start_time
+                : row.start_time,
+            end_time:
+              timeToMins(existing.end_time) >= timeToMins(row.end_time)
+                ? existing.end_time
+                : row.end_time,
+          }
+        : row
+    );
+  }
+  return [...grouped.values()];
+}
 
 export type DispatchConflictResult =
   | { conflict: "hard"; message: string }
@@ -103,7 +144,7 @@ export async function checkHomeServiceDispatchConflict({
 
   const { data: existing, error } = await admin
     .from("bookings")
-    .select("id, start_time, end_time, metadata, status, hold_expires_at")
+    .select("id, order_id, start_time, end_time, metadata, status, hold_expires_at")
     .eq("branch_id", branchId)
     .eq("booking_date", bookingDate)
     .eq("delivery_type", "home_service");
@@ -124,17 +165,29 @@ export async function checkHomeServiceDispatchConflict({
   const DRIVER_TRANSIT_WINDOW_MINS = 25;
   const reqStart = timeToMins(startTime);
   const reqEnd = timeToMins(endTime);
-  const reqDropoff = [reqStart - DRIVER_TRANSIT_WINDOW_MINS, reqStart + DRIVER_TRANSIT_WINDOW_MINS] as const;
-  const reqPickup = [reqEnd - DRIVER_TRANSIT_WINDOW_MINS, reqEnd + DRIVER_TRANSIT_WINDOW_MINS] as const;
+  const reqDropoff = [
+    reqStart - DRIVER_TRANSIT_WINDOW_MINS,
+    reqStart + DRIVER_TRANSIT_WINDOW_MINS,
+  ] as const;
+  const reqPickup = [
+    reqEnd - DRIVER_TRANSIT_WINDOW_MINS,
+    reqEnd + DRIVER_TRANSIT_WINDOW_MINS,
+  ] as const;
 
   const rangesCollide = (a: readonly [number, number], b: readonly [number, number]) =>
     a[0] < b[1] && a[1] > b[0];
 
-  const overlapping = rows.filter((r) => {
+  const overlapping = groupHomeServiceCommitments(rows).filter((r) => {
     const exStart = timeToMins(r.start_time);
     const exEnd = timeToMins(r.end_time);
-    const exDropoff = [exStart - DRIVER_TRANSIT_WINDOW_MINS, exStart + DRIVER_TRANSIT_WINDOW_MINS] as const;
-    const exPickup = [exEnd - DRIVER_TRANSIT_WINDOW_MINS, exEnd + DRIVER_TRANSIT_WINDOW_MINS] as const;
+    const exDropoff = [
+      exStart - DRIVER_TRANSIT_WINDOW_MINS,
+      exStart + DRIVER_TRANSIT_WINDOW_MINS,
+    ] as const;
+    const exPickup = [
+      exEnd - DRIVER_TRANSIT_WINDOW_MINS,
+      exEnd + DRIVER_TRANSIT_WINDOW_MINS,
+    ] as const;
     return (
       rangesCollide(reqDropoff, exDropoff) ||
       rangesCollide(reqDropoff, exPickup) ||
@@ -219,4 +272,3 @@ export async function checkHomeServiceDispatchConflict({
 
   return { conflict: "none" };
 }
-

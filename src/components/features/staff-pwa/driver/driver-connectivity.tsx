@@ -18,17 +18,20 @@ export function DriverConnectivity({ verifiedAt }: { verifiedAt?: string }) {
   const router = useRouter();
   const [now, setNow] = useState(() => (verifiedAt ? Date.parse(verifiedAt) : 0));
   useEffect(() => {
+    const tick = () => setNow(Date.now());
     const refresh = () => {
       setNow(Date.now());
       if (document.visibilityState === "visible" && navigator.onLine) router.refresh();
     };
-    const timer = window.setInterval(refresh, 20000);
+    const timer = window.setInterval(tick, 20000);
     window.addEventListener("online", refresh);
     window.addEventListener("focus", refresh);
+    window.addEventListener("CRADLEHUB_DRIVER_DISPATCH_UPDATE", tick);
     return () => {
       clearInterval(timer);
       window.removeEventListener("online", refresh);
       window.removeEventListener("focus", refresh);
+      window.removeEventListener("CRADLEHUB_DRIVER_DISPATCH_UPDATE", tick);
     };
   }, [router]);
   const stale = verifiedAt && now - Date.parse(verifiedAt) > 60000;

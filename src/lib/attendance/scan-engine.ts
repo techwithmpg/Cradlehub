@@ -54,6 +54,7 @@ import {
   markNotificationResolved,
   resolveWorkflowTask,
 } from "@/lib/notifications/workflow-signals";
+import { createNotificationOnce } from "@/lib/notifications/create";
 import { recalculateAttendanceClockOutPolicy } from "@/lib/attendance/dynamic-clock-out";
 import { resolveStaleAttendanceRecoveryClockOutAt } from "@/lib/attendance/stale-recovery";
 import {
@@ -3408,6 +3409,29 @@ async function processAttendanceScan(
       await resolveClosingInterventionSignals(admin, activeCheckin.id);
     }
 
+    if (clockOutCommitted && !isTest) {
+      const outTimeLabel = new Intl.DateTimeFormat("en-PH", {
+        timeZone: settings.timezone,
+        hour: "numeric",
+        minute: "2-digit",
+      }).format(new Date(nowIso));
+      void createNotificationOnce({
+        branchId: activeCheckin.branch_id,
+        targetWorkspace: "crm",
+        actorStaffId: device.staff_id,
+        type: "booking_status_changed",
+        title: `${staffNickname || staffName} clocked out`,
+        body: `Departed ${branchName} at ${outTimeLabel} · Shift ended.`,
+        entityType: "attendance_record",
+        entityId: activeCheckin.id,
+        actionHref: "/crm/attendance",
+        priority: "normal",
+        requiresAction: false,
+        dedupeKey: `crm-ops-feedback:attendance:${activeCheckin.id}:out`,
+        metadata: { crm_operational_feedback: true, feedback_kind: "attendance_clock_out" },
+      }).catch(() => undefined);
+    }
+
     if (clockOutCommitted && !emergencyDeparture) {
       await syncAssistanceAssignmentsOnScan({
         staffId: device.staff_id,
@@ -3843,6 +3867,35 @@ async function processAttendanceScan(
   });
 
   if (committed.result.ok) {
+    if (!isTest) {
+      const inTimeLabel = new Intl.DateTimeFormat("en-PH", {
+        timeZone: settings.timezone,
+        hour: "numeric",
+        minute: "2-digit",
+      }).format(new Date(nowIso));
+      const roleLabel =
+        staff?.staff_type === "driver" || staff?.system_role === "driver"
+          ? "Driver"
+          : staff?.staff_type === "utility" || staff?.system_role === "utility"
+            ? "Utility"
+            : "Therapist";
+      void createNotificationOnce({
+        branchId: point.branch_id,
+        targetWorkspace: "crm",
+        actorStaffId: device.staff_id,
+        type: "booking_status_changed",
+        title: `${staffNickname || staffName} arrived & clocked in`,
+        body: `${roleLabel} checked in at ${inTimeLabel} · Now available on duty.`,
+        entityType: "attendance_record",
+        entityId: committed.checkinId ?? device.staff_id,
+        actionHref: "/crm/attendance",
+        priority: "normal",
+        requiresAction: false,
+        dedupeKey: `crm-ops-feedback:attendance:${committed.checkinId ?? `${device.staff_id}:${branchNow.businessDate}`}:in`,
+        metadata: { crm_operational_feedback: true, feedback_kind: "attendance_clock_in" },
+      }).catch(() => undefined);
+    }
+
     await syncAssistanceAssignmentsOnScan({
       staffId: device.staff_id,
       scannedBranchId: point.branch_id,
@@ -5151,3 +5204,4 @@ export async function activateDeviceWithToken(
     rawDeviceCredential,
   };
 }
+

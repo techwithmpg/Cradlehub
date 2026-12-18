@@ -70,6 +70,35 @@ const nextConfig: NextConfig = {
           },
         ],
       },
+      ...[
+        "/",
+        "/login",
+        "/staff/login",
+        "/auth/:path*",
+        "/staff/profile",
+        "/staff/driver/profile",
+        "/staff-portal/profile",
+        "/account/security",
+        "/services",
+        "/products",
+        "/branches",
+        "/about",
+        "/contact",
+        "/book",
+        "/book/:path*",
+        "/home-service-massage-bacolod",
+        "/massage-spa-bacolod",
+      ].map((source) => ({
+        // Narrowly scope Cross-Origin-Opener-Policy for Google Identity Services (FedCM / OAuth popups)
+        // on authentication, account-linking, and eligible public One Tap routes.
+        source,
+        headers: [
+          {
+            key: "Cross-Origin-Opener-Policy",
+            value: "same-origin-allow-popups",
+          },
+        ],
+      })),
       {
         source: "/:serviceWorker(sw|staff-sw|cradlehub-push-sw).js",
         headers: [

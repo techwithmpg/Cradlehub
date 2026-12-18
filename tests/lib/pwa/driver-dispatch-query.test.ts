@@ -3,7 +3,11 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/lib/home-service/distance-service", () => ({ getHomeServiceBranchRouteOrigin: async () => null }));
 type MockBooking = {
   [key: string]: unknown;
-  metadata: { dispatch: Record<string, unknown>; home_service_address?: Record<string, unknown> };
+  metadata: {
+    dispatch: Record<string, unknown>;
+    home_service_address?: Record<string, unknown>;
+    driver_collection?: Record<string, unknown>;
+  };
   payment_status: string | null;
   booking_progress_status: string;
   status: string;
@@ -94,5 +98,35 @@ describe("Assigned Driver dispatch query", () => {
     expect(model.distanceLabel).toBe("Road distance unavailable");
     expect(model.liveLocationLabel).toBe("Location unavailable");
     expect(model.nextStop?.detailsHref).toBe("/staff/driver/trips/booking");
+  });
+  it("supports explicit server-authorized bookingIds and parses metadata.driver_collection", async () => {
+    state.rows[0] = {
+      ...state.rows[0]!,
+      id: "booking-collection",
+      driver_id: "delivery-driver",
+      metadata: {
+        ...state.rows[0]!.metadata,
+        driver_collection: {
+          decision: "required",
+          collection_driver_id: "driver",
+          driver_ready_to_collect_at: "2026-09-13T10:30:00Z",
+        },
+      },
+    };
+    const { items } = await getDispatchData({
+      ...args,
+      bookingIds: ["booking-collection"],
+    });
+    const bookingQuery = state.calls.find((row) => row.table === "bookings");
+    expect(bookingQuery!.filters).toEqual(
+      expect.arrayContaining([
+        ["eq", "branch_id", "branch"],
+        ["or", "driver_id.eq.driver,id.in.(booking-collection)"],
+      ])
+    );
+    expect(items[0]?.collectionRequirement).toMatchObject({
+      decision: "required",
+      collectionDriverId: "driver",
+    });
   });
 });

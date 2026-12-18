@@ -1,11 +1,13 @@
 "use server";
 
+import type { User } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { getUserWorkspaceAccess } from "@/lib/auth/get-user-workspace-access";
 import {
   getWorkspaceSwitchDestination,
   resolveStaffPwaOperationalGroup,
 } from "@/lib/auth/workspace-access";
+import { resolveAuthenticatedStaffLogin } from "@/lib/auth/google-staff-access";
 import { getStaffPwaLaunchDestination } from "@/lib/auth/staff-pwa-launch";
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -31,16 +33,19 @@ export type LoginState = {
   fieldErrors?: { email?: string; password?: string };
 };
 
-export type GoogleLoginCompletion = { ok: true; redirectTo: string } | { ok: false; error: string };
+export type GoogleLoginCompletion =
+  | { ok: true; redirectTo: string }
+  | { ok: false; error: string; code?: string };
 
 async function getLoginDestinationForUser(
-  userId: string,
+  user: User,
+  supabase: Awaited<ReturnType<typeof createClient>>,
   staffPwa = false
 ): Promise<string | LoginState> {
+  const userId = user.id;
   try {
-    const workspaces = await getUserWorkspaceAccess(userId);
+    const workspaces = await getUserWorkspaceAccess(userId, { user, client: supabase });
     if (staffPwa) {
-      const supabase = await createClient();
       const { data: staff, error: staffError } = await supabase
         .from("staff")
         .select("system_role, staff_type")
@@ -86,7 +91,7 @@ export async function loginAction(_prev: LoginState, formData: FormData): Promis
   const supabase = await createClient();
 
   // Sign in
-  const { error: authError } = await supabase.auth.signInWithPassword({
+  const { data: { user }, error: authError } = await supabase.auth.signInWithPassword({
     email: parsed.data.email,
     password: parsed.data.password,
   });
@@ -95,36 +100,38 @@ export async function loginAction(_prev: LoginState, formData: FormData): Promis
     return { error: LOGIN_FAILURE_MESSAGE };
   }
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
   if (!user) return { error: "Authentication failed. Please try again." };
 
   const requestedReturnTo = sanitizeReturnTo(formData.get("returnTo"));
-  const destination = await getLoginDestinationForUser(user.id, formData.get("staffPwa") === "1");
+  const destination = await getLoginDestinationForUser(user, supabase, formData.get("staffPwa") === "1");
   if (typeof destination !== "string") return destination;
 
   redirect(requestedReturnTo ?? destination);
 }
 
-export async function completeGoogleLoginAction(staffPwa = false): Promise<GoogleLoginCompletion> {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+export async function completeGoogleLoginAction(
+  input: boolean | { staffPwa?: boolean; returnTo?: string | null } = false
+): Promise<GoogleLoginCompletion> {
+  const staffPwa = typeof input === "boolean" ? input : Boolean(input.staffPwa);
+  const returnTo = typeof input === "boolean" ? null : (input.returnTo ?? null);
 
-  if (!user) {
+  const resolution = await resolveAuthenticatedStaffLogin({
+    staffPwa,
+    returnTo,
+    requireVerifiedEmail: true,
+    authProvider: "google",
+  });
+
+  if (!resolution.ok) {
     return {
       ok: false,
-      error: "Google sign-in could not be completed. Try again or use your email and password.",
+      code: resolution.code,
+      error: resolution.error,
     };
   }
 
-  const destination = await getLoginDestinationForUser(user.id, staffPwa);
-  if (typeof destination !== "string") {
-    return { ok: false, error: destination.error ?? "Authentication failed. Please try again." };
-  }
-
-  return { ok: true, redirectTo: destination };
+  return {
+    ok: true,
+    redirectTo: resolution.redirectTo,
+  };
 }

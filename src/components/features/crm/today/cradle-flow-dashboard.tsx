@@ -44,7 +44,6 @@ import {
 import { CradleFlowWorkflow } from "./cradle-flow-workflow";
 import { collectBookingConflictsMap } from "@/components/features/optimization/crm-operations-assistant-bar";
 import { FloatingOperationsAssistant } from "@/components/features/optimization/floating-operations-assistant";
-import { AttendanceScanFeedCard } from "@/components/features/attendance/attendance-scan-feed-card";
 import type { TieredCrmOperationsSummary } from "@/lib/optimization/crm-operations-assistant";
 
 type MutationAction = (input: unknown) => Promise<{ success: boolean; error?: string }>;
@@ -321,15 +320,6 @@ export function CradleFlowDashboard(props: CradleFlowDashboardProps) {
           onFilterChange={setFilter}
         />
       </main>
-      <AttendanceScanFeedCard
-        workspace="crm"
-        selectedDate={props.attendanceScanDate}
-        branchId={props.attendanceScanFeed.branchId}
-        branchName={props.branchName}
-        feed={props.attendanceScanFeed}
-        maxItems={4}
-        onScanSelect={setAttendance}
-      />
       <CradleFlowDialogs
         selected={selectedBooking}
         businessDate={props.attendanceScanDate}

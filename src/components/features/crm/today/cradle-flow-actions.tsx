@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect } from "react";
-import { ArrowLeftRight, Banknote, Plus, ReceiptText } from "lucide-react";
-import { useAdministrativeBookingModal } from "@/components/features/bookings/administrative-booking-modal-provider";
+import { ArrowLeftRight, CreditCard, Plus, ReceiptText } from "lucide-react";
+import { useAdministrativeBookingModal } from "@/components/features/bookings/booking-modal/booking-modal-provider";
 import { CrmActionCard, type CrmCardTone } from "@/components/features/crm/shared/crm-cards";
 import type { FinancialEntryMode } from "@/components/features/cash-flow/record-financial-entry-modal";
 import type { CradleFlowBooking } from "@/lib/crm/cradle-flow";
@@ -32,7 +32,7 @@ function ActionCard({
       tone={tone}
       onClick={onClick}
       compact
-      className="min-h-16"
+      className="min-h-[90px]"
       trailing={
         <kbd className="rounded-md border border-black/10 bg-white/90 px-1.5 py-0.5 text-[10px] font-bold text-[var(--cs-text-secondary)] shadow-2xs">
           {shortcut}
@@ -69,25 +69,25 @@ export function CradleFlowActions({
   }, [onOpenFinancialEntry, openBookingModal]);
 
   return (
-    <section className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-4" aria-label="Primary front desk actions">
+    <section className="grid w-full gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Primary front desk actions">
       <ActionCard
-        title="NEW BOOKING"
-        description="Create a booking, walk-in or Home Service"
+        title="New booking"
+        description="Create a booking, walk-in or home service"
         shortcut="F1"
         icon={<Plus className="size-4" />}
         tone="success"
         onClick={() => openBookingModal({ mode: "walkin" })}
       />
       <ActionCard
-        title="RECORD PAYMENT"
+        title="Record payment"
         description="Collect payments and settle visits"
         shortcut="F2"
-        icon={<Banknote className="size-4" />}
+        icon={<CreditCard className="size-5" />}
         tone="info"
         onClick={() => onOpenFinancialEntry("customer_payment")}
       />
       <ActionCard
-        title="RECORD EXPENSES"
+        title="Record expenses"
         description="Log operational expenses"
         shortcut="F3"
         icon={<ReceiptText className="size-4" />}
@@ -95,7 +95,7 @@ export function CradleFlowActions({
         onClick={() => onOpenFinancialEntry("expense")}
       />
       <ActionCard
-        title="CASH OPERATIONS"
+        title="Cash operations"
         description="Adjust cash or transfer funds"
         shortcut="F4"
         icon={<ArrowLeftRight className="size-4" />}

@@ -4,7 +4,7 @@ import {
   formatMinutesAsClock,
   type ScheduledProviderService,
 } from "@/lib/bookings/scheduled-provider-roster";
-import { parseBookingTime } from "@/lib/bookings/booking-clock-time";
+import { parseBookingTime, getCrmReservationClockPolicy } from "@/lib/bookings/booking-clock-time";
 import {
   CRM_AVAILABILITY_MESSAGES,
   NO_CHECKED_IN_STAFF_WARNING,
@@ -12,10 +12,8 @@ import {
   type CrmRejectedTherapistReason,
 } from "@/lib/engine/availability";
 import {
-  BRANCH_TIMEZONE,
   getBranchBusinessDate,
   getDayOfWeekFromYmd,
-  isPastSlot,
   rangesOverlap,
   timeToMinutes,
 } from "@/lib/engine/slot-time";
@@ -64,6 +62,7 @@ export type ExactCrmProviderReasonCode =
   | "not_scheduled_at_start"
   | "outside_booking_hours"
   | "past_time"
+  | "schedule_extension_required"
   | "date_boundary_unsupported";
 
 export type ExactCrmProviderAvailability = {
@@ -95,7 +94,12 @@ export type ExactCrmBookingTimeResult = {
   available: boolean;
   message: string | null;
   warning: string | null;
-  reasonCode: CrmAvailabilityReasonCode | "past_time" | "date_boundary_unsupported" | null;
+  reasonCode:
+    | CrmAvailabilityReasonCode
+    | "past_time"
+    | "date_boundary_unsupported"
+    | "schedule_extension_required"
+    | null;
   totalBlockMinutes: number;
   travelBufferMinutes: number;
   serviceEndTime: string | null;
@@ -328,9 +332,12 @@ export function isExactCrmProviderSelectable(params: {
   checkedIn: boolean;
   sameDay: boolean;
   bookingMode: ExactCrmBookingMode;
+  requireCurrentCheckIn?: boolean;
 }): boolean {
-  return params.availableAtTime &&
-    (params.bookingMode !== "walkin" || !params.sameDay || params.checkedIn);
+  const required =
+    params.requireCurrentCheckIn ?? (params.bookingMode === "walkin" && params.sameDay);
+
+  return params.availableAtTime && (!required || params.checkedIn);
 }
 
 function reasonForStaff(params: {
@@ -346,7 +353,8 @@ function reasonForStaff(params: {
   attendancePreferenceOnly: boolean;
 }): CrmAvailabilityReasonCode {
   if (params.staff.is_active === false) return "inactive_staff";
-  if (params.staff.branch_id !== params.branchId && !params.hasBranchAssistance) return "wrong_branch";
+  if (params.staff.branch_id !== params.branchId && !params.hasBranchAssistance)
+    return "wrong_branch";
   if (!params.serviceCapable) return "missing_service_capability";
   if (params.outsideHoursReason) return params.outsideHoursReason;
   if (params.overrideBlocked) return "blocked_by_override";
@@ -518,7 +526,11 @@ export async function resolveExactCrmBookingTime(params: {
   const totalBlockMinutes = serviceRows.reduce(
     (sum, service) =>
       sum +
-      Number(params.selectedDurationMinutes?.[params.serviceIds.indexOf(service.id)] ?? customDurationByServiceId.get(service.id) ?? service.duration_minutes) +
+      Number(
+        params.selectedDurationMinutes?.[params.serviceIds.indexOf(service.id)] ??
+          customDurationByServiceId.get(service.id) ??
+          service.duration_minutes
+      ) +
       Number(service.buffer_before) +
       Number(service.buffer_after),
     0
@@ -567,11 +579,14 @@ export async function resolveExactCrmBookingTime(params: {
     : params.deliveryType === "home_service"
       ? "outside_home_service_hours"
       : "outside_in_spa_hours";
-  const pastTime = isPastSlot({
-    selectedDate: params.date,
-    slotStartTime: canonicalTime,
-    timezone: BRANCH_TIMEZONE,
+  const reservationClock = getCrmReservationClockPolicy({
+    date: params.date,
+    startTime: canonicalTime,
+    bookingMode: params.bookingMode,
+    openingTime: rules.inSpaStartTime,
   });
+
+  const pastTime = reservationClock.pastTime;
 
   const scheduleRowsByStaff = new Map<string, IndividualScheduleSourceRow[]>();
   for (const row of (schedulesResult.data ?? []) as StaffScheduleRow[]) {
@@ -619,7 +634,7 @@ export async function resolveExactCrmBookingTime(params: {
   }
 
   const sameDayWalkin = isSameDayBooking(params);
-  const immediateWalkin = sameDayWalkin && params.bookingMode === "walkin";
+  const immediateWalkin = reservationClock.requireCurrentCheckIn;
   const useAttendancePreference = sameDayWalkin;
   const tierOrder: Record<string, number> = { senior: 0, mid: 1, junior: 2 };
 
@@ -689,18 +704,26 @@ export async function resolveExactCrmBookingTime(params: {
         (row) => row.status === "checked_in" && !row.checked_out_at
       );
       const checkedOut = !checkedIn && staffCheckins.some((row) => Boolean(row.checked_out_at));
+      const extensionRequired = Boolean(
+        scheduleMatch &&
+        (scheduleMatch.overtimeMinutes > 0 ||
+          scheduleMatch.operationalOvertimeMinutes > 0 ||
+          scheduleMatch.operationalStartsBeforeShift)
+      );
       const availableAtTime =
         !outsideHoursReason &&
         !pastTime &&
         !overrideBlocked &&
         scheduledAtTime &&
         !dateBoundaryUnsupported &&
+        !extensionRequired &&
         conflict === null;
       const selectable = isExactCrmProviderSelectable({
         availableAtTime,
         checkedIn,
         sameDay: sameDayWalkin,
         bookingMode: params.bookingMode,
+        requireCurrentCheckIn: immediateWalkin,
       });
 
       let reasonCode: ExactCrmProviderReasonCode;
@@ -724,13 +747,17 @@ export async function resolveExactCrmBookingTime(params: {
       } else if (dateBoundaryUnsupported) {
         reasonCode = "date_boundary_unsupported";
         statusLabel = "Booking or Home Service travel crosses midnight";
+      } else if (extensionRequired) {
+        reasonCode = "schedule_extension_required";
+        statusLabel =
+          "An authorized schedule extension is required for the full service and travel window";
       } else if (conflict) {
         reasonCode = "booking_conflict";
         statusLabel = `Busy until ${conflict.nextAvailableAt}`;
       } else {
         const overtimeWarning =
           scheduleMatch && scheduleMatch.overtimeMinutes > 0
-            ? `Service may finish ${formatDurationCompact(scheduleMatch.overtimeMinutes)} after shift. This is allowed because the booking starts during scheduled time.`
+            ? `Service would exceed the authorized shift by ${formatDurationCompact(scheduleMatch.overtimeMinutes)}. Arrange an authorized schedule extension first.`
             : null;
         const travelBeforeWarning =
           params.deliveryType === "home_service" && scheduleMatch?.operationalStartsBeforeShift
@@ -812,13 +839,7 @@ export async function resolveExactCrmBookingTime(params: {
       const workloadBadge = `${bkCount} booked today`;
       const enrichedLabel =
         provider.selectable && (queueBadge || provider.scheduleEndTime)
-          ? [
-              queueBadge,
-              provider.statusLabel,
-              workloadBadge,
-            ]
-              .filter(Boolean)
-              .join(" · ")
+          ? [queueBadge, provider.statusLabel, workloadBadge].filter(Boolean).join(" · ")
           : provider.statusLabel;
       return {
         ...provider,
@@ -841,7 +862,9 @@ export async function resolveExactCrmBookingTime(params: {
       const rightShiftEnd = right.scheduleEndTime ? timeToMinutes(right.scheduleEndTime) : 9999;
 
       const leftShiftStart = left.scheduleStartTime ? timeToMinutes(left.scheduleStartTime) : 9999;
-      const rightShiftStart = right.scheduleStartTime ? timeToMinutes(right.scheduleStartTime) : 9999;
+      const rightShiftStart = right.scheduleStartTime
+        ? timeToMinutes(right.scheduleStartTime)
+        : 9999;
 
       return (
         // 1. Recommended (Checked-in & Available) -> Selectable (Scheduled & Available) -> Unavailable
@@ -872,7 +895,8 @@ export async function resolveExactCrmBookingTime(params: {
   const topProvider = availableProviders[0] ?? null;
   const warning = combineWarnings(
     available &&
-      !immediateWalkin && useAttendancePreference &&
+      !immediateWalkin &&
+      useAttendancePreference &&
       availableProviders.every((provider) => !provider.checkedIn)
       ? NO_CHECKED_IN_STAFF_WARNING
       : null,
@@ -889,12 +913,16 @@ export async function resolveExactCrmBookingTime(params: {
           ? "past_time"
           : scopedProviders.some((provider) => provider.reasonCode === "date_boundary_unsupported")
             ? "date_boundary_unsupported"
-            : scopedProviders.length === 0 ||
-                scopedProviders.every((provider) => !provider.scheduledAtTime)
-              ? "no_schedule_for_time"
-              : immediateWalkin && scopedProviders.some((provider) => provider.availableAtTime)
-                ? "attendance_required_for_walkin"
-              : "blocked_by_booking";
+            : scopedProviders.some(
+                  (provider) => provider.reasonCode === "schedule_extension_required"
+                )
+              ? "schedule_extension_required"
+              : scopedProviders.length === 0 ||
+                  scopedProviders.every((provider) => !provider.scheduledAtTime)
+                ? "no_schedule_for_time"
+                : immediateWalkin && scopedProviders.some((provider) => provider.availableAtTime)
+                  ? "attendance_required_for_walkin"
+                  : "blocked_by_booking";
   const message = available
     ? null
     : reasonCode === "missing_service_capability"
@@ -907,11 +935,13 @@ export async function resolveExactCrmBookingTime(params: {
             ? "The selected time has already passed. Choose a future time."
             : reasonCode === "date_boundary_unsupported"
               ? "This booking or Home Service travel crosses midnight. Choose an earlier time until date-aware overnight booking is enabled."
-              : reasonCode === "no_schedule_for_time"
-              ? "No qualified therapist is scheduled at the requested start time."
-                : reasonCode === "attendance_required_for_walkin"
-                  ? "No qualified therapist is checked in for this immediate walk-in."
-                  : "All qualified therapists conflict with another booking or operational block at this exact time.";
+              : reasonCode === "schedule_extension_required"
+                ? "The service or travel exceeds the authorized schedule. Arrange a schedule extension or choose another time; you can save the customer request meanwhile."
+                : reasonCode === "no_schedule_for_time"
+                  ? "No qualified therapist is scheduled at the requested start time."
+                  : reasonCode === "attendance_required_for_walkin"
+                    ? "No qualified therapist is checked in for this immediate walk-in."
+                    : "All qualified therapists conflict with another booking or operational block at this exact time.";
 
   const rejectedTherapists: CrmRejectedTherapistReason[] | undefined = params.includeDebug
     ? branchStaff.map((staff) => {
@@ -941,7 +971,10 @@ export async function resolveExactCrmBookingTime(params: {
             scheduleAvailable,
             overrideBlocked,
             bookingOverlap,
-            attendanceRequired: immediateWalkin && Boolean(provider?.availableAtTime) && !Boolean(provider?.checkedIn),
+            attendanceRequired:
+              immediateWalkin &&
+              Boolean(provider?.availableAtTime) &&
+              !Boolean(provider?.checkedIn),
             outsideHoursReason,
             attendancePreferenceOnly,
           }),
@@ -964,6 +997,3 @@ export async function resolveExactCrmBookingTime(params: {
     rejectedTherapists,
   };
 }
-
-
-

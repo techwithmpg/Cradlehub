@@ -15,8 +15,8 @@ vi.mock("@/lib/queries/quick-booking-options", () => ({
   getQuickBookingCustomerPrefill: mocks.getQuickBookingCustomerPrefill,
   getQuickBookingContext: mocks.getQuickBookingContext,
 }));
-vi.mock("@/components/features/bookings/quick-booking-form", () => ({
-  QuickBookingForm: () => null,
+vi.mock("@/components/features/bookings/booking-modal/crm-booking-workspace", () => ({
+  CrmBookingWorkspace: () => null,
 }));
 
 import CrmBookingWizardPage from "@/app/(dashboard)/crm/bookings/new/page";

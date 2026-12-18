@@ -10,7 +10,8 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { CrmEmptyState } from "@/components/features/crm/premium/crm-empty-state";
 import type { WorkspaceNotification } from "@/lib/notifications/types";
-import { markAllNotificationsReadAction } from "@/lib/notifications/queries";
+import { dismissNotificationAction, markAllNotificationsReadAction } from "@/lib/notifications/queries";
+import { canDismissNotification } from "@/lib/notifications/presentation-policy";
 import { NotificationPopoverRow } from "./notification-popover-row";
 import { NotificationSettingsDialog } from "./notification-settings-dialog";
 
@@ -96,9 +97,7 @@ export function NotificationPopover({
   const groupedBookingIds = new Set(bookingReviewItems.map((item) => item.id));
   const displayedItems = orderedItems.filter((item) => !groupedBookingIds.has(item.id));
   const hasUnread = unreadCount > 0;
-  const hasMarkableUnread = orderedItems.some(
-    (item) => item.status === "unread" && !item.requires_action
-  );
+  const hasMarkableUnread = hasUnread;
 
   async function handleMarkAll() {
     setMarkingAll(true);
@@ -152,7 +151,10 @@ export function NotificationPopover({
               onClick={() => {
                 void handleMarkAll();
                 for (const item of displayedItems) {
-                  if (!item.requires_action) onDismiss(item.id);
+                  if (canDismissNotification(item)) {
+                    onDismiss(item.id);
+                    void dismissNotificationAction(item.id).catch(() => undefined);
+                  }
                 }
               }}
               disabled={markingAll}
@@ -224,3 +226,7 @@ export function NotificationPopover({
     </div>
   );
 }
+
+
+
+

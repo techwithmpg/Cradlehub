@@ -1,6 +1,7 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { AvailabilitySlot, StaffTier } from "@/types";
 import { GroupTherapistAllocationError, SlotUnavailableError } from "@/types/errors";
+import { assignStaffToWindows } from "@/lib/bookings/group-arrangement";
 import {
   canActAsBookingServiceProvider,
   staffTypeCanPerformService,
@@ -1391,17 +1392,81 @@ export function filterGroupBookingCandidatesByAttendance<T extends { staff_id: s
  */
 export async function assignTherapistsForOrder(params: {
   branchId: string;
-  attendees: Array<{ id?: string; serviceIds: string[]; selectedDurationMinutes?: number[] }>;
+  attendees: Array<{
+    id?: string;
+    serviceIds: string[];
+    selectedDurationMinutes?: number[];
+    startTime?: string;
+    staffId?: string;
+  }>;
   date: string;
   startTime: string;
   deliveryMode?: ServiceDeliveryMode;
   preferredStaffId?: string;
   requireStaffServiceAssignment?: boolean;
   requireCurrentCheckIn?: boolean;
+  crmBookingMode?: "walkin" | "phone" | "standard_future" | "home_service";
+  travelBufferMins?: number;
 }): Promise<Array<{ attendeeId?: string; staffId: string }>> {
   const { branchId, attendees, date, startTime, deliveryMode, preferredStaffId } = params;
 
   if (attendees.length === 0) throw new SlotUnavailableError();
+
+  if (params.crmBookingMode) {
+    const { resolveExactCrmBookingTime } = await import("./exact-crm-booking-time");
+    const resolved = await Promise.all(
+      attendees.map((attendee, index) =>
+        resolveExactCrmBookingTime({
+          branchId,
+          serviceIds: attendee.serviceIds,
+          selectedDurationMinutes: attendee.selectedDurationMinutes,
+          date,
+          startTime: attendee.startTime ?? startTime,
+          bookingMode: params.crmBookingMode!,
+          deliveryType: deliveryMode === "home_service" ? "home_service" : "in_spa",
+          staffId: attendee.staffId ?? (index === 0 ? preferredStaffId : undefined),
+          travelBufferMins: params.travelBufferMins,
+        })
+      )
+    );
+    const candidates = resolved.map((result, index) => {
+      const selected = attendees[index]!.staffId ?? (index === 0 ? preferredStaffId : undefined);
+      const providers = result.providers.filter(
+        (provider) => provider.selectable && (!selected || provider.staffId === selected)
+      );
+      if (!providers.length)
+        throw new GroupTherapistAllocationError(
+          "INDIVIDUAL_THERAPIST_UNAVAILABLE",
+          index,
+          attendees[index]!.serviceIds,
+          result.message ??
+            `No qualified provider is available for guest ${index + 1}. Save the request or choose another arrangement.`
+        );
+      return providers;
+    });
+    const windows = candidates.map((providers) => {
+      const provider = providers[0]!;
+      return {
+        start: timeToMinutes(provider.operationalStartTime!),
+        end: timeToMinutes(provider.operationalEndTime!),
+      };
+    });
+    const assignment = assignStaffToWindows(
+      candidates.map((providers) => providers.map((provider) => provider.staffId)),
+      windows
+    );
+    if (!assignment)
+      throw new GroupTherapistAllocationError(
+        "GROUP_THERAPIST_CAPACITY_EXCEEDED",
+        undefined,
+        undefined,
+        "Every guest needs a feasible provider window. Stagger the guest start times or save the entire request for arrangement."
+      );
+    return attendees.map((attendee, index) => ({
+      attendeeId: attendee.id,
+      staffId: assignment[index]!,
+    }));
+  }
 
   const TIER_ORDER: Record<string, number> = { senior: 0, mid: 1, junior: 2 };
 

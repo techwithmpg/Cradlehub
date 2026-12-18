@@ -1,4 +1,5 @@
 import { createAdminClient } from "@/lib/supabase/admin";
+import { assignResourceWindows } from "@/lib/bookings/resource-window-allocation";
 import { bookingBlocksAvailability } from "@/lib/bookings/hold-status";
 import { getActiveRoomTurnoversForDate } from "@/lib/optimization/onsite-availability-adapter";
 import { rangesOverlap, timeToMinutes } from "./slot-time";
@@ -22,12 +23,21 @@ async function getBranchRoomResetBuffer(
       "scheduling_rules"
     ) as {
       select?: (c: string) => {
-        eq?: (k: string, v: unknown) => {
-          maybeSingle?: () => Promise<{ data?: { room_reset_buffer_minutes?: number | null } | null; error?: unknown }>;
+        eq?: (
+          k: string,
+          v: unknown
+        ) => {
+          maybeSingle?: () => Promise<{
+            data?: { room_reset_buffer_minutes?: number | null } | null;
+            error?: unknown;
+          }>;
         };
       };
     };
-    const res = await tbl?.select?.("room_reset_buffer_minutes")?.eq?.("branch_id", branchId)?.maybeSingle?.();
+    const res = await tbl
+      ?.select?.("room_reset_buffer_minutes")
+      ?.eq?.("branch_id", branchId)
+      ?.maybeSingle?.();
     if (!res || res.error) return 0;
     return res.data?.room_reset_buffer_minutes != null
       ? Math.max(0, Number(res.data.room_reset_buffer_minutes))
@@ -113,17 +123,13 @@ export async function getResourceAvailabilityDetail(
   });
 
   // Resource is available if current conflicts are less than capacity
-  const remainingCapacity = Math.max(
-    0,
-    resource.capacity - conflictingBookings.length
-  );
+  const remainingCapacity = Math.max(0, resource.capacity - conflictingBookings.length);
 
   return {
     available: remainingCapacity > 0,
     remainingCapacity,
   };
 }
-
 
 // Preserve the established boolean contract for existing consumers.
 export async function isResourceAvailable(
@@ -185,8 +191,11 @@ export async function autoAssignBookingResource(params: {
 
   // 3. Find the first resource where current occupancy < capacity and no active turnover overlaps
   for (const res of resources) {
-    if (!TREATMENT_RESOURCE_TYPES.has(res.type) ||
-        (params.eligibleResourceIds && !params.eligibleResourceIds.includes(res.id))) continue;
+    if (
+      !TREATMENT_RESOURCE_TYPES.has(res.type) ||
+      (params.eligibleResourceIds && !params.eligibleResourceIds.includes(res.id))
+    )
+      continue;
     const turnUntil = turnovers.get(res.id);
     if (turnUntil !== undefined && start < turnUntil) {
       continue;
@@ -217,6 +226,7 @@ export async function allocateResourcesForAttendees(params: {
   date: string;
   windows: Array<{ startTime: string; endTime: string }>;
   eligibleResourceIdsByWindow?: Array<readonly string[] | undefined>;
+  preferredResourceIdsByWindow?: Array<string | undefined>;
 }): Promise<Array<string | null> | null> {
   const supabase = createAdminClient();
   const { data: resources, error: resourceError } = await supabase
@@ -228,7 +238,9 @@ export async function allocateResourcesForAttendees(params: {
     .order("name", { ascending: true });
   if (resourceError) throw resourceError;
   if (!resources?.length) {
-    return params.eligibleResourceIdsByWindow?.some(Boolean) ? null : params.windows.map(() => null);
+    return params.eligibleResourceIdsByWindow?.some(Boolean)
+      ? null
+      : params.windows.map(() => null);
   }
 
   const { data: bookings, error: bookingError } = await supabase
@@ -249,37 +261,39 @@ export async function allocateResourcesForAttendees(params: {
     }),
     getBranchRoomResetBuffer(supabase, params.branchId),
   ]);
-  const reservations: Array<{ resourceId: string; start: number; end: number }> = [];
-  const assigned: Array<string | null> = [];
-  for (const [index, window] of params.windows.entries()) {
-    const start = timeToMinutes(window.startTime);
-    const end = timeToMinutes(window.endTime);
-    const resource = resources.find((candidate) => {
-      const eligibleIds = params.eligibleResourceIdsByWindow?.[index];
-      if (!TREATMENT_RESOURCE_TYPES.has(candidate.type) ||
-          (eligibleIds && !eligibleIds.includes(candidate.id))) return false;
-      const turnUntil = turnovers.get(candidate.id);
-      if (turnUntil !== undefined && start < turnUntil) return false;
-      const existing = ((bookings ?? []) as BookingResourceRow[]).filter((booking) =>
-        booking.resource_id === candidate.id && bookingBlocksAvailability(booking, now) &&
-        rangesOverlap(
-          start,
-          end + resetBuffer,
-          timeToMinutes(booking.start_time),
-          timeToMinutes(booking.end_time) + resetBuffer
+  const candidates = params.windows.map((window, index) =>
+    resources
+      .filter((candidate) => {
+        const start = timeToMinutes(window.startTime);
+        const preferred = params.preferredResourceIdsByWindow?.[index];
+        if (preferred && candidate.id !== preferred) return false;
+        const eligibleIds = params.eligibleResourceIdsByWindow?.[index];
+        if (
+          !TREATMENT_RESOURCE_TYPES.has(candidate.type) ||
+          (eligibleIds && !eligibleIds.includes(candidate.id))
         )
-      ).length;
-      const inRequest = reservations.filter((reservation) =>
-        reservation.resourceId === candidate.id &&
-        rangesOverlap(start, end + resetBuffer, reservation.start, reservation.end + resetBuffer)
-      ).length;
-      return existing + inRequest < candidate.capacity;
-    });
-    if (!resource) return null;
-    reservations.push({ resourceId: resource.id, start, end });
-    assigned.push(resource.id);
-  }
-  return assigned;
+          return false;
+        const turnUntil = turnovers.get(candidate.id);
+        if (turnUntil !== undefined && start < turnUntil) return false;
+        return true;
+      })
+      .map((resource) => resource.id)
+  );
+  return assignResourceWindows({
+    candidates,
+    capacities: new Map(resources.map((resource) => [resource.id, resource.capacity])),
+    windows: params.windows.map((window) => ({
+      start: timeToMinutes(window.startTime),
+      end: timeToMinutes(window.endTime) + resetBuffer,
+    })),
+    existing: ((bookings ?? []) as BookingResourceRow[])
+      .filter((row) => row.resource_id && bookingBlocksAvailability(row, now))
+      .map((row) => ({
+        resourceId: row.resource_id!,
+        start: timeToMinutes(row.start_time),
+        end: timeToMinutes(row.end_time) + resetBuffer,
+      })),
+  });
 }
 
 /**

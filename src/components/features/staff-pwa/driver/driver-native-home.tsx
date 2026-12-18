@@ -20,6 +20,7 @@ import { formatTime12h } from "@/lib/utils/time-format";
 import type { StaffPortalStaff } from "@/components/features/staff-portal/types";
 import type { RealDispatchItem } from "@/lib/queries/dispatch-queries";
 import type { StaffAttendanceData } from "@/lib/staff-portal/attendance";
+import type { DriverShiftSummary } from "@/app/(dashboard)/staff-portal/actions";
 import { StaffAttendanceClockOut } from "@/components/features/staff-portal/staff-attendance-clock-out";
 
 /**
@@ -34,6 +35,7 @@ export function DriverNativeHome({
   journeys = [],
   journeyError,
   verifiedAt,
+  shiftSummary,
 }: {
   staff: StaffPortalStaff;
   items: RealDispatchItem[];
@@ -42,15 +44,23 @@ export function DriverNativeHome({
   journeys?: DriverJourney[];
   journeyError?: string;
   verifiedAt?: string;
+  shiftSummary?: DriverShiftSummary | null;
 }) {
   const name = staff.nickname?.trim() || staff.full_name?.trim() || "Driver";
   const summary = getDriverTripSummary(items);
   const primary = getDriverPrimaryTrip(items);
+  const activeJourneyIds = new Set(
+    journeys.filter((j) => j.stage !== "complete").map((j) => j.bookingId)
+  );
   const later = items
-    .filter((item) => item.id !== primary?.id && !isDriverTripClosed(item))
+    .filter(
+      (item) =>
+        item.id !== primary?.id && !activeJourneyIds.has(item.id) && !isDriverTripClosed(item)
+    )
     .sort((a, b) =>
       `${a.bookingDate}T${a.startTime}`.localeCompare(`${b.bookingDate}T${b.startTime}`)
     );
+  const isClockedIn = attendanceData ? attendanceData.currentClockState === "clocked_in" : undefined;
 
   return (
     <StaffScreen>
@@ -78,6 +88,7 @@ export function DriverNativeHome({
           </h1>
           <p className="mt-1.5 text-[13px] text-[#6C746D]">
             Shift: {attendanceData?.currentClockState.replaceAll("_", " ") ?? "status unavailable"}
+            {shiftSummary?.status === "resolved" ? ` · ${shiftSummary.label}` : ""}
           </p>
         </div>
         <div className="mt-1 flex shrink-0 items-center gap-1.5">
@@ -98,7 +109,13 @@ export function DriverNativeHome({
       </header>
 
       <DriverConnectivity verifiedAt={verifiedAt} />
-      <DriverJourneyTasks journeys={journeys} error={journeyError} />
+      <DriverJourneyTasks
+        journeys={journeys}
+        error={journeyError}
+        businessDate={businessDate}
+        isClockedIn={isClockedIn}
+        shiftLabel={shiftSummary?.status === "resolved" ? shiftSummary.label : null}
+      />
 
       <DriverTripAlerts />
 

@@ -11,7 +11,9 @@ const engine = readFileSync(
   resolve(process.cwd(), "src/lib/bookings/inhouse-booking-engine.ts"),
   "utf8"
 );
-const wrapper = sql.slice(sql.indexOf("CREATE OR REPLACE FUNCTION public.create_inhouse_order_with_payment_atomic("));
+const wrapper = sql.slice(
+  sql.indexOf("CREATE OR REPLACE FUNCTION public.create_inhouse_order_with_payment_atomic(")
+);
 
 describe("CF8 in-house order and payment transaction boundary", () => {
   it("makes BKG3, payables and CF4 one server-only database call", () => {
@@ -24,7 +26,8 @@ describe("CF8 in-house order and payment transaction boundary", () => {
     expect(wrapper.slice(0, wrapper.indexOf("$create$;"))).not.toMatch(/\bCOMMIT\b/);
     expect(wrapper).toContain("TO service_role;");
     expect(wrapper).toContain("FROM PUBLIC, anon, authenticated;");
-    expect(engine).toContain('.rpc("create_inhouse_order_with_payment_atomic", rpcArgs)');
+    expect(engine).toContain('"create_inhouse_order_with_payment_atomic"');
+    expect(engine).toContain('"confirm_crm_booking_request_atomic"');
     expect(engine).not.toContain('.from("bookings")\n        .insert(');
   });
 
@@ -67,9 +70,13 @@ describe("CF8 in-house order and payment transaction boundary", () => {
     const withoutKey = createInhouseBookingMultiSchema.safeParse({
       branchId: "22222222-2222-4222-8222-222222222222",
       serviceIds: ["33333333-3333-4333-8333-333333333333"],
-      date: "2026-09-29", startTime: "10:00", type: "walkin",
-      fullName: "Test Customer", phone: "09171234567",
-      paymentReceived: true, paymentMethod: "cash",
+      date: "2026-09-29",
+      startTime: "10:00",
+      type: "walkin",
+      fullName: "Test Customer",
+      phone: "09171234567",
+      paymentReceived: true,
+      paymentMethod: "cash",
     });
     expect(withoutKey.success).toBe(false);
   });

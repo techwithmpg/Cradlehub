@@ -46,7 +46,7 @@ vi.mock("@/components/features/crm/master-sheet/use-sheet-native-references", ()
   })),
 }));
 
-vi.mock("@/components/features/bookings/administrative-booking-modal-provider", () => ({
+vi.mock("@/components/features/bookings/booking-modal/booking-modal-provider", () => ({
   useAdministrativeBookingModal: () => ({ openBookingModal: vi.fn() }),
   OpenAdministrativeBookingButton: ({ children }: { children: React.ReactNode }) => (
     <button>{children}</button>
