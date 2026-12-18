@@ -72,9 +72,38 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 describe("PERF-5 generation-aware CRM Dispatch reads", () => {
+  it("does not poll or refetch an active clean queue on browser lifecycle events", () => {
+    vi.useFakeTimers();
+    vi.mocked(refreshDispatchDataAction).mockResolvedValue({
+      success: true,
+      data: dispatchPayload("server"),
+    });
+    const store = createWorkspaceGenerationStore();
+    store.setActive("crm-dispatch");
+    renderHook(
+      () =>
+        useLiveCrmDispatchData({
+          date: "2026-10-17",
+          upcoming: false,
+          fallbackData: dispatchPayload("retained"),
+        }),
+      { wrapper: wrapperFor(store) }
+    );
+
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+      window.dispatchEvent(new Event("online"));
+      document.dispatchEvent(new Event("visibilitychange"));
+      vi.advanceTimersByTime(60_000);
+    });
+
+    expect(refreshDispatchDataAction).not.toHaveBeenCalled();
+  });
+
   it("keeps retained data visible and performs zero hidden canonical reads", async () => {
     const store = createWorkspaceGenerationStore();
     const response = deferred<Awaited<ReturnType<typeof refreshDispatchDataAction>>>();

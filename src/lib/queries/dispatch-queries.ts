@@ -355,14 +355,28 @@ export async function getDispatchData(args: GetDispatchDataArgs): Promise<Dispat
       throw new Error("Staff assignment is required.");
     }
     const supabase = args.supabase ?? (await createClient());
-    if (process.env.CRADLEHUB_DRIVER_JOURNEYS_ENABLED === "true" && args.role !== "driver" && args.role !== "therapist" && !args.upcoming) {
-      try { empty.transportJourneys = await readDispatchJourneys(supabase,args.branchId); }
-      catch { empty.transportError = "Transport and collection status unavailable. Refresh before dispatching."; }
-    }
-    const branchRouteOrigin = await getHomeServiceBranchRouteOrigin(args.branchId, {
+    // Start independent reads together instead of serializing their network round trips.
+    const transportPromise =
+      process.env.CRADLEHUB_DRIVER_JOURNEYS_ENABLED === "true" &&
+      args.role !== "driver" &&
+      args.role !== "therapist" &&
+      !args.upcoming
+        ? readDispatchJourneys(supabase, args.branchId).then(
+            (transportJourneys) => ({ transportJourneys, transportError: undefined }),
+            () => ({
+              transportJourneys: undefined,
+              transportError:
+                "Transport and collection status unavailable. Refresh before dispatching.",
+            })
+          )
+        : Promise.resolve({ transportJourneys: undefined, transportError: undefined });
+    const branchOriginPromise = getHomeServiceBranchRouteOrigin(args.branchId, {
       client: supabase,
       throwOnError: args.throwOnError,
-    });
+    }).then(
+      (value) => ({ value, error: null }),
+      (error: unknown) => ({ value: null, error })
+    );
     let query = supabase
       .from("bookings")
       .select(
@@ -427,6 +441,15 @@ export async function getDispatchData(args: GetDispatchDataArgs): Promise<Dispat
       }
     }
 
+    const [transport, branchOrigin] = await Promise.all([
+      transportPromise,
+      branchOriginPromise,
+    ]);
+    if (transport.transportJourneys) empty.transportJourneys = transport.transportJourneys;
+    if (transport.transportError) empty.transportError = transport.transportError;
+    if (branchOrigin.error) throw branchOrigin.error;
+    const branchRouteOrigin = branchOrigin.value;
+
     if (bookingsError) {
       if (args.throwOnError || args.scope === "active_map") throw bookingsError;
       return empty;
@@ -488,26 +511,26 @@ export async function getDispatchData(args: GetDispatchDataArgs): Promise<Dispat
             .order("recorded_at", { ascending: false })
             .limit(500)
         : args.throwOnError
-          ? Promise.all(
-              rawBookings
-                .filter((booking) => booking.driver_id)
-                .map(async (booking) => {
-                  const result = await supabase
-                    .from("staff_location_snapshots")
-                    .select("booking_id, staff_id, lat, lng, recorded_at, accuracy_meters, source")
-                    .eq("branch_id", args.branchId)
-                    .eq("booking_id", booking.id)
-                    .eq("staff_id", booking.driver_id!)
-                    .order("recorded_at", { ascending: false })
-                    .limit(1)
-                    .maybeSingle();
-                  if (result.error) throw result.error;
-                  return result.data;
-                })
-            ).then((rows) => ({
-              data: rows.filter((row): row is NonNullable<typeof row> => row !== null),
-              error: null,
-            }))
+          ? driverIds.length > 0
+            ? supabase
+                .from("staff_location_snapshots")
+                .select("booking_id, staff_id, lat, lng, recorded_at, accuracy_meters, source")
+                .eq("branch_id", args.branchId)
+                .in("booking_id", bookingIds)
+                .in("staff_id", driverIds)
+                .order("recorded_at", { ascending: false })
+            : Promise.resolve({
+                data: [] as {
+                  booking_id: string | null;
+                  staff_id?: string | null;
+                  lat: number;
+                  lng: number;
+                  recorded_at: string;
+                  accuracy_meters?: number | null;
+                  source?: string | null;
+                }[],
+                error: null,
+              })
           : bookingIds.length > 0
             ? supabase
                 .from("staff_location_snapshots")

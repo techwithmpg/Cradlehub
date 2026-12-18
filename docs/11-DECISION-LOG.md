@@ -1,5 +1,11 @@
 # Decision Log
 
+## CRM Dispatch navigation and read-path corrections — 2026-12-19
+
+| ID | Status | Execution and verification boundary |
+| --- | --- | --- |
+| CRM-PERF-005 | LOCAL CHECKS / PRODUCTION BUILD PASS / AUTHENTICATED TIMING PENDING | On owner-authorized local `main`, Dispatch no longer waits for assistant evaluation before rendering. Bookings, branch-origin and enabled journey reads start concurrently. CRM/Owner location reads use one branch/booking/driver-filtered descending batch instead of one query per assigned booking, preserving newest-location-per-booking mapping and existing Driver bounds. Active Dispatch queue polling on a 20-second timer, focus, online and visibility events is removed; generation-aware booking/branch invalidation and separate visible-map GPS synchronization remain. Sidebar Link viewport prefetch is disabled; pointer/focus intent is immediate and mouse hover requires a cancellable 180 ms dwell. Read-only production baselines before the edits were 8.84 s first Dispatch content, 4.55 s Attendance and 3.77 s Schedule; retained-route content appeared in 7–17 ms while route completion still took seconds. TypeScript, scoped ESLint, diff check and 17 focused Vitest files / 163 tests pass. A reduced-worker `next build --webpack` completed all 170 routes after the initial higher-concurrency attempt failed on public-page static-generation timeouts. Corrected authenticated navigation timing remains unverified because local sign-in was not completed; the temporary production server was stopped. No remote push, deployment, SQL or business-data mutation occurred. |
+
 ## Event-driven booking creation to Intake — 2026-12-18
 
 | ID | Status | Execution and verification boundary |

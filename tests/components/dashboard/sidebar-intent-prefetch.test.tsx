@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -38,13 +38,17 @@ import { Sidebar } from "@/components/features/dashboard/sidebar";
 
 describe("CRM sidebar intent prefetch", () => {
   beforeEach(() => {
+    vi.useFakeTimers();
     mocks.prefetch.mockClear();
     mocks.linkPrefetch = {};
   });
 
-  afterEach(() => cleanup());
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+  });
 
-  it("keeps viewport prefetch off but fully warms cold CRM routes on intent", () => {
+  it("keeps viewport prefetch off and warms only after sustained hover intent", () => {
     render(
       <Sidebar
         role="owner"
@@ -59,10 +63,32 @@ describe("CRM sidebar intent prefetch", () => {
     expect(mocks.prefetch).not.toHaveBeenCalled();
 
     fireEvent.mouseEnter(bookings);
+    expect(mocks.prefetch).not.toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(179));
+    expect(mocks.prefetch).not.toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(1));
     expect(mocks.prefetch).toHaveBeenCalledWith("/crm/bookings", { kind: "full" });
 
     fireEvent.pointerDown(screen.getByRole("link", { name: "Schedule" }));
     expect(mocks.prefetch).toHaveBeenCalledWith("/crm/schedule", { kind: "full" });
+  });
+
+  it("cancels hover warmup when the pointer leaves before the dwell", () => {
+    render(
+      <Sidebar
+        role="owner"
+        fullName="Synthetic Owner"
+        nickname="Owner"
+        branchName="LOCAL Synthetic Branch"
+      />
+    );
+
+    const bookings = screen.getByRole("link", { name: "Bookings" });
+    fireEvent.mouseEnter(bookings);
+    act(() => vi.advanceTimersByTime(179));
+    fireEvent.mouseLeave(bookings);
+    act(() => vi.advanceTimersByTime(1_000));
+    expect(mocks.prefetch).not.toHaveBeenCalled();
   });
 
   it("does not warm the active route", () => {

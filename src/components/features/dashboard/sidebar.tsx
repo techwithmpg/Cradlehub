@@ -2,7 +2,7 @@
 
 import Link, { useLinkStatus } from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import {
   LayoutDashboard,
   CalendarDays,
@@ -220,12 +220,20 @@ function NavLink({
   const isSystem = variant === "system";
   const isCrmRoute = item.href === "/crm" || item.href.startsWith("/crm/");
   const prefetchCrmRoute = usePrefetchOnHover(item.href);
+  const hoverPrefetchTimer = useRef<number | null>(null);
 
-  const handleNavigationIntent = useCallback(() => {
+  const clearHoverPrefetch = useCallback(() => {
+    if (hoverPrefetchTimer.current !== null) {
+      window.clearTimeout(hoverPrefetchTimer.current);
+      hoverPrefetchTimer.current = null;
+    }
+  }, []);
+
+  useEffect(() => clearHoverPrefetch, [clearHoverPrefetch]);
+
+  const prefetchRoute = useCallback(() => {
     if (!prefetchOnHover || isActive) return;
     if (isCrmRoute) {
-      // Keep CRM viewport prefetch disabled, but warm the full route when the
-      // operator shows navigation intent. The shared hook respects Data Saver.
       prefetchCrmRoute();
       return;
     }
@@ -236,13 +244,29 @@ function NavLink({
     }
   }, [isActive, isCrmRoute, item.href, prefetchCrmRoute, prefetchOnHover, router]);
 
+  const handleNavigationIntent = useCallback(() => {
+    clearHoverPrefetch();
+    prefetchRoute();
+  }, [clearHoverPrefetch, prefetchRoute]);
+
+  const scheduleHoverPrefetch = useCallback(() => {
+    if (!prefetchOnHover || isActive || hoverPrefetchTimer.current !== null) return;
+    // A passing pointer is not navigation intent. Warm only after a short dwell,
+    // and cancel immediately when the operator moves away or chooses another link.
+    hoverPrefetchTimer.current = window.setTimeout(() => {
+      hoverPrefetchTimer.current = null;
+      prefetchRoute();
+    }, 180);
+  }, [isActive, prefetchOnHover, prefetchRoute]);
+
   return (
     <Link
       href={item.href}
-      prefetch={prefetchOnHover && !isCrmRoute}
+      prefetch={false}
       onClick={onNav}
       onPointerDown={handleNavigationIntent}
-      onMouseEnter={handleNavigationIntent}
+      onMouseEnter={scheduleHoverPrefetch}
+      onMouseLeave={clearHoverPrefetch}
       onFocus={handleNavigationIntent}
       style={{
         display: "flex",
