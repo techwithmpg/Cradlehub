@@ -1,5 +1,8 @@
+import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { redirect } from "next/navigation";
+import { WorkspacePwaRuntime } from "@/components/features/pwa/workspace-pwa-runtime";
+import { WORKSPACE_PWA_CONFIG } from "@/lib/pwa/workspace-pwa-config";
 import { WorkspaceRoutePrefetcher } from "@/components/features/workspace/workspace-route-prefetcher";
 import { OWNER_PREFETCH } from "@/components/features/workspace/workspace-prefetch-config";
 import { getCurrentUserWorkspaceAccess } from "@/lib/auth/get-user-workspace-access";
@@ -14,6 +17,29 @@ import { OwnerRuntimeScope } from "@/components/features/dashboard/owner-runtime
 import { getOwnerScopeBranches } from "@/lib/owner/operational-scope-server";
 import { resolveOwnerFrontDeskBranch } from "@/lib/queries/front-desk-branch";
 import { isRetainedWorkspaceEnabled } from "@/lib/config/mvp-flags";
+
+const ownerPwa = WORKSPACE_PWA_CONFIG.owner;
+
+export const metadata: Metadata = {
+  applicationName: ownerPwa.name,
+  manifest: ownerPwa.manifestPath,
+  title: {
+    template: `%s | ${ownerPwa.name}`,
+    default: ownerPwa.name,
+  },
+  appleWebApp: {
+    capable: true,
+    title: ownerPwa.shortName,
+    statusBarStyle: "default",
+  },
+  icons: {
+    icon: [
+      { url: ownerPwa.icons.icon48, sizes: "48x48", type: "image/png" },
+      { url: ownerPwa.icons.icon192, sizes: "192x192", type: "image/png" },
+    ],
+    apple: [{ url: ownerPwa.icons.apple180, sizes: "180x180", type: "image/png" }],
+  },
+};
 
 export default async function OwnerLayout({ children }: { children: ReactNode }) {
   const [access, ctx] = await Promise.all([
@@ -57,6 +83,7 @@ export default async function OwnerLayout({ children }: { children: ReactNode })
 
   return (
     <>
+      <WorkspacePwaRuntime workspace="owner" />
       <WorkspaceRoutePrefetcher
         eagerIdle
         config={OWNER_PREFETCH}

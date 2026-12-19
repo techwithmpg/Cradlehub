@@ -18,11 +18,37 @@ import {
 const SESSION_FREE_READS = new Set([
   "/login",
   "/staff/login",
+  "/crm/login",
+  "/crm/offline",
+  "/owner/login",
+  "/owner/offline",
   "/manifest-staff.webmanifest",
+  "/manifest-crm.webmanifest",
+  "/manifest-owner.webmanifest",
   "/sw.js",
   "/staff-sw.js",
+  "/crm-sw.js",
+  "/owner-sw.js",
   "/cradlehub-push-sw.js",
 ]);
+
+function unauthenticatedLoginUrl(request: NextRequest, pathname: string): URL {
+  if (pathname === "/staff/" || pathname.startsWith("/staff/")) {
+    return new URL("/staff/login", request.url);
+  }
+  const fullTarget = `${pathname}${request.nextUrl.search}`;
+  if (pathname === "/crm" || pathname.startsWith("/crm/")) {
+    const target = new URL("/crm/login", request.url);
+    target.searchParams.set("returnTo", pathname === "/crm" ? "/crm/today" : fullTarget);
+    return target;
+  }
+  if (pathname === "/owner" || pathname.startsWith("/owner/")) {
+    const target = new URL("/owner/login", request.url);
+    target.searchParams.set("returnTo", fullTarget);
+    return target;
+  }
+  return new URL("/login", request.url);
+}
 
 const PROTECTED_PREFIXES = [
   "/owner",
@@ -94,10 +120,17 @@ export async function proxy(request: NextRequest) {
   // Single session check + user resolution
   const { supabaseResponse: response, supabase, user } = await updateSession(request, requestHeaders);
 
-  if (!isProtected || pathname === "/staff/login") return response;
+  const isPwaPublicSubroute =
+    pathname === "/staff/login" ||
+    pathname === "/crm/login" ||
+    pathname === "/crm/offline" ||
+    pathname === "/owner/login" ||
+    pathname === "/owner/offline";
+
+  if (!isProtected || isPwaPublicSubroute) return response;
 
   if (!user || !supabase) {
-    return NextResponse.redirect(new URL(isStaffPwaRoute ? "/staff/login" : "/login", request.url));
+    return NextResponse.redirect(unauthenticatedLoginUrl(request, pathname));
   }
 
   requestHeaders.set("x-cradle-verified-user-id", user.id);
@@ -120,7 +153,7 @@ export async function proxy(request: NextRequest) {
 
     if (staffError) {
       logError("proxy.staff_lookup_failed", { pathname, userId: user.id, error: staffError });
-      return NextResponse.redirect(new URL(isStaffPwaRoute ? "/staff/login" : "/login", request.url));
+      return NextResponse.redirect(unauthenticatedLoginUrl(request, pathname));
     }
 
     if (data) {

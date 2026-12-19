@@ -419,7 +419,13 @@ function SidebarContent({
       >
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           <Link
-            href="/"
+            href={
+              pathWorkspaceKey === "crm"
+                ? "/crm/today"
+                : pathWorkspaceKey === "owner"
+                  ? "/owner"
+                  : "/"
+            }
             onClick={onNav}
             aria-label="Cradle Wellness Living"
             style={{ display: "inline-flex", textDecoration: "none", alignSelf: "flex-start" }}

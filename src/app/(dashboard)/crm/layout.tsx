@@ -1,4 +1,7 @@
 import { Suspense } from "react";
+import type { Metadata } from "next";
+import { WorkspacePwaRuntime } from "@/components/features/pwa/workspace-pwa-runtime";
+import { WORKSPACE_PWA_CONFIG } from "@/lib/pwa/workspace-pwa-config";
 import { WorkspaceOnlyPresentation } from "@/components/features/cradle-live/workspace-only-presentation";
 import { CrmStationControlBar } from "@/components/features/crm/station/crm-station-control-bar";
 import { WorkspaceInactivityGuard } from "@/components/features/crm/station/workspace-inactivity-guard";
@@ -27,6 +30,29 @@ import { RetainedWorkspaceProvider } from "@/components/features/dashboard/retai
 import { isRetainedWorkspaceEnabled } from "@/lib/config/mvp-flags";
 import { getFrontDeskContext } from "@/lib/queries/crm-context";
 import { CrmOperationalAlertOverlay } from "@/components/features/notifications/crm-operational-alert-overlay";
+
+const crmPwa = WORKSPACE_PWA_CONFIG.crm;
+
+export const metadata: Metadata = {
+  applicationName: crmPwa.name,
+  manifest: crmPwa.manifestPath,
+  title: {
+    template: `%s | ${crmPwa.name}`,
+    default: crmPwa.name,
+  },
+  appleWebApp: {
+    capable: true,
+    title: crmPwa.shortName,
+    statusBarStyle: "default",
+  },
+  icons: {
+    icon: [
+      { url: crmPwa.icons.icon48, sizes: "48x48", type: "image/png" },
+      { url: crmPwa.icons.icon192, sizes: "192x192", type: "image/png" },
+    ],
+    apple: [{ url: crmPwa.icons.apple180, sizes: "180x180", type: "image/png" }],
+  },
+};
 
 export default async function CrmLayout({ children }: { children: React.ReactNode }) {
   const [frontDesk, staffCtx] = await Promise.all([
@@ -80,6 +106,7 @@ export default async function CrmLayout({ children }: { children: React.ReactNod
 
   return (
     <div className="cs-crm-workspace">
+      <WorkspacePwaRuntime workspace="crm" />
       <Suspense fallback={null}>
         <WorkspaceInactivityGuard
           userEmail={userEmail}

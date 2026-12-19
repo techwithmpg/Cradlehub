@@ -1,12 +1,12 @@
 "use client";
 
 import { useCallback, useMemo, useRef, useState, useTransition } from "react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
   crmStartServiceAction,
 } from "@/app/(dashboard)/crm/bookings/actions";
-import { RoomAssignmentModal } from "@/components/features/bookings/room-assignment-modal";
 import { notifyBookingsChanged } from "@/lib/bookings/bookings-client-events";
 import type { FinancialEntryMode } from "@/components/features/cash-flow/record-financial-entry-modal";
 import {
@@ -18,9 +18,6 @@ import type { AttendanceScanFeedData, RecentAttendanceScan } from "@/lib/attenda
 import type { CrmTodaySnapshot } from "@/lib/queries/crm-today";
 import type { ReadinessIssue, ReadinessStatus } from "@/types/readiness";
 import { CradleFlowActions } from "./cradle-flow-actions";
-import { CradleFlowBookingDialog } from "./cradle-flow-booking-dialog";
-import { CradleFlowCheckoutDialog } from "./cradle-flow-checkout-dialog";
-import { CradleFlowCompleteDialog } from "./cradle-flow-complete-dialog";
 import { CradleFlowHeader } from "./cradle-flow-header";
 import { FrontDeskDutyBanner } from "./front-desk-duty-banner";
 import type { FrontDeskDutyContext } from "@/lib/queries/front-desk-duty";
@@ -28,23 +25,48 @@ import {
   CradleFlowFinancialEntry,
   type CradleFlowFinancialEntryRequest,
 } from "./cradle-flow-financial-entry";
-import { CradleFlowTherapistDialog } from "./cradle-flow-therapist-dialog";
-import { CradleFlowDriverDialog } from "./cradle-flow-driver-dialog";
 import {
   groupCradleFlowBookings,
   type CradleFlowFilter,
   type CradleFlowGroup,
 } from "./cradle-flow-display";
-import { CradleFlowGroupDialog } from "./cradle-flow-group-dialog";
-import {
-  CradleFlowAttendanceDialog,
-  CradleFlowDayTotalsDialog,
-  CradleFlowReadinessDialog,
-} from "./cradle-flow-support-dialogs";
 import { CradleFlowWorkflow } from "./cradle-flow-workflow";
 import { collectBookingConflictsMap } from "@/components/features/optimization/crm-operations-assistant-bar";
 import { FloatingOperationsAssistant } from "@/components/features/optimization/floating-operations-assistant";
 import type { TieredCrmOperationsSummary } from "@/lib/optimization/crm-operations-assistant";
+
+const RoomAssignmentModal = dynamic(() =>
+  import("@/components/features/bookings/room-assignment-modal").then(
+    (mod) => mod.RoomAssignmentModal
+  )
+);
+const CradleFlowBookingDialog = dynamic(() =>
+  import("./cradle-flow-booking-dialog").then((mod) => mod.CradleFlowBookingDialog)
+);
+const CradleFlowCheckoutDialog = dynamic(() =>
+  import("./cradle-flow-checkout-dialog").then((mod) => mod.CradleFlowCheckoutDialog)
+);
+const CradleFlowCompleteDialog = dynamic(() =>
+  import("./cradle-flow-complete-dialog").then((mod) => mod.CradleFlowCompleteDialog)
+);
+const CradleFlowTherapistDialog = dynamic(() =>
+  import("./cradle-flow-therapist-dialog").then((mod) => mod.CradleFlowTherapistDialog)
+);
+const CradleFlowDriverDialog = dynamic(() =>
+  import("./cradle-flow-driver-dialog").then((mod) => mod.CradleFlowDriverDialog)
+);
+const CradleFlowGroupDialog = dynamic(() =>
+  import("./cradle-flow-group-dialog").then((mod) => mod.CradleFlowGroupDialog)
+);
+const CradleFlowAttendanceDialog = dynamic(() =>
+  import("./cradle-flow-support-dialogs").then((mod) => mod.CradleFlowAttendanceDialog)
+);
+const CradleFlowDayTotalsDialog = dynamic(() =>
+  import("./cradle-flow-support-dialogs").then((mod) => mod.CradleFlowDayTotalsDialog)
+);
+const CradleFlowReadinessDialog = dynamic(() =>
+  import("./cradle-flow-support-dialogs").then((mod) => mod.CradleFlowReadinessDialog)
+);
 
 type MutationAction = (input: unknown) => Promise<{ success: boolean; error?: string }>;
 type ActiveDialog = "details" | "complete" | "checkout" | null;
@@ -342,21 +364,23 @@ export function CradleFlowDashboard(props: CradleFlowDashboardProps) {
         onAssignTherapist={openTherapistAssignment}
         onAssignDriver={openDriverAssignment}
       />
-      <CradleFlowGroupDialog
-        group={activeGroup}
-        open={Boolean(activeGroup)}
-        onOpenChange={(open) => {
-          if (!open) setSelectedGroup(null);
-        }}
-        onOpenLine={(line) => {
-          setSelectedGroup(null);
-          openBooking(line);
-        }}
-        onAssignDriver={(line) => {
-          setSelectedGroup(null);
-          openDriverAssignment(line);
-        }}
-      />
+      {activeGroup ? (
+        <CradleFlowGroupDialog
+          group={activeGroup}
+          open
+          onOpenChange={(open) => {
+            if (!open) setSelectedGroup(null);
+          }}
+          onOpenLine={(line) => {
+            setSelectedGroup(null);
+            openBooking(line);
+          }}
+          onAssignDriver={(line) => {
+            setSelectedGroup(null);
+            openDriverAssignment(line);
+          }}
+        />
+      ) : null}
       {financialRequest ? (
         <CradleFlowFinancialEntry
           request={financialRequest}
@@ -406,18 +430,20 @@ type DialogProps = {
 function CradleFlowDialogs(props: DialogProps) {
   return (
     <>
-      <CradleFlowBookingDialog
-        key={`booking-details-${props.selected?.id ?? "closed"}`}
-        booking={props.selected}
-        businessDate={props.businessDate}
-        open={props.dialog === "details"}
-        onOpenChange={(open) => props.setDialog(open ? "details" : null)}
-        onPrimary={props.runPrimary}
-        primaryPending={props.activeBookingId === props.selected?.id}
-        onAssignRoom={props.onAssignRoom}
-        onAssignTherapist={props.onAssignTherapist}
-        onAssignDriver={props.onAssignDriver}
-      />
+      {props.dialog === "details" && props.selected ? (
+        <CradleFlowBookingDialog
+          key={`booking-details-${props.selected.id}`}
+          booking={props.selected}
+          businessDate={props.businessDate}
+          open
+          onOpenChange={(open) => props.setDialog(open ? "details" : null)}
+          onPrimary={props.runPrimary}
+          primaryPending={props.activeBookingId === props.selected.id}
+          onAssignRoom={props.onAssignRoom}
+          onAssignTherapist={props.onAssignTherapist}
+          onAssignDriver={props.onAssignDriver}
+        />
+      ) : null}
       {props.assignment === "room" && props.selected ? (
         <RoomAssignmentModal
           key={`room-assignment-${props.selected.id}`}
@@ -457,14 +483,16 @@ function CradleFlowDialogs(props: DialogProps) {
           onAssigned={notifyBookingsChanged}
         />
       ) : null}
-      <CradleFlowCompleteDialog
-        booking={props.selected}
-        open={props.dialog === "complete"}
-        onOpenChange={(open) => props.setDialog(open ? "complete" : null)}
-        onCompleted={() => {
-          notifyBookingsChanged();
-        }}
-      />
+      {props.dialog === "complete" && props.selected ? (
+        <CradleFlowCompleteDialog
+          booking={props.selected}
+          open
+          onOpenChange={(open) => props.setDialog(open ? "complete" : null)}
+          onCompleted={() => {
+            notifyBookingsChanged();
+          }}
+        />
+      ) : null}
       {props.dialog === "checkout" ? (
         <CradleFlowCheckoutDialog
           booking={props.selected}
@@ -476,23 +504,29 @@ function CradleFlowDialogs(props: DialogProps) {
           }}
         />
       ) : null}
-      <CradleFlowReadinessDialog
-        open={props.readinessOpen}
-        onOpenChange={props.setReadinessOpen}
-        issues={props.readinessIssues}
-      />
-      <CradleFlowDayTotalsDialog
-        open={props.totalsOpen}
-        onOpenChange={props.setTotalsOpen}
-        payment={props.payment}
-      />
-      <CradleFlowAttendanceDialog
-        scan={props.attendance}
-        open={Boolean(props.attendance)}
-        onOpenChange={(open) => {
-          if (!open) props.setAttendance(null);
-        }}
-      />
+      {props.readinessOpen ? (
+        <CradleFlowReadinessDialog
+          open
+          onOpenChange={props.setReadinessOpen}
+          issues={props.readinessIssues}
+        />
+      ) : null}
+      {props.totalsOpen ? (
+        <CradleFlowDayTotalsDialog
+          open
+          onOpenChange={props.setTotalsOpen}
+          payment={props.payment}
+        />
+      ) : null}
+      {props.attendance ? (
+        <CradleFlowAttendanceDialog
+          scan={props.attendance}
+          open
+          onOpenChange={(open) => {
+            if (!open) props.setAttendance(null);
+          }}
+        />
+      ) : null}
     </>
   );
 }

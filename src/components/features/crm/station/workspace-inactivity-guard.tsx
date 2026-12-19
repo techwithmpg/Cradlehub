@@ -77,7 +77,7 @@ export function WorkspaceInactivityGuard({
     } catch {
       // ignore
     }
-    router.replace(`/login?loggedOut=1&returnTo=${encodeURIComponent(currentFullUrl)}`);
+    router.replace(`/crm/login?loggedOut=1&returnTo=${encodeURIComponent(currentFullUrl)}`);
   }, [pathname, router, searchParams, supabase]);
 
   useEffect(() => {

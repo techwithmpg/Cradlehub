@@ -2,6 +2,7 @@
 
 import { DriverTransportJourneys } from "./driver-transport-journeys";
 import { useEffect, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import useSWR from "swr";
 import Link from "next/link";
 import {
@@ -27,7 +28,21 @@ import type { DispatchData } from "@/lib/queries/dispatch-queries";
 import { refreshDispatchDataAction } from "@/lib/actions/dispatch-data-actions";
 import { BOOKINGS_CHANGED_EVENT } from "@/lib/bookings/bookings-client-events";
 import { DispatchFlowTab } from "./dispatch-flow-tab";
-import { DispatchLiveMapTab } from "./dispatch-live-map-tab";
+
+const DispatchLiveMapTab = dynamic(
+  () => import("./dispatch-live-map-tab").then((mod) => mod.DispatchLiveMapTab),
+  {
+    ssr: false,
+    loading: () => (
+      <div
+        role="status"
+        className="flex h-[420px] items-center justify-center rounded-xl border border-[var(--cs-border-soft)] bg-[var(--cs-surface)] text-sm text-[var(--cs-text-muted)]"
+      >
+        Loading interactive dispatch map…
+      </div>
+    ),
+  }
+);
 import { FloatingOperationsAssistant } from "@/components/features/optimization/floating-operations-assistant";
 import type { TieredCrmOperationsSummary } from "@/lib/optimization/crm-operations-assistant";
 import { useWorkspaceSWRKey } from "@/components/features/dashboard/workspace-swr-cache";

@@ -74,6 +74,8 @@ const nextConfig: NextConfig = {
         "/",
         "/login",
         "/staff/login",
+        "/crm/login",
+        "/owner/login",
         "/auth/:path*",
         "/staff/profile",
         "/staff/driver/profile",
@@ -100,7 +102,7 @@ const nextConfig: NextConfig = {
         ],
       })),
       {
-        source: "/:serviceWorker(sw|staff-sw|cradlehub-push-sw).js",
+        source: "/:serviceWorker(sw|staff-sw|cradlehub-push-sw|crm-sw|owner-sw).js",
         headers: [
           {
             key: "Content-Type",
