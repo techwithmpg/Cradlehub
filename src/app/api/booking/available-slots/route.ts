@@ -8,8 +8,9 @@ import {
 } from "@/lib/engine/availability";
 import { validateBranchServiceEligibility } from "@/lib/services/service-catalog";
 import { logError } from "@/lib/logger";
-import { resolveBookingLineQuotes } from "@/lib/services/resolve-booking-line-quotes";
+import { resolveBookingLineQuotesForAttendees } from "@/lib/services/resolve-booking-line-quotes";
 import { resolveServiceLineQuote } from "@/lib/services/resolve-service-line-quote";
+import { ServiceLineQuoteError } from "@/lib/services/service-line-quote";
 import { serviceLineRequestSchema } from "@/lib/validations/booking";
 
 const uuid = z.guid("Invalid ID");
@@ -49,37 +50,28 @@ async function loadOrderSlots(raw: unknown) {
 
   try {
     const deliveryType = parsed.data.deliveryType ?? "in_spa";
-    const allServiceIds = Array.from(new Set(parsed.data.attendees.flatMap((a) => a.serviceIds)));
-    const serviceEligibility = await validateBranchServiceEligibility({
+    const attendeeQuotes = await resolveBookingLineQuotesForAttendees({
       branchId: parsed.data.branchId,
-      serviceIds: allServiceIds,
+      attendees: parsed.data.attendees,
       audience: "public",
       deliveryMode: deliveryType,
-      useAdminClient: true,
     });
-    if (!serviceEligibility.ok) {
-      return NextResponse.json({ slots: [], error: "One or more selected services are not available for this booking type.", reason: { code: "service_ineligible" } }, { status: 400 });
-    }
-
     const slots = await getAvailableSlotsForOrder({
       branchId: parsed.data.branchId,
-      attendees: await Promise.all(parsed.data.attendees.map(async (attendee) => ({
+      attendees: parsed.data.attendees.map((attendee, index) => ({
         id: attendee.id,
         serviceIds: attendee.serviceIds,
-        selectedDurationMinutes: (await resolveBookingLineQuotes({
-          branchId: parsed.data.branchId,
-          serviceIds: attendee.serviceIds,
-          serviceLines: attendee.serviceLines,
-          audience: "public",
-          deliveryMode: deliveryType,
-        })).map((quote) => quote.selectedDurationMinutes),
-      }))),
+        selectedDurationMinutes: attendeeQuotes[index]!.map((quote) => quote.selectedDurationMinutes),
+      })),
       date: parsed.data.date,
       deliveryMode: deliveryType,
       requireStaffServiceAssignment: true,
     });
     return NextResponse.json({ slots });
   } catch (error) {
+    if (error instanceof ServiceLineQuoteError && error.code === "SERVICE_INELIGIBLE") {
+      return NextResponse.json({ slots: [], error: "One or more selected services are not available for this booking type.", reason: { code: "service_ineligible" } }, { status: 400 });
+    }
     logError("slots.query_failed", { path: "order", error });
     const message = error instanceof Error ? error.message : "Failed to fetch available slots";
     return NextResponse.json({ error: message }, { status: 500 });
@@ -151,41 +143,32 @@ export async function GET(request: NextRequest) {
 
     try {
       const deliveryType = parsed.data.deliveryType ?? "in_spa";
-      const serviceEligibility = await validateBranchServiceEligibility({
+      const [quotes] = await resolveBookingLineQuotesForAttendees({
         branchId: parsed.data.branchId,
-        serviceIds: parsed.data.serviceIds,
+        attendees: [{ serviceIds: parsed.data.serviceIds, serviceLines: parsed.data.serviceLines }],
         audience: "public",
         deliveryMode: deliveryType,
-        useAdminClient: true,
       });
-      if (!serviceEligibility.ok) {
-        return NextResponse.json(
-          {
-            slots: [],
-            error:
-              "One or more selected services are not available for this booking type.",
-            reason: { code: "service_ineligible" },
-          },
-          { status: 400 }
-        );
-      }
-
       const slots = await getAvailableSlotsMulti({
         branchId: parsed.data.branchId,
         serviceIds: parsed.data.serviceIds,
         date: parsed.data.date,
         deliveryMode: deliveryType,
         requireStaffServiceAssignment: true,
-        selectedDurationMinutes: (await resolveBookingLineQuotes({
-          branchId: parsed.data.branchId,
-          serviceIds: parsed.data.serviceIds,
-          serviceLines: parsed.data.serviceLines,
-          audience: "public",
-          deliveryMode: deliveryType,
-        })).map((quote) => quote.selectedDurationMinutes),
+        selectedDurationMinutes: quotes!.map((quote) => quote.selectedDurationMinutes),
       });
       return NextResponse.json({ slots });
     } catch (error) {
+      if (error instanceof ServiceLineQuoteError && error.code === "SERVICE_INELIGIBLE") {
+        return NextResponse.json(
+          {
+            slots: [],
+            error: "One or more selected services are not available for this booking type.",
+            reason: { code: "service_ineligible" },
+          },
+          { status: 400 }
+        );
+      }
       logError("slots.query_failed", { path: "multi", error });
       const message = error instanceof Error ? error.message : "Failed to fetch available slots";
       return NextResponse.json({ error: message }, { status: 500 });

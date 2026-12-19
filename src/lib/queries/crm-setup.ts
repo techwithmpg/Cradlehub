@@ -157,6 +157,7 @@ export async function getCrmSetupHealth(branchId: string): Promise<CrmSetupHealt
 
   const serviceStaffIds = serviceStaffData?.map((s) => s.id) ?? [];
   const serviceStaffTotal = serviceStaffIds.length;
+  const assignableServicesPromise = getBranchAssignableServices(branchId, { useAdminClient: true });
 
   const [
     scheduledStaffResult,
@@ -177,8 +178,10 @@ export async function getCrmSetupHealth(branchId: string): Promise<CrmSetupHealt
           .in("staff_id", serviceStaffIds)
       : Promise.resolve({ data: [] as { staff_id: string }[], error: null }),
 
-    getBranchAssignableServices(branchId, { useAdminClient: true }),
-    getBranchProviderReadiness(branchId),
+    assignableServicesPromise,
+    getBranchProviderReadiness(branchId, undefined, {
+      assignableServices: assignableServicesPromise,
+    }),
 
     // Active rooms/resources
     supabase

@@ -51,6 +51,9 @@ vi.mock("@/lib/services/service-catalog", () => ({
 }));
 vi.mock("@/lib/services/resolve-booking-line-quotes", () => ({
   resolveBookingLineQuotes: mocks.resolveQuotes,
+  resolveBookingLineQuotesForAttendees: vi.fn().mockImplementation(async ({ attendees }: {
+    attendees: Array<{ serviceIds: string[]; serviceLines?: Array<{ requestedDurationMinutes?: number }> }>;
+  }) => Promise.all(attendees.map((attendee) => mocks.resolveQuotes(attendee)))),
 }));
 vi.mock("@/lib/bookings/dispatch-conflict", () => ({
   checkHomeServiceDispatchConflict: mocks.dispatchConflict,

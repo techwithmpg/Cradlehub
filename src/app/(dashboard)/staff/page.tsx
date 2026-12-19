@@ -11,7 +11,7 @@ import { TherapistMobileHome } from "@/components/features/staff-portal/therapis
 import { TherapistHeader } from "@/components/features/staff-portal/therapist/therapist-header";
 import { getProviderWorkspaceRuntime } from "@/lib/staff-pwa/provider-runtime";
 import { getStaffWork } from "@/lib/staff-pwa/work-runtime";
-import { getCrmMobileRuntime } from "@/lib/staff-pwa/crm-runtime";
+import { getCrmMobileRuntime, getCrmMobileSharedSource } from "@/lib/staff-pwa/crm-runtime";
 import StaffTodayPage from "../staff-portal/page";
 
 export default async function StaffPage() {
@@ -74,10 +74,11 @@ export default async function StaffPage() {
     }
 
     if (profile === "crm_general") {
+      const sharedSource = getCrmMobileSharedSource();
       const [attendanceData, work, runtime] = await Promise.all([
         getPureAttendanceSnapshot(30).catch(() => null),
-        getStaffWork(),
-        getCrmMobileRuntime().catch(() => null),
+        getStaffWork(sharedSource),
+        getCrmMobileRuntime(sharedSource).catch(() => null),
       ]);
 
       return (

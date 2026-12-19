@@ -442,6 +442,7 @@ export function BookingWizard({
   const isSubmittingRef = useRef(false);
   const checkoutAttemptIdRef = useRef<string>(getOrCreateCheckoutAttemptId());
   const appliedInitialServiceRef = useRef<string | null>(null);
+  const bookingContextBranchRef = useRef<string | null>(null);
 
   useEffect(() => {
     // Sync with persistent sessionStorage attempt ID upon client hydration
@@ -718,34 +719,53 @@ export function BookingWizard({
     return slots.filter((s) => dispatchStatuses.get(s.slot_time) !== "hard");
   }, [isHomeService, mode, slots, dispatchStatuses]);
 
-  // Fetch branches on mount
+  // One context response supplies branches and the initial branch workspace.
+  // Later branch selections reuse the already loaded branch without another request.
   useEffect(() => {
-    fetch("/api/branches")
-      .then((r) => r.json())
-      .then((data) => {
-        const nextBranches = (data.branches ?? []) as Branch[];
-        setBranches(nextBranches);
-        if (mode === "inhouse" || initialBranchId || initialServiceId) {
-          const preferredBranch =
-            (initialBranchId
-              ? nextBranches.find((branch) => branch.id === initialBranchId)
-              : null) ??
-            nextBranches[0] ??
-            null;
-          setSelectedBranch(preferredBranch);
-        }
-        setLoadingBranches(false);
-      })
-      .catch(() => setLoadingBranches(false));
-  }, [initialBranchId, initialServiceId, mode]);
+    const selectedBranchId = selectedBranch?.id ?? null;
+    if (selectedBranchId && bookingContextBranchRef.current === selectedBranchId) {
+      const id = setTimeout(() => setLoadingServices(false), 0);
+      return () => clearTimeout(id);
+    }
 
-  // Fetch services when branch changes
-  useEffect(() => {
-    if (!selectedBranch) return;
-    const id = setTimeout(() => setLoadingServices(true), 0);
-    fetch(`/api/public/booking-context?branchId=${selectedBranch.id}&mode=${mode}`)
-      .then((r) => r.json())
+    const requestedBranchId =
+      selectedBranchId ??
+      (mode === "inhouse" || initialBranchId || initialServiceId ? initialBranchId : null);
+    const controller = new AbortController();
+    const id = setTimeout(() => {
+      if (selectedBranchId) setLoadingServices(true);
+    }, 0);
+    const params = new URLSearchParams({ mode });
+    if (requestedBranchId) params.set("branchId", requestedBranchId);
+
+    fetch(`/api/public/booking-context?${params.toString()}`, { signal: controller.signal })
+      .then(async (response) => {
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error ?? "Unable to load booking options.");
+        return data;
+      })
       .then((data) => {
+        if (controller.signal.aborted) return;
+        const nextBranches = (data.branches ?? []) as Branch[];
+        const responseBranchId = (data.selectedBranchId ?? null) as string | null;
+        bookingContextBranchRef.current = responseBranchId;
+        setBranches(nextBranches);
+        setLoadingBranches(false);
+
+        if (mode === "inhouse" || initialBranchId || initialServiceId) {
+          setSelectedBranch((current) => {
+            if (current) return current;
+            return (
+              (initialBranchId
+                ? nextBranches.find((branch) => branch.id === initialBranchId)
+                : null) ??
+              nextBranches.find((branch) => branch.id === responseBranchId) ??
+              nextBranches[0] ??
+              null
+            );
+          });
+        }
+
         const svcs = ((data.services ?? []) as BookingContextService[])
           .filter((service) => mode === "inhouse" || service.bookingMode !== "consultation")
           .map((s) => ({
@@ -802,12 +822,17 @@ export function BookingWizard({
         setLoadingServices(false);
       })
       .catch(() => {
+        if (controller.signal.aborted) return;
         setBookingRules(null);
         setStaffLookup(new Map());
+        setLoadingBranches(false);
         setLoadingServices(false);
       });
-    return () => clearTimeout(id);
-  }, [mode, selectedBranch, initialServiceId]);
+    return () => {
+      clearTimeout(id);
+      controller.abort();
+    };
+  }, [mode, selectedBranch?.id, initialBranchId, initialServiceId]);
 
   // Fetch existing HS bookings for dispatch filtering (home_service + date known)
   useEffect(() => {

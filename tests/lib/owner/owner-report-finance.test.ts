@@ -100,6 +100,49 @@ describe("Owner Reports financial authority", () => {
     expect(report.dailyFinancials?.[0]?.transactions).toBe(2);
   });
 
+  it("starts booking and financial pagination concurrently after resolving report scope", async () => {
+    const started: string[] = [];
+    const resolvers = new Map<string, (value: { data: unknown[]; error: null }) => void>();
+    mockClient.mockResolvedValue({
+      from(table: string) {
+        const query = {
+          select: () => query,
+          order: () => query,
+          eq: () => query,
+          gte: () => query,
+          lte: () => query,
+          range: () => query,
+          then: (resolve: (value: { data: unknown[]; error: null }) => unknown) => {
+            if (table === "branches") {
+              return Promise.resolve({
+                data: [{ id: "main-id", name: "Main Branch" }],
+                error: null,
+              }).then(resolve);
+            }
+            started.push(table);
+            return new Promise<{ data: unknown[]; error: null }>((release) => {
+              resolvers.set(table, release);
+            }).then(resolve);
+          },
+        };
+        return query;
+      },
+    });
+
+    const pending = fetchOwnerReportsData({
+      preset: "custom",
+      from: "2026-10-04",
+      to: "2026-10-04",
+      branchId: "all",
+    });
+    await vi.waitFor(() => {
+      expect(started).toEqual(expect.arrayContaining(["bookings", "financial_transactions"]));
+    });
+    resolvers.get("bookings")?.({ data: [], error: null });
+    resolvers.get("financial_transactions")?.({ data: [], error: null });
+    await expect(pending).resolves.toMatchObject({ branchId: "all" });
+  });
+
   it("accepts the active Main branch and rejects an unknown branch instead of falling back to All", async () => {
     mockClient.mockResolvedValue(client());
     const main = await fetchOwnerReportsData({

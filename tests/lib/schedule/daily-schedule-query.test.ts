@@ -164,6 +164,65 @@ describe("getDailySchedule", () => {
     ]);
   });
 
+  it("reuses one selected-date override read for resolution and display details", async () => {
+    const supabase = makeSupabase(
+      {
+        data: [
+          {
+            id: "override-1",
+            staff_id: "staff-1",
+            override_date: "2026-10-11",
+            is_day_off: true,
+            shift_type: "single",
+            start_time: null,
+            end_time: null,
+            reason: "Approved leave",
+            ends_next_day: false,
+          },
+        ],
+        error: null,
+      },
+      {
+        data: [
+          {
+            id: "staff-1",
+            full_name: "Alex Santos",
+            nickname: null,
+            tier: null,
+            staff_type: "therapist",
+            system_role: null,
+            branch_id: "branch-1",
+            is_active: true,
+            archived_at: null,
+            merged_into_staff_id: null,
+            metadata: null,
+          },
+        ],
+        error: null,
+      }
+    );
+    mocks.createClient.mockResolvedValue(supabase);
+
+    const rows = await getDailySchedule({ branchId: "branch-1", date: "2026-10-11" });
+
+    expect(supabase.from.mock.calls.filter(([table]) => table === "schedule_overrides")).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      staff_id: "staff-1",
+      schedule_source: "override",
+      schedule_status: "day_off",
+      schedule_is_day_off: true,
+      current_override: {
+        id: "override-1",
+        override_date: "2026-10-11",
+        is_day_off: true,
+        shift_type: "single",
+        start_time: null,
+        end_time: null,
+        reason: "Approved leave",
+      },
+    });
+  });
+
   it("surfaces missing schedule_overrides.shift_type instead of returning empty rows", async () => {
     mocks.createClient.mockResolvedValue(
       makeSupabase(

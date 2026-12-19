@@ -1,5 +1,17 @@
 # Decision Log
 
+## Cross-module request and booking-quote consolidation — 2026-12-19
+
+| ID | Status | Execution and verification boundary |
+| --- | --- | --- |
+| CRM-PERF-007 | LOCAL MAIN / 191 FOCUSED TESTS & 170-ROUTE BUILD PASS / NOT COMMITTED OR PUSHED | Continuing owner-authorized local `main` from baseline `3b40cedd895dd0b8732b46a24ec72c3bc28395f6`, Owner Overview starts dashboard/Attendance work concurrently after authorization with one business date; CRM Staff Home/Work share one identity/date/booking source; public booking initialization uses one booking-context request with stale/abort handling; public availability and public/CRM booking creation batch eligibility plus authoritative service/branch commercial reads across all attendees while retaining ordered independent durations, quote-version checks, fail-closed errors, atomic writes, payment and idempotency contracts. Default-duration single-service availability adds no quote read. Risky realtime refreshes were conservatively retained pending generation/reconnect/authorization acceptance. Final TypeScript, scoped ESLint and diff checks pass; 19 focused Vitest files / 191 tests pass; fresh `next build --webpack` completes all 170 routes. Exact but unapplied SQL proposals for two non-unique duplicate indexes, one duplicate Attendance update trigger and four explicit non-definer function search paths are documented separately in `docs/reports/DATABASE-FRONTEND-PERFORMANCE-AUDIT-2026-12-19.md`; each requires exact production approval. No hosted performance outcome is claimed. No commit, remote push, deployment, production DDL/configuration/cron change or business-data mutation occurred. |
+
+## Database/frontend performance audit and controlled read-path optimization — 2026-12-19
+
+| ID | Status | Execution and verification boundary |
+| --- | --- | --- |
+| CRM-PERF-006 | LOCAL MAIN / CHECKS PASS / NOT COMMITTED OR PUSHED | On owner-authorized local `main` from baseline `3b40cedd895dd0b8732b46a24ec72c3bc28395f6`, completed a read-only PRODUCTION Supabase audit and application-only optimizations. Intake shares its Today snapshot with readiness; Schedule shares today's Daily Schedule on SSR/API and reuses selected-date overrides; setup health shares assignable services; Attendance batches exception-date schedule evidence; Owner Reports starts booking and financial pagination concurrently. Direct production-read traces reduced Intake from 69 to 46 requests / 706,843 to 430,846 bytes and Schedule from 58 to 46 / 828,828 to 573,652 bytes. Attendance fell from 31 to 23 requests and 7.56 s to 4.369 s end to end with identical audited counts. These are data-layer results, not hosted-navigation guarantees. TypeScript, scoped ESLint, diff check, 7 focused Vitest files / 41 tests and `next build --webpack` across all 170 routes pass. No P0 database issue was established; migration drift, Attendance cron startup failures, RLS/index/trigger candidates and remaining module work are documented with approval gates in `docs/reports/DATABASE-FRONTEND-PERFORMANCE-AUDIT-2026-12-19.md`. No commit, remote push, deployment, production SQL/configuration change or business-data mutation occurred. |
+
 ## CRM Dispatch navigation and read-path corrections — 2026-12-19
 
 | ID | Status | Execution and verification boundary |

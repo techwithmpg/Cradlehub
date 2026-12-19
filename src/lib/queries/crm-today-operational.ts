@@ -10,7 +10,7 @@ import {
 import { getStaffAdminName } from "@/lib/staff/display-name";
 import { getActionRequiredNotificationsAction } from "@/lib/notifications/queries";
 import { getCrmTodaySnapshot, type CrmTodaySnapshot } from "@/lib/queries/crm-today";
-import { getCrmReadinessCached } from "@/lib/queries/crm-readiness";
+import { getCrmReadiness } from "@/lib/queries/crm-readiness";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { buildReadinessResult, type ReadinessIssue, type ReadinessStatus } from "@/types/readiness";
 import { getDriverNamesByIds } from "@/lib/actions/driver-actions";
@@ -328,6 +328,7 @@ export async function getCrmTodayOperationalData(params: {
 }): Promise<CrmTodayOperationalData> {
   const { branchId } = params;
   const date = params.date ?? getBranchBusinessDate();
+  const snapshotPromise = getCrmTodaySnapshot({ branchId, date });
 
   const [
     rawBookings,
@@ -343,9 +344,9 @@ export async function getCrmTodayOperationalData(params: {
       : getTodaysSchedule(branchId, date),
     getCrmPendingBookingQueue(branchId, date, undefined, upcomingBookingEndDate(date)),
     getCrmUpcomingBookings(branchId, date),
-    getCrmTodaySnapshot({ branchId, date }),
+    snapshotPromise,
     getActionRequiredNotificationsAction(3),
-    getCrmReadinessCached(branchId).catch(() => null),
+    getCrmReadiness(branchId, { todaySnapshot: snapshotPromise }).catch(() => null),
     getLatestLocationsForActiveHomeServiceTrips(branchId, date),
   ]);
 

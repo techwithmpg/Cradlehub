@@ -12,7 +12,8 @@ vi.mock("@/lib/staff-pwa/provider-date", () => ({
   getProviderBusinessDate: async () => "2026-10-12",
 }));
 
-import { getCrmMobileRuntime } from "@/lib/staff-pwa/crm-runtime";
+import { getCrmMobileRuntime, getCrmMobileSharedSource } from "@/lib/staff-pwa/crm-runtime";
+import { getStaffWork } from "@/lib/staff-pwa/work-runtime";
 import {
   crmBookingCounts,
   filterCrmBookings,
@@ -93,6 +94,24 @@ describe("CRM mobile booking read boundary", () => {
         ([method]) => !["update", "insert", "delete"].includes(String(method))
       )
     ).toBe(true);
+  });
+
+  it("shares one identity, date and booking read between home and work projections", async () => {
+    const sharedSource = getCrmMobileSharedSource();
+    const [runtime, work] = await Promise.all([
+      getCrmMobileRuntime(sharedSource),
+      getStaffWork(sharedSource),
+    ]);
+
+    expect(runtime.bookings).toEqual([]);
+    expect(work).toEqual({ items: [], errors: [] });
+    expect(state.context).toHaveBeenCalledTimes(1);
+    expect(state.calls.filter((call) => call.table === "bookings")).toHaveLength(1);
+    expect(state.calls.map((call) => call.table).sort()).toEqual([
+      "attendance_exceptions",
+      "bookings",
+      "workflow_tasks",
+    ]);
   });
 
   it("does not fetch booking details for generic staff or a different operational group", async () => {

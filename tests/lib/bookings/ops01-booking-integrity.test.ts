@@ -73,6 +73,9 @@ vi.mock("@/lib/services/service-catalog", () => ({
 }));
 vi.mock("@/lib/services/resolve-booking-line-quotes", () => ({
   resolveBookingLineQuotes: mocks.resolveBookingLineQuotes,
+  resolveBookingLineQuotesForAttendees: vi.fn().mockImplementation(async ({ attendees }: {
+    attendees: Array<{ serviceIds: string[]; serviceLines?: Array<{ requestedDurationMinutes?: number }> }>;
+  }) => Promise.all(attendees.map((attendee) => mocks.resolveBookingLineQuotes(attendee)))),
 }));
 vi.mock("@/lib/queries/branch-booking-rules", () => ({
   getBranchBookingRulesOrDefault: mocks.getBranchBookingRulesOrDefault,

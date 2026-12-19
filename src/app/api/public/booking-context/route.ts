@@ -22,7 +22,7 @@ export const dynamic = "force-dynamic";
 
 type BranchRow = Pick<
   Database["public"]["Tables"]["branches"]["Row"],
-  "id" | "name" | "slot_interval_minutes"
+  "id" | "name" | "address" | "slot_interval_minutes"
 >;
 
 type ServiceRow = Pick<
@@ -162,6 +162,7 @@ export async function GET(request: NextRequest) {
   const branches = rawBranches.map((branch) => ({
     id: branch.id,
     name: branch.name,
+    address: branch.address,
     slotIntervalMinutes: branch.slot_interval_minutes,
   }));
 

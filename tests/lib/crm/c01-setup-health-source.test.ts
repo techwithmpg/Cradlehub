@@ -68,6 +68,10 @@ describe('C-01 setup staff source truth', () => {
     expect(health.serviceStaffWithSchedule).toBe(0);
     expect(inCalls.some((call) => call.column === 'staff_id')).toBe(false);
     expect(inCalls.find((call) => call.column === 'staff_type')?.table).toBe('staff');
+    expect(mocks.getBranchAssignableServices).toHaveBeenCalledTimes(1);
+    expect(mocks.getBranchProviderReadiness).toHaveBeenCalledWith(branchId, undefined, {
+      assignableServices: expect.any(Promise),
+    });
   });
 
   it('reports a failed staff source instead of fabricating zero staff', async () => {

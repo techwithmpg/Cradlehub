@@ -108,15 +108,13 @@ describe("public booking service step controls", () => {
     }));
     vi.stubGlobal("scrollTo", vi.fn());
     Element.prototype.scrollTo = vi.fn();
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: RequestInfo | URL) => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
         const data =
-          url === "/api/branches"
-            ? { branches: [{ id: "qa-branch", name: "QA Branch" }] }
-            : url.startsWith("/api/public/booking-context")
+          url.startsWith("/api/public/booking-context")
               ? {
+                  branches: [{ id: "qa-branch", name: "QA Branch" }],
+                  selectedBranchId: "qa-branch",
                   services: [
                     {
                       serviceId: "massage",
@@ -142,9 +140,9 @@ describe("public booking service step controls", () => {
         if (url.startsWith("/api/public/booking-context")) {
           await new Promise((resolve) => setTimeout(resolve, 10));
         }
-        return { json: async () => data } as Response;
-      })
-    );
+      return { ok: true, json: async () => data } as Response;
+    });
+    vi.stubGlobal("fetch", fetchMock);
 
     render(<BookingWizard />);
     fireEvent.click(await screen.findByRole("button", { name: /QA Branch/i }));
@@ -183,5 +181,9 @@ describe("public booking service step controls", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: /Continue/i }));
     expect(await screen.findByRole("heading", { name: /Date/i })).toBeTruthy();
+    expect(fetchMock.mock.calls.filter(([input]) => String(input) === "/api/branches")).toHaveLength(0);
+    expect(
+      fetchMock.mock.calls.filter(([input]) => String(input).startsWith("/api/public/booking-context"))
+    ).toHaveLength(1);
   });
 });

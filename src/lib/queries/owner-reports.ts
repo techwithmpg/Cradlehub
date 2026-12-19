@@ -117,15 +117,18 @@ export async function fetchOwnerReportsData(
       .lte("booking_date", to)
       .order("id");
   type BookingRow = NonNullable<Awaited<ReturnType<typeof bookingQuery>>["data"]>[number];
-  const bookings: BookingRow[] = [];
-  for (let offset = 0; ; offset += 500) {
-    let bookingsQuery = bookingQuery().range(offset, offset + 499);
-    if (activeBranchId !== "all") bookingsQuery = bookingsQuery.eq("branch_id", activeBranchId);
-    const { data, error } = await bookingsQuery;
-    if (error) throw new Error(error.message);
-    bookings.push(...(data ?? []));
-    if ((data ?? []).length < 500) break;
-  }
+  const loadBookings = async (): Promise<BookingRow[]> => {
+    const rows: BookingRow[] = [];
+    for (let offset = 0; ; offset += 500) {
+      let bookingsQuery = bookingQuery().range(offset, offset + 499);
+      if (activeBranchId !== "all") bookingsQuery = bookingsQuery.eq("branch_id", activeBranchId);
+      const { data, error } = await bookingsQuery;
+      if (error) throw new Error(error.message);
+      rows.push(...(data ?? []));
+      if ((data ?? []).length < 500) break;
+    }
+    return rows;
+  };
 
   // Signed posted movements own receipt amounts. Booking payment fields are snapshots.
   type FinanceRow = {
@@ -135,25 +138,30 @@ export async function fetchOwnerReportsData(
     transaction_type: string;
     financial_account_movements: Array<{ amount: number | string; payment_method: string | null }>;
   };
-  const financeRows: FinanceRow[] = [];
-  for (let offset = 0; ; offset += 500) {
-    let financeQuery = supabase
-      .from("financial_transactions")
-      .select(
-        "id, branch_id, business_date, transaction_type, financial_account_movements(amount, payment_method)"
-      )
-      .eq("status", "posted")
-      .gte("business_date", from)
-      .lte("business_date", to)
-      .order("id")
-      .range(offset, offset + 499);
-    if (activeBranchId !== "all") financeQuery = financeQuery.eq("branch_id", activeBranchId);
-    const { data, error } = await financeQuery;
-    if (error) throw new Error(error.message);
-    const page = (data ?? []) as FinanceRow[];
-    financeRows.push(...page);
-    if (page.length < 500) break;
-  }
+  const loadFinanceRows = async (): Promise<FinanceRow[]> => {
+    const rows: FinanceRow[] = [];
+    for (let offset = 0; ; offset += 500) {
+      let financeQuery = supabase
+        .from("financial_transactions")
+        .select(
+          "id, branch_id, business_date, transaction_type, financial_account_movements(amount, payment_method)"
+        )
+        .eq("status", "posted")
+        .gte("business_date", from)
+        .lte("business_date", to)
+        .order("id")
+        .range(offset, offset + 499);
+      if (activeBranchId !== "all") financeQuery = financeQuery.eq("branch_id", activeBranchId);
+      const { data, error } = await financeQuery;
+      if (error) throw new Error(error.message);
+      const page = (data ?? []) as FinanceRow[];
+      rows.push(...page);
+      if (page.length < 500) break;
+    }
+    return rows;
+  };
+
+  const [bookings, financeRows] = await Promise.all([loadBookings(), loadFinanceRows()]);
   const receiptRows = financeRows.filter((row) =>
     isCashFlowReceiptTransactionType(row.transaction_type)
   );

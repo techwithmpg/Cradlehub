@@ -18,8 +18,8 @@ vi.mock("@/lib/queries/branch-booking-rules", () => ({
 vi.mock("@/lib/services/service-catalog", () => ({
   validateBranchServiceEligibility: vi.fn().mockResolvedValue({ ok: true }),
 }));
-vi.mock("@/lib/services/resolve-booking-line-quotes", () => ({
-  resolveBookingLineQuotes: vi
+vi.mock("@/lib/services/resolve-booking-line-quotes", () => {
+  const resolveBookingLineQuotes = vi
     .fn()
     .mockImplementation(
       async ({
@@ -58,8 +58,17 @@ vi.mock("@/lib/services/resolve-booking-line-quotes", () => ({
             quoteVersion: "fixture-version",
           };
         })
-    ),
-}));
+    );
+  return {
+    resolveBookingLineQuotes,
+    resolveBookingLineQuotesForAttendees: vi.fn().mockImplementation(async ({ attendees }: {
+      attendees: Array<{
+        serviceIds: string[];
+        serviceLines?: Array<{ requestedDurationMinutes?: number }>;
+      }>;
+    }) => Promise.all(attendees.map((attendee) => resolveBookingLineQuotes(attendee)))),
+  };
+});
 vi.mock("@/lib/bookings/consultation-only-service", () => ({
   isConsultationOnlyService: vi.fn().mockReturnValue(false),
 }));

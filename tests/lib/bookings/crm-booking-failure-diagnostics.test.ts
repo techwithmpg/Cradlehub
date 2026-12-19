@@ -22,8 +22,8 @@ vi.mock("@/lib/queries/branch-booking-rules", async (importOriginal) => {
 vi.mock("@/lib/services/service-catalog", () => ({
   validateBranchServiceEligibility: vi.fn(),
 }));
-vi.mock("@/lib/services/resolve-booking-line-quotes", () => ({
-  resolveBookingLineQuotes: vi.fn().mockImplementation(async ({ serviceIds }: { serviceIds: string[] }) =>
+vi.mock("@/lib/services/resolve-booking-line-quotes", () => {
+  const resolveBookingLineQuotes = vi.fn().mockImplementation(async ({ serviceIds }: { serviceIds: string[] }) =>
     serviceIds.map((id) => ({
       serviceId: id,
       durationPolicy: "fixed",
@@ -37,8 +37,14 @@ vi.mock("@/lib/services/resolve-booking-line-quotes", () => ({
       calculatedPrice: 600,
       quoteVersion: "fixture-quote-v1",
     }))
-  ),
-}));
+  );
+  return {
+    resolveBookingLineQuotes,
+    resolveBookingLineQuotesForAttendees: vi.fn().mockImplementation(async ({ attendees }: {
+      attendees: Array<{ serviceIds: string[] }>;
+    }) => Promise.all(attendees.map((attendee) => resolveBookingLineQuotes(attendee)))),
+  };
+});
 vi.mock("@/lib/engine/exact-crm-booking-time", () => ({
   resolveExactCrmBookingTime: vi.fn(),
 }));
@@ -75,7 +81,11 @@ import { getBranchBookingRulesOrDefault, validateBookingAgainstBranchRules } fro
 import { validateBranchServiceEligibility } from "@/lib/services/service-catalog";
 import { calculateHomeServiceDistanceQuote } from "@/lib/home-service/distance-service";
 import { checkHomeServiceDispatchConflict } from "@/lib/bookings/dispatch-conflict";
-import { resolveBookingLineQuotes } from "@/lib/services/resolve-booking-line-quotes";
+import {
+  resolveBookingLineQuotes,
+  resolveBookingLineQuotesForAttendees,
+} from "@/lib/services/resolve-booking-line-quotes";
+import { ServiceLineQuoteError } from "@/lib/services/service-line-quote";
 
 const branchId = "11111111-1111-4111-8111-111111111111";
 const serviceA = "22222222-2222-4222-8222-222222222222";
@@ -121,6 +131,19 @@ describe("CRM Booking Creation Diagnostics & Structured Feedback Contract", () =
         calculatedPrice: 600,
         quoteVersion: "fixture-quote-v1",
       }))
+    );
+    vi.mocked(resolveBookingLineQuotesForAttendees).mockImplementation(async ({
+      attendees,
+      branchId,
+      audience,
+      deliveryMode,
+    }) =>
+      Promise.all(attendees.map((attendee) => resolveBookingLineQuotes({
+        ...attendee,
+        branchId,
+        audience,
+        deliveryMode,
+      })))
     );
     vi.mocked(validateBranchServiceEligibility).mockResolvedValue({
       ok: true,
@@ -540,11 +563,9 @@ describe("CRM Booking Creation Diagnostics & Structured Feedback Contract", () =
 
   describe("E. Service Eligibility & Consultation Package", () => {
     it("reports SERVICE_INELIGIBLE when a service is not offered for the delivery mode", async () => {
-      vi.mocked(validateBranchServiceEligibility).mockResolvedValueOnce({
-        ok: false,
-        invalidServiceIds: [serviceB],
-        results: {},
-      });
+      vi.mocked(resolveBookingLineQuotesForAttendees).mockRejectedValueOnce(
+        new ServiceLineQuoteError("SERVICE_INELIGIBLE")
+      );
 
       const result = await executeInhouseBookingCreation(
         {

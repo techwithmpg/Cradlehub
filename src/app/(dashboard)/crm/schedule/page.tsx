@@ -1,7 +1,7 @@
 import { ScheduleWorkspaceShell } from "@/components/features/schedule/workspace/schedule-workspace-shell";
 import { getDailySchedule } from "@/lib/queries/schedule";
 import { getManagerDashboardStats } from "@/lib/queries/bookings";
-import { getCrmReadinessCached } from "@/lib/queries/crm-readiness";
+import { getCrmReadiness } from "@/lib/queries/crm-readiness";
 import { getStaffWithAvailability } from "@/lib/queries/staff";
 import { createClient } from "@/lib/supabase/server";
 import { getFrontDeskContext } from "@/lib/queries/crm-context";
@@ -34,6 +34,22 @@ export default async function CrmSchedulePage({
   const today = getBranchBusinessDate();
   const selectedDate = params.date ?? today;
   const supabase = await createClient();
+  const dailySchedulePromise = getDailySchedule({ branchId, date: selectedDate });
+  const dailyScheduleResultPromise = dailySchedulePromise
+    .then((data) => ({ data, error: null }))
+    .catch((error: unknown) => {
+      const message = getErrorMessage(error);
+      console.error(
+        `[crm/schedule] daily timeline load failed branch=${branchId} date=${selectedDate}: ${message}`,
+        process.env.NODE_ENV === "development" && error instanceof Error
+          ? error.stack
+          : undefined
+      );
+      return {
+        data: [],
+        error: "Daily schedule is temporarily unavailable. Refresh the timeline or open Schedule Setup.",
+      };
+    });
 
   const [
     dailyScheduleResult,
@@ -43,21 +59,7 @@ export default async function CrmSchedulePage({
     readiness,
     schedulingRules,
   ] = await Promise.all([
-    getDailySchedule({ branchId, date: selectedDate })
-      .then((data) => ({ data, error: null }))
-      .catch((error: unknown) => {
-        const message = getErrorMessage(error);
-        console.error(
-          `[crm/schedule] daily timeline load failed branch=${branchId} date=${selectedDate}: ${message}`,
-          process.env.NODE_ENV === "development" && error instanceof Error
-            ? error.stack
-            : undefined
-        );
-        return {
-          data: [],
-          error: "Daily schedule is temporarily unavailable. Refresh the timeline or open Schedule Setup.",
-        };
-      }),
+    dailyScheduleResultPromise,
     getStaffWithAvailability(branchId).catch(() => []),
     getManagerDashboardStats(branchId, selectedDate),
     supabase
@@ -66,7 +68,9 @@ export default async function CrmSchedulePage({
       .eq("branch_id", branchId)
       .eq("is_active", true)
       .order("sort_order"),
-    getCrmReadinessCached(branchId).catch(() => null),
+    getCrmReadiness(branchId, {
+      dailySchedule: selectedDate === today ? dailySchedulePromise : undefined,
+    }).catch(() => null),
     getSchedulingRules(branchId).catch(() => null),
   ]);
   const staffRows = dailyScheduleResult.data;

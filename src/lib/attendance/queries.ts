@@ -39,7 +39,10 @@ import {
   branchDateTimeToIsoInTimezone,
   getAttendanceBranchNow,
 } from "@/lib/attendance/shift-instance";
-import { getResolvedStaffSchedulesForDate } from "@/lib/queries/resolved-staff-schedules";
+import {
+  getResolvedStaffSchedulesForDate,
+  getResolvedStaffSchedulesForDates,
+} from "@/lib/queries/resolved-staff-schedules";
 import { isOperationalStaff } from "@/lib/staff/operational-staff";
 import { resolveOwnerFrontDeskBranch } from "@/lib/queries/front-desk-branch";
 import { syncStaffReadinessNotificationsForStaff } from "@/lib/staff/profile-readiness-notifications";
@@ -1063,18 +1066,25 @@ export async function getAttendanceWorkspaceData(params: {
       .in("staff_id", scheduleStaffIds);
     if (weekly.error)
       throw new Error("Attendance diagnostic schedule evidence could not be loaded.");
-    for (const date of new Set(
-      datedIssues.map((e) => e.date).filter((d): d is string => Boolean(d))
-    )) {
-      const members = operationalStaffRows.filter((s) =>
-        datedIssues.some((e) => e.date === date && e.exception.staff_id === s.id)
-      );
-      const resolved = await getResolvedStaffSchedulesForDate({
-        supabase: admin as never,
-        branchId: params.branchId,
-        date,
-        staff: members,
-      });
+    const dates = [
+      ...new Set(datedIssues.map((e) => e.date).filter((d): d is string => Boolean(d))),
+    ];
+    const scheduleStaffIdSet = new Set(scheduleStaffIds);
+    const members = operationalStaffRows.filter((staff) => scheduleStaffIdSet.has(staff.id));
+    const resolvedByDate = await getResolvedStaffSchedulesForDates({
+      supabase: admin as never,
+      branchId: params.branchId,
+      dates,
+      staff: members.map((staff) => ({
+        id: staff.id,
+        staff_type: staff.staff_type,
+        system_role: staff.system_role,
+        operational: true,
+      })),
+    });
+    for (const date of dates) {
+      const resolved = resolvedByDate.get(date);
+      if (!resolved) continue;
       const day = new Date(`${date}T00:00:00Z`).getUTCDay();
       for (const { exception: e } of datedIssues.filter((e) => e.date === date)) {
         const schedule = resolved.get(e.staff_id!);

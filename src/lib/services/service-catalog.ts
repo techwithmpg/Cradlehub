@@ -435,12 +435,13 @@ export async function validateBranchServiceEligibility(input: {
 
 export async function getBranchProviderReadiness(
   branchId: string,
-  serviceIds?: string[]
+  serviceIds?: string[],
+  sources?: { assignableServices?: Promise<BranchServiceCatalogRow[]> }
 ): Promise<BranchServiceProviderReadiness[]> {
   const admin = createAdminClient();
-  const branchServices = await getBranchAssignableServices(branchId, {
+  const branchServices = await (sources?.assignableServices ?? getBranchAssignableServices(branchId, {
     useAdminClient: true,
-  });
+  }));
   const scopedServiceIds = new Set(serviceIds ?? branchServices.map((row) => row.service_id));
   const targetServiceIds = branchServices
     .map((row) => row.service_id)

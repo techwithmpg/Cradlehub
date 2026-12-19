@@ -148,9 +148,7 @@ export class OwnerDashboardAccessError extends Error {
   }
 }
 
-export async function getOwnerOverviewDashboardData(
-  now = new Date()
-): Promise<OwnerOverviewDashboardData> {
+export async function requireOwnerOverviewAccess() {
   const access = await getCurrentUserWorkspaceAccess();
 
   if (!access) {
@@ -166,6 +164,14 @@ export async function getOwnerOverviewDashboardData(
       "Owner workspace access is required."
     );
   }
+
+  return access;
+}
+
+export async function getOwnerOverviewDashboardData(
+  now = new Date()
+): Promise<OwnerOverviewDashboardData> {
+  const access = await requireOwnerOverviewAccess();
 
   const supabase = await createClient();
   const today = getDashboardLocalDate(now, BRANCH_TIMEZONE);

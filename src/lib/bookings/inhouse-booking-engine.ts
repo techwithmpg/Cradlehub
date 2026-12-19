@@ -42,8 +42,7 @@ import { scheduleBranchOptimizationReevaluation } from "@/lib/optimization/auto-
 import { canAccessCrmWorkspace } from "@/lib/auth/crm-permissions";
 import { isConsultationOnlyService } from "@/lib/bookings/consultation-only-service";
 import { bookingCreationProvenance } from "@/lib/bookings/therapist-provenance";
-import { validateBranchServiceEligibility } from "@/lib/services/service-catalog";
-import { resolveBookingLineQuotes } from "@/lib/services/resolve-booking-line-quotes";
+import { resolveBookingLineQuotesForAttendees } from "@/lib/services/resolve-booking-line-quotes";
 import {
   ServiceLineQuoteError,
   toServiceLineCommercialSnapshot,
@@ -617,16 +616,10 @@ export async function executeInhouseBookingCreation(
 
     const admin = createAdminClient();
 
-    // Parallelize all read-only pre-checks & catalog fetches in a single round-trip!
-    const [serviceEligibility, catalogServicesResult, branchOverridesResult, attendeeQuotes] =
+    // Share commercial-term reads across all guests while independently loading
+    // the timing and consultation fields required by CRM booking creation.
+    const [catalogServicesResult, branchOverridesResult, attendeeQuotes] =
       await Promise.all([
-        validateBranchServiceEligibility({
-          branchId: resolvedBranchId,
-          serviceIds: allServiceIds,
-          audience: "crm",
-          deliveryMode: deliveryType,
-          useAdminClient: true,
-        }),
         admin
           .from("services")
           .select(
@@ -639,33 +632,17 @@ export async function executeInhouseBookingCreation(
           .eq("branch_id", resolvedBranchId)
           .in("service_id", allServiceIds)
           .eq("is_active", true),
-        Promise.all(
-          attendees.map((attendee, index) =>
-            resolveBookingLineQuotes({
-              branchId: resolvedBranchId,
-              serviceIds: attendee.serviceIds,
-              serviceLines:
-                d.attendees?.[index]?.serviceLines ?? (d.attendees ? undefined : d.serviceLines),
-              audience: "crm",
-              deliveryMode: deliveryType,
-            })
-          )
-        ),
+        resolveBookingLineQuotesForAttendees({
+          branchId: resolvedBranchId,
+          attendees: attendees.map((attendee, index) => ({
+            serviceIds: attendee.serviceIds,
+            serviceLines:
+              d.attendees?.[index]?.serviceLines ?? (d.attendees ? undefined : d.serviceLines),
+          })),
+          audience: "crm",
+          deliveryMode: deliveryType,
+        }),
       ]);
-
-    if (!serviceEligibility.ok) {
-      return {
-        ok: false,
-        code: "SERVICE_INELIGIBLE",
-        title: "Service unavailable",
-        message:
-          "One or more selected services are not available for this booking type at this branch.",
-        field: "service",
-        correctiveAction:
-          "Review the selected services and choose services offered at this branch.",
-        retrySafety: "safe",
-      };
-    }
 
     if (catalogServicesResult.error) throw catalogServicesResult.error;
     const consultationServices = catalogServicesResult.data ?? [];
@@ -2048,6 +2025,17 @@ export async function executeInhouseBookingCreation(
     };
   } catch (error) {
     if (error instanceof ServiceLineQuoteError) {
+      if (error.code === "SERVICE_INELIGIBLE") {
+        return {
+          ok: false,
+          code: error.code,
+          title: "Service unavailable",
+          message: "One or more selected services are not available for this booking type at this branch.",
+          field: "service",
+          correctiveAction: "Review the selected services and choose services offered at this branch.",
+          retrySafety: "safe",
+        };
+      }
       return {
         ok: false,
         code: error.code,

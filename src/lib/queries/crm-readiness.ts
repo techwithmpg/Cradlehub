@@ -29,7 +29,7 @@
 import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
 import { getCrmSetupHealth, type SetupIssue } from "./crm-setup";
-import { getCrmTodaySnapshot } from "./crm-today";
+import { getCrmTodaySnapshot, type CrmTodaySnapshot } from "./crm-today";
 import type { CrmAvailabilitySummary } from "./crm-availability";
 import type { DispatchStats } from "./dispatch-queries";
 import { isAttendanceEnforcementEnabled } from "@/lib/config/mvp-flags";
@@ -43,6 +43,11 @@ import {
   type ReadinessScope,
   type ReadinessResult,
 } from "@/types/readiness";
+
+export type CrmReadinessSourcePromises = {
+  todaySnapshot?: Promise<CrmTodaySnapshot>;
+  dailySchedule?: Promise<DailyScheduleStaffRow[]>;
+};
 
 // ── Severity map ──────────────────────────────────────────────────────────────
 
@@ -476,12 +481,13 @@ async function getPendingBookingFollowUpIssue(
  */
 async function getDailyOperationsReadinessIssues(
   branchId: string,
-  today: string
+  today: string,
+  dailyScheduleSource?: Promise<DailyScheduleStaffRow[]>
 ): Promise<ReadinessIssue[]> {
   let dailySchedule: DailyScheduleStaffRow[] | null = null;
   const issues: ReadinessIssue[] = [];
   try {
-    dailySchedule = await getDailySchedule({ branchId, date: today });
+    dailySchedule = await (dailyScheduleSource ?? getDailySchedule({ branchId, date: today }));
   } catch (err) {
     console.error("Failed to load daily schedule for operations readiness checks:", err);
     issues.push(createSourceFailureIssue({
@@ -784,7 +790,10 @@ async function getDispatchMissingReadinessIssues(
  *
  * @param branchId  The branch to check readiness for.
  */
-export async function getCrmReadinessIssues(branchId: string): Promise<ReadinessIssue[]> {
+export async function getCrmReadinessIssues(
+  branchId: string,
+  sources: CrmReadinessSourcePromises = {}
+): Promise<ReadinessIssue[]> {
   const today = getBranchBusinessDate();
   const allIssues: ReadinessIssue[] = [];
 
@@ -795,8 +804,8 @@ export async function getCrmReadinessIssues(branchId: string): Promise<Readiness
   const [setupResult, todayResult, dailyOpsResult, dispatchMissingResult] =
     await Promise.allSettled([
       getCrmSetupHealth(branchId),
-      getCrmTodaySnapshot({ branchId, date: today }),
-      getDailyOperationsReadinessIssues(branchId, today),
+      sources.todaySnapshot ?? getCrmTodaySnapshot({ branchId, date: today }),
+      getDailyOperationsReadinessIssues(branchId, today, sources.dailySchedule),
       getDispatchMissingReadinessIssues(branchId, today),
     ]);
 
@@ -889,8 +898,11 @@ export async function getCrmReadinessIssues(branchId: string): Promise<Readiness
  *
  * @param branchId  The branch to check readiness for.
  */
-export async function getCrmReadiness(branchId: string): Promise<ReadinessResult> {
-  const issues = await getCrmReadinessIssues(branchId);
+export async function getCrmReadiness(
+  branchId: string,
+  sources: CrmReadinessSourcePromises = {}
+): Promise<ReadinessResult> {
+  const issues = await getCrmReadinessIssues(branchId, sources);
   return buildReadinessResult(issues);
 }
 

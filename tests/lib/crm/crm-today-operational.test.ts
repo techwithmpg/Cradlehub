@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({
   getCrmOrderServiceLines: vi.fn(),
   getCrmTodaySnapshot: vi.fn(),
   getActionRequiredNotificationsAction: vi.fn(),
-  getCrmReadinessCached: vi.fn(),
+  getCrmReadiness: vi.fn(),
   createAdminClient: vi.fn(),
   readDispatchJourneys: vi.fn(),
   getDriverNamesByIds: vi.fn(),
@@ -49,7 +49,7 @@ vi.mock("@/lib/notifications/queries", () => ({
   getActionRequiredNotificationsAction: mocks.getActionRequiredNotificationsAction,
 }));
 vi.mock("@/lib/queries/crm-readiness", () => ({
-  getCrmReadinessCached: mocks.getCrmReadinessCached,
+  getCrmReadiness: mocks.getCrmReadiness,
 }));
 vi.mock("@/lib/driver/dispatch", () => ({
   readDispatchJourneys: mocks.readDispatchJourneys,
@@ -191,7 +191,7 @@ describe("CRM Today canonical operational builder & server action", () => {
       branchId: "authoritative-branch-456",
     });
     mocks.getActionRequiredNotificationsAction.mockResolvedValue([]);
-    mocks.getCrmReadinessCached.mockResolvedValue(null);
+    mocks.getCrmReadiness.mockResolvedValue(null);
     mocks.readDispatchJourneys.mockResolvedValue([]);
     mocks.getLatestLocationsForActiveHomeServiceTrips.mockResolvedValue({});
     mocks.getActiveTrackingTokensForBookings.mockResolvedValue({});
@@ -206,9 +206,13 @@ describe("CRM Today canonical operational builder & server action", () => {
 
     expect(mocks.getFrontDeskContext).toHaveBeenCalled();
     expect(mocks.getTodaysSchedule).toHaveBeenCalledWith("authoritative-branch-456", "2026-10-17");
+    expect(mocks.getCrmTodaySnapshot).toHaveBeenCalledTimes(1);
     expect(mocks.getCrmTodaySnapshot).toHaveBeenCalledWith({
       branchId: "authoritative-branch-456",
       date: "2026-10-17",
+    });
+    expect(mocks.getCrmReadiness).toHaveBeenCalledWith("authoritative-branch-456", {
+      todaySnapshot: expect.any(Promise),
     });
     expect(result).toBeDefined();
     expect(result.queueData).toEqual([]);
@@ -301,7 +305,7 @@ describe("CRM Today canonical operational builder & server action", () => {
     expect(mocks.getCrmUpcomingBookings).not.toHaveBeenCalled();
     expect(mocks.getCrmTodaySnapshot).not.toHaveBeenCalled();
     expect(mocks.getActionRequiredNotificationsAction).not.toHaveBeenCalled();
-    expect(mocks.getCrmReadinessCached).not.toHaveBeenCalled();
+    expect(mocks.getCrmReadiness).not.toHaveBeenCalled();
     expect(mocks.getLatestLocationsForActiveHomeServiceTrips).not.toHaveBeenCalled();
   });
 
@@ -414,7 +418,7 @@ describe("CRM Today canonical operational builder & server action", () => {
     mocks.getActionRequiredNotificationsAction.mockResolvedValue([
       { id: "notif-1", title: "Action Required" },
     ]);
-    mocks.getCrmReadinessCached.mockResolvedValue({
+    mocks.getCrmReadiness.mockResolvedValue({
       issues: [{ id: "iss-1", message: "Low towels" }],
       status: "warning",
     });

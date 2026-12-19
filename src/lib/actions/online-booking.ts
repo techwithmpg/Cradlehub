@@ -46,7 +46,7 @@ import {
 } from "@/lib/bookings/consultation-only-service";
 import { validateBranchServiceEligibility } from "@/lib/services/service-catalog";
 import { resolveServiceLineQuote } from "@/lib/services/resolve-service-line-quote";
-import { resolveBookingLineQuotes } from "@/lib/services/resolve-booking-line-quotes";
+import { resolveBookingLineQuotesForAttendees } from "@/lib/services/resolve-booking-line-quotes";
 import { ServiceLineQuoteError, toServiceLineCommercialSnapshot } from "@/lib/services/service-line-quote";
 import {
   buildAtomicBookingOrderPayload,
@@ -727,21 +727,6 @@ export async function createOnlineBookingMultiAction(
       };
     }
 
-    const serviceEligibility = await validateBranchServiceEligibility({
-      branchId: d.branchId,
-      serviceIds: allServiceIds,
-      audience: "public",
-      deliveryMode: deliveryType,
-      useAdminClient: true,
-    });
-    if (!serviceEligibility.ok) {
-      return {
-        ok: false,
-        code: "SERVICE_INELIGIBLE",
-        message: "One or more selected services are not available for this booking type.",
-      };
-    }
-
     type DbServiceRow = {
       id: string;
       name: string;
@@ -766,15 +751,15 @@ export async function createOnlineBookingMultiAction(
     const servicesMap = new Map<string, DbServiceRow>(
       (dbServices as unknown as DbServiceRow[]).map((s) => [s.id, s])
     );
-    const attendeeQuotes = await Promise.all(attendees.map((attendee, index) =>
-      resolveBookingLineQuotes({
-        branchId: d.branchId,
+    const attendeeQuotes = await resolveBookingLineQuotesForAttendees({
+      branchId: d.branchId,
+      attendees: attendees.map((attendee, index) => ({
         serviceIds: attendee.serviceIds,
         serviceLines: d.attendees?.[index]?.serviceLines ?? (d.attendees ? undefined : d.serviceLines),
-        audience: "public",
-        deliveryMode: deliveryType,
-      })
-    ));
+      })),
+      audience: "public",
+      deliveryMode: deliveryType,
+    });
 
     // Staff assignment: single attendee vs multiple concurrent attendees
     let attendeeStaffAssignments: Array<{ attendeeId?: string; staffId: string }>;
@@ -1378,6 +1363,13 @@ export async function createOnlineBookingMultiAction(
     };
   } catch (err) {
     if (err instanceof ServiceLineQuoteError) {
+      if (err.code === "SERVICE_INELIGIBLE") {
+        return {
+          ok: false,
+          code: err.code,
+          message: "One or more selected services are not available for this booking type.",
+        };
+      }
       return { ok: false, code: err.code, message: "Service duration or price changed. Please review your services and try again." };
     }
     if (err instanceof GroupTherapistAllocationError) {

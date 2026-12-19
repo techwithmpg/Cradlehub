@@ -132,6 +132,7 @@ type OverrideQueryRow = {
   start_time: string | null;
   end_time: string | null;
   reason: string | null;
+  ends_next_day: boolean | null;
 };
 
 type CheckinQueryRow = {
@@ -349,7 +350,19 @@ export async function getDailySchedule(params: {
 
   if (staffIds.length === 0) return [];
 
-  const [bookingsResult, blocksResult, overridesResult, checkinsResult, resolvedSchedules] = await Promise.all([
+  const overridesPromise = supabase
+    .from("schedule_overrides")
+    .select("id, staff_id, override_date, is_day_off, shift_type, start_time, end_time, reason, ends_next_day")
+    .eq("override_date", params.date)
+    .in("staff_id", homeStaffRows.map((s) => s.id))
+    .then((result) => {
+      if (result.error) {
+        throw new Error(`Schedule override query failed: ${result.error.message}`);
+      }
+      return (result.data ?? []) as OverrideQueryRow[];
+    });
+
+  const [bookingsResult, blocksResult, overrides, checkinsResult, resolvedSchedules] = await Promise.all([
     supabase
       .from("bookings")
       .select(
@@ -363,11 +376,7 @@ export async function getDailySchedule(params: {
       .select("id, staff_id, block_date, start_time, end_time, reason")
       .eq("block_date", params.date)
       .in("staff_id", staffIds),
-    supabase
-      .from("schedule_overrides")
-      .select("id, staff_id, override_date, is_day_off, shift_type, start_time, end_time, reason")
-      .eq("override_date", params.date)
-      .in("staff_id", homeStaffRows.map((s) => s.id)),
+    overridesPromise,
     supabase
       .from("staff_shift_checkins")
       .select(
@@ -387,6 +396,7 @@ export async function getDailySchedule(params: {
           system_role: staff.system_role,
           operational: true,
         })),
+        overrideRows: overridesPromise,
       })
       : Promise.resolve(new Map()),
   ]);
@@ -403,19 +413,13 @@ export async function getDailySchedule(params: {
     throw new Error(`Blocked-times query failed: ${blocksResult.error.message}`);
   }
 
-  if (overridesResult.error) {
-    throw new Error(`Schedule-overrides query failed: ${overridesResult.error.message}`);
-  }
-
   if (checkinsResult.error) {
     throw new Error(`Staff check-ins query failed: ${checkinsResult.error.message}`);
   }
 
   const bookingsByStaff = buildBookingsByStaff((bookingsResult.data ?? []) as BookingQueryRow[]);
   const blocksByStaff = buildBlocksByStaff((blocksResult.data ?? []) as BlockedTimeQueryRow[]);
-  const overridesByStaff = buildOverridesByStaff(
-    (overridesResult.data ?? []) as OverrideQueryRow[]
-  );
+  const overridesByStaff = buildOverridesByStaff(overrides);
   const checkinsByStaff = buildCheckinsByStaff((checkinsResult.data ?? []) as CheckinQueryRow[]);
 
   return staffRows.map((staff) => {

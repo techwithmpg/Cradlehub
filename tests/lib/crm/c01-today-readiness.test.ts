@@ -209,6 +209,22 @@ describe("C-01: Today Readiness Checks Engine", () => {
     expect(from).toHaveBeenCalledWith("bookings");
   });
 
+  it("reuses caller-owned snapshot and daily schedule promises without duplicate loaders", async () => {
+    const sharedSnapshot = await mocks.getCrmTodaySnapshot({ branchId, date: "2026-10-03" });
+    const sharedSchedule = await mocks.getDailySchedule({ branchId, date: "2026-10-03" });
+    vi.clearAllMocks();
+
+    const result = await getCrmReadiness(branchId, {
+      todaySnapshot: Promise.resolve(sharedSnapshot),
+      dailySchedule: Promise.resolve(sharedSchedule),
+    });
+
+    expect(result.status).toBe("ok");
+    expect(mocks.getCrmTodaySnapshot).not.toHaveBeenCalled();
+    expect(mocks.getDailySchedule).not.toHaveBeenCalled();
+    expect(mocks.getCrmSetupHealth).toHaveBeenCalledWith(branchId);
+  });
+
   it("evaluates readiness and returns structured ReadinessResult", async () => {
     const result = await getCrmReadinessCached(branchId);
 
