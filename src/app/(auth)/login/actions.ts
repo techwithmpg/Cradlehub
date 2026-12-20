@@ -15,7 +15,7 @@ import { logError } from "@/lib/logger";
 import { LOGIN_FAILURE_MESSAGE } from "./messages";
 
 const loginSchema = z.object({
-  email: z.string().email("Enter a valid email address"),
+  email: z.string().trim().email("Enter a valid email address"),
   password: z.string().min(6, "Password must be at least 6 characters"),
 });
 
@@ -97,6 +97,49 @@ export async function loginAction(_prev: LoginState, formData: FormData): Promis
   });
 
   if (authError) {
+    const authStatus =
+      typeof (authError as { status?: unknown }).status === "number"
+        ? (authError as { status: number }).status
+        : undefined;
+    const authCode =
+      typeof (authError as { code?: unknown }).code === "string"
+        ? (authError as { code: string }).code
+        : undefined;
+
+    const isTransientUpstreamError =
+      authError.name === "AuthRetryableFetchError" ||
+      authStatus === 0 ||
+      authStatus === 408 ||
+      authStatus === 522 ||
+      (typeof authStatus === "number" && authStatus >= 500);
+
+    if (isTransientUpstreamError) {
+      logError("auth.login_upstream_failed", {
+        status: authStatus,
+        code: authCode,
+        error: authError,
+      });
+      return {
+        error:
+          "Authentication service timed out or is temporarily unavailable. Please try again in a moment.",
+      };
+    }
+
+    if (authStatus === 429 || authCode === "over_request_limit") {
+      logError("auth.login_rate_limited", {
+        status: authStatus,
+        code: authCode,
+      });
+      return {
+        error: "Too many sign-in attempts. Please wait a moment and try again.",
+      };
+    }
+
+    logError("auth.login_rejected", {
+      status: authStatus,
+      code: authCode,
+      name: authError.name,
+    });
     return { error: LOGIN_FAILURE_MESSAGE };
   }
 

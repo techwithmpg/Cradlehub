@@ -63,6 +63,26 @@ describe("loginAction", () => {
     expect(result.error).toContain("reset your password");
   });
 
+  it("surfaces an upstream timeout/availability message instead of wrong-password on 504 errors", async () => {
+    const upstreamError = Object.assign(new Error("upstream timeout"), {
+      name: "AuthRetryableFetchError",
+      status: 504,
+    });
+    mocks.signInWithPassword.mockResolvedValue({
+      data: { user: null },
+      error: upstreamError,
+    });
+
+    const result = await loginAction({}, loginFormData());
+
+    expect(result.error).toContain("timed out or is temporarily unavailable");
+    expect(result.error).not.toBe(LOGIN_FAILURE_MESSAGE);
+    expect(mocks.logError).toHaveBeenCalledWith(
+      "auth.login_upstream_failed",
+      expect.objectContaining({ status: 504 })
+    );
+  });
+
   it("returns a verified Provider sign-in to the in-scope Staff entry", async () => {
     const form = loginFormData();
     form.set("staffPwa", "1");
