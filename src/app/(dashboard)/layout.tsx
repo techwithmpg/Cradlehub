@@ -13,6 +13,8 @@ import { OperationsAssistantProvider } from "@/components/features/optimization/
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const [ctx, hdrs] = await Promise.all([getLayoutStaffContext(), headers()]);
   const staffPwaRoute = hdrs.get("x-cradle-staff-pwa-route") === "1";
+  const externalLiveBoard = hdrs.get("x-cradle-live-external") === "1";
+  const chromelessLayout = staffPwaRoute || externalLiveBoard;
   if (!ctx) redirect(staffPwaRoute ? "/staff/login" : "/login");
 
   const { me } = ctx;
@@ -25,7 +27,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
 
   // The header no longer renders readiness. Keep readiness evaluation in the
   // operational pages that actually consume it, off the shared startup path.
-  const workspaces = staffPwaRoute
+  const workspaces = chromelessLayout
     ? []
     : await getUserWorkspaceAccess(ctx.user.id).catch(() => []);
 
@@ -39,7 +41,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
       }}
     >
       <OfflineBanner />
-      {!staffPwaRoute && (
+      {!chromelessLayout && (
         <Sidebar
           role={resolvedMe.system_role}
           canReviewMasterSheet={Boolean(me && canViewMasterSheetReview(me.system_role))}
@@ -58,7 +60,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
           flexDirection: "column",
         }}
       >
-        {!staffPwaRoute && (
+        {!chromelessLayout && (
           <div className="hidden md:block">
             <Header
               role={resolvedMe.system_role}
@@ -72,7 +74,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
         )}
         <main
           data-testid="workspace-main"
-          className="p-0 md:p-5"
+          className={chromelessLayout ? "p-0" : "p-0 md:p-5"}
           style={{
             flex: 1,
             minWidth: 0,
@@ -86,7 +88,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
     </div>
   );
 
-  if (staffPwaRoute) return content;
+  if (chromelessLayout) return content;
   return (
     <OperationsAssistantProvider branchId={branchId ?? undefined}>
       {content}

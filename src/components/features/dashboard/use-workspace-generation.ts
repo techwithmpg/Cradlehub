@@ -17,7 +17,16 @@ import {
   reconcileWorkspaceGeneration,
   type WorkspaceGenerationStore,
 } from "./workspace-generation";
-import { useWorkspaceSWRKey, WorkspaceSWRScopeContext } from "./workspace-swr-cache";
+import {
+  getWorkspaceBusinessDate,
+  parseWorkspaceScopeKey,
+  useWorkspaceSWRKey,
+  WorkspaceSWRScopeContext,
+} from "./workspace-swr-cache";
+import {
+  readTemporalSnapshot,
+  writeTemporalSnapshot,
+} from "@/lib/workspace/crm-temporal-db";
 
 export const WorkspaceGenerationContext = createContext<WorkspaceGenerationStore | null>(null);
 
@@ -55,6 +64,56 @@ export function useGenerationAwareWorkspaceSWR<T>(
     shouldRetryOnError: false,
   });
 
+  const { mutate } = swr;
+  const persistCrmSnapshot = useCallback(
+    (payload: T) => {
+      if (!scope || !moduleId.startsWith("crm-") || payload === undefined) return;
+      const parsedScope = parseWorkspaceScopeKey(scope);
+      if (!parsedScope) return;
+      void writeTemporalSnapshot({
+        scopeKey: scope,
+        branchId: parsedScope.branchId,
+        businessDate: getWorkspaceBusinessDate(),
+        moduleId,
+        requestKey,
+        payload,
+      });
+    },
+    [moduleId, requestKey, scope]
+  );
+
+  // Hydrate missing SWR entry from the local IndexedDB temporal store immediately,
+  // or write fresh fallbackData to IndexedDB when this route renders cleanly.
+  const persistedFallbackRef = useRef<T | undefined>(undefined);
+  useEffect(() => {
+    if (!store || !scope || !moduleId.startsWith("crm-")) return;
+    const parsedScope = parseWorkspaceScopeKey(scope);
+    if (!parsedScope) return;
+
+    if (swr.data === undefined && fallbackData === undefined) {
+      let cancelled = false;
+      void readTemporalSnapshot<T>({
+        scopeKey: scope,
+        businessDate: getWorkspaceBusinessDate(),
+        moduleId,
+        requestKey,
+      }).then((snapshot) => {
+        if (cancelled || !snapshot?.payload) return;
+        void mutate(snapshot.payload, { revalidate: false });
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    const latest = swr.data ?? fallbackData;
+    if (latest !== undefined && persistedFallbackRef.current !== latest) {
+      persistedFallbackRef.current = latest;
+      persistCrmSnapshot(latest);
+    }
+    return undefined;
+  }, [fallbackData, moduleId, mutate, persistCrmSnapshot, requestKey, scope, store, swr.data]);
+
   const fetchRef = useRef(fetcher);
   useEffect(() => {
     fetchRef.current = fetcher;
@@ -78,8 +137,6 @@ export function useGenerationAwareWorkspaceSWR<T>(
     };
   }, [store, moduleId, requestKey, isActive]);
 
-  const { mutate } = swr;
-
   /**
    * Surgically patches the module's in-memory SWR cache in <1ms without a server round-trip
    * and marks the module generation clean so switching tabs does not trigger a full refetch.
@@ -87,6 +144,7 @@ export function useGenerationAwareWorkspaceSWR<T>(
   const patchData = useCallback(
     (updater: (current: T) => T) => {
       let didPatch = false;
+      let nextValue: T | undefined;
       void mutate(
         (currentData) => {
           const base = currentData ?? fallbackData;
@@ -94,16 +152,20 @@ export function useGenerationAwareWorkspaceSWR<T>(
           const next = updater(base);
           if (Object.is(next, base)) return currentData;
           didPatch = true;
+          nextValue = next;
           return next;
         },
         { revalidate: false }
       );
       if (didPatch) {
+        if (nextValue !== undefined) {
+          persistCrmSnapshot(nextValue);
+        }
         store?.markClean?.(moduleId);
         attempt.current = store?.getSnapshot(moduleId).invalidationGeneration ?? 0;
       }
     },
-    [fallbackData, moduleId, mutate, store]
+    [fallbackData, moduleId, mutate, persistCrmSnapshot, store]
   );
 
   const revalidate = useCallback(async () => {
@@ -117,6 +179,9 @@ export function useGenerationAwareWorkspaceSWR<T>(
       () => fetchRef.current(),
       async (data, isCurrent) => {
         await mutate((currentData) => (isCurrent() ? data : currentData), { revalidate: false });
+        if (isCurrent()) {
+          persistCrmSnapshot(data);
+        }
       }
     );
     attempt.current = store.getSnapshot(moduleId).invalidationGeneration;
@@ -128,7 +193,7 @@ export function useGenerationAwareWorkspaceSWR<T>(
       if (version === requestVersion.current) setFailure({ key: requestKey, error });
       throw error;
     }
-  }, [store, scope, moduleId, requestKey, mutate]);
+  }, [store, scope, moduleId, requestKey, mutate, persistCrmSnapshot]);
 
   useEffect(() => {
     if (!isActive || isRefreshing || !isDirty) return;

@@ -9,6 +9,7 @@ import {
   revokeGoogleAutoSelect,
 } from "@/lib/auth/google-identity";
 import { clearSharedStationClientState } from "@/lib/station/client-storage";
+import { clearCrmTemporalDb } from "@/lib/workspace/crm-temporal-db";
 
 const STORAGE_LOCKED_KEY = "cradlehub:workspace_soft_locked";
 
@@ -71,6 +72,7 @@ export function WorkspaceInactivityGuard({
       pathname + (searchParams?.toString() ? `?${searchParams.toString()}` : "");
     try {
       clearSharedStationClientState();
+      void clearCrmTemporalDb();
       markGoogleOneTapSuppressed("logout");
       revokeGoogleAutoSelect();
       await supabase.auth.signOut();
@@ -131,6 +133,7 @@ export function WorkspaceInactivityGuard({
 
       if (switchOperatorMode) {
         clearSharedStationClientState();
+        void clearCrmTemporalDb();
         window.location.assign(pathname);
       } else {
         window.sessionStorage.removeItem(STORAGE_LOCKED_KEY);

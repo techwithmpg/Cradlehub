@@ -1,8 +1,11 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import { WorkspacePwaRuntime } from "@/components/features/pwa/workspace-pwa-runtime";
+import { CrmWorkspaceWarmup } from "@/components/features/pwa/crm-workspace-warmup";
 import { WORKSPACE_PWA_CONFIG } from "@/lib/pwa/workspace-pwa-config";
 import { WorkspaceOnlyPresentation } from "@/components/features/cradle-live/workspace-only-presentation";
+import { CrmDualScreenLauncher } from "@/components/features/cradle-live/crm-dual-screen-launcher";
 import { CrmStationControlBar } from "@/components/features/crm/station/crm-station-control-bar";
 import { WorkspaceInactivityGuard } from "@/components/features/crm/station/workspace-inactivity-guard";
 import { getLayoutStaffContext } from "@/lib/queries/staff-context";
@@ -55,10 +58,12 @@ export const metadata: Metadata = {
 };
 
 export default async function CrmLayout({ children }: { children: React.ReactNode }) {
-  const [frontDesk, staffCtx] = await Promise.all([
+  const [frontDesk, staffCtx, hdrs] = await Promise.all([
     getFrontDeskContext(),
     getLayoutStaffContext().catch(() => null),
+    headers(),
   ]);
+  const isExternalLiveWindow = hdrs.get("x-cradle-live-external") === "1";
   const staffDisplayName = staffCtx?.me?.nickname || staffCtx?.me?.full_name || "CRM Operator";
   const userEmail = staffCtx?.user?.email ?? null;
   const staffId = staffCtx?.me?.id;
@@ -68,7 +73,10 @@ export default async function CrmLayout({ children }: { children: React.ReactNod
     workspace: "crm",
     role: frontDesk.role,
   });
-  const canShowCoach = coachAvailability.available && frontDesk.userId && branchId;
+  const canShowCoach =
+    !isExternalLiveWindow && coachAvailability.available && frontDesk.userId && branchId;
+  const scopeKey =
+    frontDesk.userId && branchId ? `${frontDesk.userId}:${frontDesk.role}:${branchId}` : null;
   const retainedChildren =
     branchId && frontDesk.userId ? (
       <RetainedWorkspaceProvider
@@ -76,14 +84,19 @@ export default async function CrmLayout({ children }: { children: React.ReactNod
         userId={frontDesk.userId}
         role={frontDesk.role}
         branchId={branchId}
-        enabled={isRetainedWorkspaceEnabled("crm")}
+        enabled={isRetainedWorkspaceEnabled("crm") && !isExternalLiveWindow}
+        warmupSlot={
+          !isExternalLiveWindow && scopeKey ? (
+            <CrmWorkspaceWarmup scopeKey={scopeKey} branchId={branchId} />
+          ) : null
+        }
       >
         {children}
       </RetainedWorkspaceProvider>
     ) : (
       children
     );
-  const workspaceContent = branchId ? (
+  const workspaceContent = branchId && !isExternalLiveWindow ? (
     <AdministrativeBookingModalProvider
       key={`booking-modal-${branchId}`}
       branchId={branchId}
@@ -106,15 +119,18 @@ export default async function CrmLayout({ children }: { children: React.ReactNod
 
   return (
     <div className="cs-crm-workspace">
-      <WorkspacePwaRuntime workspace="crm" />
-      <Suspense fallback={null}>
-        <WorkspaceInactivityGuard
-          userEmail={userEmail}
-          displayName={staffDisplayName}
-          role={frontDesk.role}
-        />
-      </Suspense>
-      {branchId ? (
+      {!isExternalLiveWindow ? <WorkspacePwaRuntime workspace="crm" /> : null}
+      {!isExternalLiveWindow ? <CrmDualScreenLauncher /> : null}
+      {!isExternalLiveWindow ? (
+        <Suspense fallback={null}>
+          <WorkspaceInactivityGuard
+            userEmail={userEmail}
+            displayName={staffDisplayName}
+            role={frontDesk.role}
+          />
+        </Suspense>
+      ) : null}
+      {branchId && !isExternalLiveWindow ? (
         <CrmStationControlBar
           key={`station-bar-${branchId}:${staffId ?? frontDesk.userId}`}
           branchId={branchId}

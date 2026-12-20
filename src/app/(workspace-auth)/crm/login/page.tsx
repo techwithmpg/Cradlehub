@@ -43,6 +43,7 @@ export default async function CrmLoginPage({
     <>
       <WorkspacePwaRuntime workspace="crm" showInstallControl={false} />
       <LoginForm
+        workspace="crm"
         passwordUpdated={getSearchParam(params.passwordUpdated) === "true"}
         returnTo={returnTo}
         loggedOut={getSearchParam(params.loggedOut) === "1"}

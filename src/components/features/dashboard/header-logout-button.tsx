@@ -6,6 +6,7 @@ import {
   revokeGoogleAutoSelect,
 } from "@/lib/auth/google-identity";
 import { clearSharedStationClientState } from "@/lib/station/client-storage";
+import { clearCrmTemporalDb } from "@/lib/workspace/crm-temporal-db";
 
 export function HeaderLogoutSubmitButton() {
   return (
@@ -14,6 +15,7 @@ export function HeaderLogoutSubmitButton() {
       type="submit"
       onClick={() => {
         clearSharedStationClientState();
+        void clearCrmTemporalDb();
         markGoogleOneTapSuppressed("logout");
         revokeGoogleAutoSelect();
       }}

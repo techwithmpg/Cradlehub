@@ -29,3 +29,29 @@ export function unwrapWorkspaceSWRKey<T>(key: WorkspaceScopedSWRKey<T>): T {
   }
   return key as T;
 }
+
+export function parseWorkspaceScopeKey(
+  scopeKey: string | null | undefined
+): { userId: string; role: string; branchId: string } | null {
+  if (!scopeKey) return null;
+  const parts = scopeKey.split(":");
+  if (parts.length < 3) return null;
+  const branchId = parts.at(-1);
+  const role = parts.at(-2);
+  const userId = parts.slice(0, -2).join(":");
+  if (!userId || !role || !branchId) return null;
+  return { userId, role, branchId };
+}
+
+export function getWorkspaceBusinessDate(): string {
+  try {
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Manila",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(new Date());
+  } catch {
+    return new Date().toISOString().slice(0, 10);
+  }
+}

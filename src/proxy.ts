@@ -78,11 +78,16 @@ export async function proxy(request: NextRequest) {
 
   const requestHeaders = new Headers(request.headers);
   requestHeaders.delete("x-cradle-staff-pwa-route");
+  requestHeaders.delete("x-cradle-live-external");
   requestHeaders.delete("x-cradle-verified-user-id");
   requestHeaders.delete("x-cradle-verified-staff-json");
 
   const isStaffPwaRoute = pathname === "/staff/" || pathname.startsWith("/staff/");
   if (isStaffPwaRoute) requestHeaders.set("x-cradle-staff-pwa-route", "1");
+  const isExternalLiveBoard =
+    (pathname === "/crm/live-operations" || pathname.startsWith("/crm/live-operations/")) &&
+    request.nextUrl.searchParams.get("external") === "1";
+  if (isExternalLiveBoard) requestHeaders.set("x-cradle-live-external", "1");
 
   const devBypass = isDevAuthBypassEnabled();
   const isProtected = PROTECTED_PREFIXES.some(

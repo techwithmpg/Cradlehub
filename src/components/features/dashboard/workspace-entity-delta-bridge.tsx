@@ -4,6 +4,8 @@ import { useEffect } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { emitWorkspaceEntityDelta } from "@/lib/workspace/entity-delta-bus";
 import { emitWorkspaceDomainEvent } from "./workspace-domain-events";
+import { getWorkspaceBusinessDate } from "./workspace-swr-cache";
+import { writeTemporalSyncState } from "@/lib/workspace/crm-temporal-db";
 
 /**
  * Single multiplexed Supabase Realtime listener per branch.
@@ -11,7 +13,13 @@ import { emitWorkspaceDomainEvent } from "./workspace-domain-events";
  * and broadcasts surgical in-memory deltas (`emitWorkspaceEntityDelta`) across all
  * retained modules (Today, Bookings, Cash Flow) so they self-update without full reloads.
  */
-export function WorkspaceEntityDeltaBridge({ branchId }: { branchId: string }) {
+export function WorkspaceEntityDeltaBridge({
+  branchId,
+  scopeKey,
+}: {
+  branchId: string;
+  scopeKey?: string;
+}) {
   useEffect(() => {
     if (!branchId) return;
     let supabase: ReturnType<typeof createClient>;
@@ -20,6 +28,18 @@ export function WorkspaceEntityDeltaBridge({ branchId }: { branchId: string }) {
     } catch {
       return;
     }
+
+    const touchTemporalCursor = () => {
+      if (!scopeKey) return;
+      const nowIso = new Date().toISOString();
+      void writeTemporalSyncState({
+        scopeKey,
+        branchId,
+        businessDate: getWorkspaceBusinessDate(),
+        cursorIso: nowIso,
+        lastDeltaSyncAtMs: Date.now(),
+      });
+    };
 
     const channel = supabase
       .channel(`cradlehub-entity-delta:${branchId}`)
@@ -52,6 +72,7 @@ export function WorkspaceEntityDeltaBridge({ branchId }: { branchId: string }) {
         (payload) => {
           const row = (payload.new ?? null) as Record<string, unknown> | null;
           if (!row || typeof row.id !== "string") return;
+          touchTemporalCursor();
 
           emitWorkspaceEntityDelta({
             kind: payload.eventType === "INSERT" ? "booking.upserted" : "booking.status_patched",
@@ -208,7 +229,7 @@ export function WorkspaceEntityDeltaBridge({ branchId }: { branchId: string }) {
     return () => {
       void supabase.removeChannel(channel);
     };
-  }, [branchId]);
+  }, [branchId, scopeKey]);
 
   return null;
 }

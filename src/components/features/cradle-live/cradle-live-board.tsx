@@ -11,6 +11,11 @@ import type { OperationalEvent } from "@/lib/notifications/operational-event-con
 import { People, Rooms, Treatments, Alerts, Finance, Lifecycle } from "./board-panels";
 import { Dispatch } from "./board-dispatch";
 import { CradleLiveToastOverlay } from "./cradle-live-toast-overlay";
+import {
+  CRADLE_LIVE_EXTERNAL_URL,
+  CRADLE_LIVE_WINDOW_CHANNEL,
+  CRADLE_LIVE_WINDOW_NAME,
+} from "./crm-dual-screen-launcher";
 import s from "./cradle-live-board.module.css";
 
 const timeFormat = new Intl.DateTimeFormat("en-PH", {
@@ -177,6 +182,44 @@ export function CradleLiveBoard({
     };
   }, [fixture, initial.branchId, refresh]);
 
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof BroadcastChannel === "undefined") return;
+    const isExternalWindow =
+      window.name === CRADLE_LIVE_WINDOW_NAME ||
+      new URLSearchParams(window.location.search).get("external") === "1";
+    if (!isExternalWindow) return;
+
+    let ch: BroadcastChannel | null = null;
+    try {
+      ch = new BroadcastChannel(CRADLE_LIVE_WINDOW_CHANNEL);
+      ch.postMessage({ type: "opened" });
+    } catch {
+      return;
+    }
+
+    const onMessage = (event: MessageEvent<{ type?: string }>) => {
+      if (event.data?.type === "ping") {
+        ch?.postMessage({ type: "pong" });
+      }
+    };
+    const onBeforeUnload = () => {
+      try {
+        ch?.postMessage({ type: "closed" });
+      } catch {
+        // Ignore teardown postMessage failures.
+      }
+    };
+
+    ch.addEventListener("message", onMessage);
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => {
+      ch?.removeEventListener("message", onMessage);
+      window.removeEventListener("beforeunload", onBeforeUnload);
+      onBeforeUnload();
+      ch?.close();
+    };
+  }, []);
+
   const snapshot = Date.parse(initial.refreshedAt),
     age = Math.max(0, Math.floor((now - snapshot) / 60000));
   const stale =
@@ -198,9 +241,18 @@ export function CradleLiveBoard({
   // Window-management positioning is best-effort and always permission-gated.
   async function openExternal() {
     setWindowError(null);
+    const targetUrl = (() => {
+      try {
+        const url = new URL(window.location.href);
+        url.searchParams.set("external", "1");
+        return url.toString();
+      } catch {
+        return CRADLE_LIVE_EXTERNAL_URL;
+      }
+    })();
     const popup = window.open(
-      window.location.href,
-      "cradle-live-secondary",
+      targetUrl,
+      CRADLE_LIVE_WINDOW_NAME,
       "popup=yes,width=1500,height=900"
     );
     if (!popup) {

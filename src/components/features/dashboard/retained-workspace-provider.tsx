@@ -65,6 +65,7 @@ type RetainedWorkspaceProviderProps = {
   enabled: boolean;
   ownerEventScope?: OwnerEventScope;
   canRetainUrl?: (pathname: string, search: URLSearchParams) => boolean;
+  warmupSlot?: ReactNode;
   children: ReactNode;
 };
 
@@ -231,6 +232,7 @@ function ScopedRetainedWorkspace({
   branchId,
   ownerEventScope,
   canRetainUrl,
+  warmupSlot,
   children,
 }: Omit<RetainedWorkspaceProviderProps, "enabled">) {
   const pathname = usePathname();
@@ -556,7 +558,8 @@ function ScopedRetainedWorkspace({
     <WorkspaceSWRScopeContext.Provider value={scopeKey}>
       <WorkspaceGenerationContext.Provider value={generations}>
         <RetainedWorkspaceRegistrationContext.Provider value={registration}>
-          <WorkspaceEntityDeltaBridge branchId={branchId} />
+          <WorkspaceEntityDeltaBridge branchId={branchId} scopeKey={scopeKey} />
+          {warmupSlot}
           {registry.entries.map((entry) => {
             const active = entry.key === activeKey;
             const pendingRefresh = Boolean(
@@ -600,6 +603,7 @@ export function RetainedWorkspaceProvider(props: RetainedWorkspaceProviderProps)
       branchId={props.branchId}
       ownerEventScope={props.ownerEventScope}
       canRetainUrl={props.canRetainUrl}
+      warmupSlot={props.warmupSlot}
     >
       {props.children}
     </ScopedRetainedWorkspace>

@@ -2,8 +2,9 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useActionState, useCallback, useState } from "react";
-import { AlertCircle, CheckCircle2, Loader2, Lock, Mail, ShieldCheck } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useActionState, useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { AlertCircle, CheckCircle2, Loader2, Lock, Mail, MonitorUp, ShieldCheck } from "lucide-react";
 import { PasswordInput } from "@/components/shared/password-input";
 import { GooglePersonalizedSignIn } from "./google-personalized-sign-in";
 import { loginAction, type LoginState } from "./actions";
@@ -31,20 +32,40 @@ function CompactDivider() {
   );
 }
 
+function subscribeNoop() {
+  return () => {};
+}
+
+function getIsExtendedScreenClient(): boolean {
+  if (typeof window === "undefined") return false;
+  return Boolean((window.screen as Screen & { isExtended?: boolean }).isExtended);
+}
+
+function getIsStandaloneClient(): boolean {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
+  return window.matchMedia("(display-mode: standalone)").matches;
+}
+
 export function LoginForm({
   passwordUpdated,
   staffPwa = false,
+  workspace = null,
   returnTo = null,
   loggedOut = false,
   authError = null,
 }: {
   passwordUpdated: boolean;
   staffPwa?: boolean;
+  workspace?: "crm" | "owner" | null;
   returnTo?: string | null;
   loggedOut?: boolean;
   authError?: string | null;
 }) {
+  const router = useRouter();
   const [state, formAction, pending] = useActionState(loginAction, initialState);
+  const isCrmWorkspace = workspace === "crm";
+  const isExtendedScreen = useSyncExternalStore(subscribeNoop, getIsExtendedScreenClient, () => false);
+  const isStandalone = useSyncExternalStore(subscribeNoop, getIsStandaloneClient, () => false);
 
   const [googleError, setGoogleError] = useState<string | null>(() =>
     resolveAuthPortalErrorMessage(authError)
@@ -54,14 +75,31 @@ export function LoginForm({
 
   const visibleError = googleError ?? state.error;
 
+  useEffect(() => {
+    if (!isCrmWorkspace) return;
+    const warmDestination = returnTo && returnTo.startsWith("/crm") ? returnTo : "/crm/today";
+    try {
+      router.prefetch(warmDestination);
+    } catch {
+      // Best-effort route warm-up while signing in.
+    }
+  }, [isCrmWorkspace, returnTo, router]);
+
   const clearGoogleError = useCallback(() => setGoogleError(null), []);
   const handlePasswordFormSubmit = useCallback(() => {
     clearGoogleError();
     recordLastAuthMethod("password");
+    if (isCrmWorkspace && typeof window !== "undefined") {
+      try {
+        window.sessionStorage.setItem("cradlehub:crm_just_signed_in", String(Date.now()));
+      } catch {
+        // Ignore storage access errors.
+      }
+    }
     if (loggedOut) {
       markGoogleOneTapSuppressed("logout");
     }
-  }, [clearGoogleError, loggedOut]);
+  }, [clearGoogleError, isCrmWorkspace, loggedOut]);
 
   if (staffPwa) {
     return (
@@ -293,21 +331,30 @@ export function LoginForm({
           </div>
 
           <p className="mt-8 text-[10px] font-bold uppercase tracking-[0.22em] text-[#9A805E]">
-            Cradle Wellness Living
+            {isCrmWorkspace ? "CradleHub · CRM Desktop App" : "Cradle Wellness Living"}
           </p>
 
           <h1 className="mt-2 font-display text-[54px] font-semibold leading-none tracking-[-0.04em] text-[#153A2D]">
-            Cradle Hub
+            {isCrmWorkspace ? "Front Desk CRM" : "Cradle Hub"}
           </h1>
 
           <p className="mt-4 max-w-[390px] text-[14px] leading-6 text-[#66776E]">
-            Secure access to your operational workspace, schedules, attendance and daily
-            responsibilities.
+            {isCrmWorkspace
+              ? "Sign in to launch Cradle Intake, pre-warm branch schedules & bookings, and sync Cradle Live across displays."
+              : "Secure access to your operational workspace, schedules, attendance and daily responsibilities."}
           </p>
 
-          <div className="mt-6 inline-flex items-center gap-2 rounded-full border border-[#D9E2DA] bg-white/60 px-3.5 py-2 text-[11px] font-semibold text-[#476052]">
-            <ShieldCheck size={14} />
-            Secure team access
+          <div className="mt-6 flex flex-wrap items-center gap-2">
+            <div className="inline-flex items-center gap-2 rounded-full border border-[#D9E2DA] bg-white/60 px-3.5 py-2 text-[11px] font-semibold text-[#476052]">
+              <ShieldCheck size={14} />
+              {isCrmWorkspace && isStandalone ? "Installed Desktop PWA" : "Secure team access"}
+            </div>
+            {isCrmWorkspace && isExtendedScreen ? (
+              <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-700/20 bg-emerald-50/80 px-3 py-2 text-[11px] font-semibold text-emerald-900">
+                <MonitorUp size={13} />
+                2nd Display Ready · Cradle Live
+              </div>
+            ) : null}
           </div>
         </section>
 
@@ -432,7 +479,7 @@ export function LoginForm({
                 {pending ? (
                   <>
                     <Loader2 className="size-4 animate-spin" />
-                    Signing in…
+                    {isCrmWorkspace ? "Signing in & preparing CRM…" : "Signing in…"}
                   </>
                 ) : (
                   "Sign in"

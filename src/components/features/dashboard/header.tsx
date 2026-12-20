@@ -108,6 +108,8 @@ export function Header({
 
         <div id="crm-pending-requests-dock" className="flex shrink-0 empty:hidden" />
 
+        <div id="crm-dual-screen-dock" className="flex shrink-0 empty:hidden" />
+
         <div id="workspace-pwa-install-dock" className="flex shrink-0 empty:hidden" />
 
         <NotificationBell
