@@ -124,15 +124,18 @@ async function fetchBranchResourceBeds(admin: ReturnType<typeof createAdminClien
         order: (
           column: string,
           opts: { ascending: boolean }
-        ) => Promise<{ data: ResourceBedRow[] | null; error: unknown }>;
+        ) => PromiseLike<{ data: ResourceBedRow[] | null; error: unknown }>;
       };
     };
   };
-  return client
-    .from("branch_resource_beds")
-    .select("id, resource_id, bed_number")
-    .order("bed_number", { ascending: true })
-    .catch(() => RESOURCE_BEDS_UNAVAILABLE_FALLBACK);
+  try {
+    return await client
+      .from("branch_resource_beds")
+      .select("id, resource_id, bed_number")
+      .order("bed_number", { ascending: true });
+  } catch {
+    return RESOURCE_BEDS_UNAVAILABLE_FALLBACK;
+  }
 }
 
 export async function getQuickBookingOptions(branchId: string): Promise<{
