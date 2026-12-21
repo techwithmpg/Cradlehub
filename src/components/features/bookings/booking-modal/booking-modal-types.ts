@@ -3,6 +3,7 @@ import type {
   PlaceSelectResult,
 } from "@/components/public/places-autocomplete";
 import type { ScoredStaff } from "@/lib/assignments/recommendation-engine";
+import type { BookingResourceBed } from "@/lib/bookings/booking-room-beds";
 import { getBranchWalkInDefaults, parseBookingTime } from "@/lib/bookings/booking-clock-time";
 import type { BookingOrderAttendeeInput } from "@/lib/bookings/booking-order-contract";
 import type {
@@ -53,6 +54,7 @@ export type BookingResourceOption = {
   type?: string | null;
   capacity?: number | null;
   eligibleServiceIds?: string[];
+  beds?: BookingResourceBed[];
 };
 
 export type BookingCustomerOption = {

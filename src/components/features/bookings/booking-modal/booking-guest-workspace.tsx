@@ -3,6 +3,11 @@
 import { useId } from "react";
 import { AlertTriangle, Clock, Loader2, Plus, Sparkles, Trash2, Users } from "lucide-react";
 import { cn, formatCurrency } from "@/lib/utils";
+import {
+  decodeRoomBedValue,
+  encodeRoomBedValue,
+  supportsPerBedSelection,
+} from "@/lib/bookings/booking-room-beds";
 import { todayBranchYmd } from "./booking-modal-types";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { BookingDurationPicker } from "./booking-duration-picker";
@@ -68,6 +73,8 @@ export function BookingGuestWorkspace({ state }: BookingGuestWorkspaceProps) {
     setCustomerRequestedTherapist,
     resourceId,
     setResourceId,
+    resourceBedId,
+    setResourceBedId,
     providerAvailability,
     guestProviderAvailability,
     provisionalGuestStaff,
@@ -863,37 +870,71 @@ export function BookingGuestWorkspace({ state }: BookingGuestWorkspaceProps) {
                   <select
                     aria-label={`Guest ${guestLabelNum} room`}
                     disabled={isSaving}
-                    value={state.guestResourceIds[activeGuest.id] ?? ""}
-                    onChange={(event) =>
+                    value={encodeRoomBedValue(
+                      state.guestResourceIds[activeGuest.id] ?? "",
+                      state.guestResourceBedIds[activeGuest.id]
+                    )}
+                    onChange={(event) => {
+                      const next = decodeRoomBedValue(event.target.value);
                       state.setGuestResourceIds((current) => ({
                         ...current,
-                        [activeGuest.id]: event.target.value,
-                      }))
-                    }
+                        [activeGuest.id]: next.resourceId,
+                      }));
+                      state.setGuestResourceBedIds((current) => ({
+                        ...current,
+                        [activeGuest.id]: next.resourceBedId,
+                      }));
+                    }}
                     className="h-9 w-full rounded-lg border border-[var(--cs-border)] px-2.5 text-xs"
                   >
                     <option value="">Automatic room</option>
-                    {filteredRooms.map((room) => (
-                      <option key={room.id} value={room.id}>
-                        {room.name}
-                      </option>
-                    ))}
+                    {filteredRooms.map((room) =>
+                      supportsPerBedSelection(room) ? (
+                        <optgroup key={room.id} label={room.name}>
+                          <option value={room.id}>{room.name} (Auto bed)</option>
+                          {room.beds!.map((bed) => (
+                            <option key={bed.id} value={encodeRoomBedValue(room.id, bed.id)}>
+                              {room.name} · Bed {bed.bedNumber}
+                            </option>
+                          ))}
+                        </optgroup>
+                      ) : (
+                        <option key={room.id} value={room.id}>
+                          {room.name}
+                        </option>
+                      )
+                    )}
                   </select>
                 ) : (
                   <>
                     <select
                       aria-label="Room"
-                      value={resourceId}
+                      value={encodeRoomBedValue(resourceId, resourceBedId)}
                       disabled={isSaving}
-                      onChange={(event) => setResourceId(event.target.value)}
+                      onChange={(event) => {
+                        const next = decodeRoomBedValue(event.target.value);
+                        setResourceId(next.resourceId);
+                        setResourceBedId(next.resourceBedId);
+                      }}
                       className="h-9 w-full rounded-lg border border-[var(--cs-border)] bg-[var(--cs-surface)] px-2.5 text-sm text-[var(--cs-text)] focus:outline-none focus:ring-2 focus:ring-[#1F4E33]/25"
                     >
                       <option value="">First available room</option>
-                      {filteredRooms.map((room) => (
-                        <option key={room.id} value={room.id}>
-                          {room.name}
-                        </option>
-                      ))}
+                      {filteredRooms.map((room) =>
+                        supportsPerBedSelection(room) ? (
+                          <optgroup key={room.id} label={room.name}>
+                            <option value={room.id}>{room.name} (Auto bed)</option>
+                            {room.beds!.map((bed) => (
+                              <option key={bed.id} value={encodeRoomBedValue(room.id, bed.id)}>
+                                {room.name} · Bed {bed.bedNumber}
+                              </option>
+                            ))}
+                          </optgroup>
+                        ) : (
+                          <option key={room.id} value={room.id}>
+                            {room.name}
+                          </option>
+                        )
+                      )}
                     </select>
                     {roomSummary ? (
                       <p className="mt-1 text-[11px] text-[var(--cs-text-muted)]">

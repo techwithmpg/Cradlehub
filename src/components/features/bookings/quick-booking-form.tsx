@@ -30,6 +30,12 @@ import {
   getBranchWalkInDefaults,
   parseBookingTime,
 } from "@/lib/bookings/booking-clock-time";
+import {
+  decodeRoomBedValue,
+  encodeRoomBedValue,
+  supportsPerBedSelection,
+  type BookingResourceBed,
+} from "@/lib/bookings/booking-room-beds";
 import { createInhouseBookingMultiAction } from "@/lib/actions/inhouse-booking";
 import { assignBookingDriverAction } from "@/lib/actions/driver-actions";
 import { getProspectiveDriverRecommendationsAction } from "@/lib/actions/assignment-recommendations";
@@ -94,6 +100,7 @@ export type QuickBookingResourceOption = {
   type?: string | null;
   capacity?: number | null;
   eligibleServiceIds?: string[];
+  beds?: BookingResourceBed[];
 };
 
 export type QuickBookingCustomerOption = {
@@ -500,6 +507,7 @@ export function QuickBookingForm({
   );
   const [customerRequestedTherapist, setCustomerRequestedTherapist] = useState(false);
   const [resourceId, setResourceId] = useState(initialResourceId);
+  const [resourceBedId, setResourceBedId] = useState("");
   const [moreOpen, setMoreOpen] = useState(Boolean(initialCustomer?.email));
   const [attendanceHint, setAttendanceHint] = useState<{
     staffId: string;
@@ -1339,6 +1347,7 @@ export function QuickBookingForm({
     setPaymentMethod("");
     if (nextMode === "home_service") {
       setResourceId("");
+      setResourceBedId("");
     }
   }
 
@@ -1772,6 +1781,8 @@ export function QuickBookingForm({
         ? false
         : Boolean(staffId && customerRequestedTherapist),
       resourceId: isHomeService || groupBooking ? undefined : resourceId || undefined,
+      resourceBedId:
+        isHomeService || groupBooking || !resourceId ? undefined : resourceBedId || undefined,
       date,
       startTime: normalizeTime(time),
       type: isHomeService ? "home_service" : "walkin",
@@ -2689,8 +2700,12 @@ export function QuickBookingForm({
                 {!groupBooking ? (
                   <>
                     <select
-                      value={resourceId}
-                      onChange={(event) => setResourceId(event.target.value)}
+                      value={encodeRoomBedValue(resourceId, resourceBedId)}
+                      onChange={(event) => {
+                        const next = decodeRoomBedValue(event.target.value);
+                        setResourceId(next.resourceId);
+                        setResourceBedId(next.resourceBedId);
+                      }}
                       disabled={isSaving}
                       className={selectClassName(false)}
                     >
@@ -2703,16 +2718,32 @@ export function QuickBookingForm({
                           selectedServiceIds.every(
                             (id) => resource.eligibleServiceIds?.includes(id) ?? true
                           );
+                        const disabledSuffix = !physical
+                          ? " (not treatment space)"
+                          : selectedServiceIds.length === 0
+                            ? ""
+                            : !compatible
+                              ? " (incompatible)"
+                              : "";
+                        if (compatible && supportsPerBedSelection(resource)) {
+                          return (
+                            <optgroup key={resource.id} label={resource.name}>
+                              <option value={resource.id}>{resource.name} (Auto bed)</option>
+                              {resource.beds!.map((bed) => (
+                                <option
+                                  key={bed.id}
+                                  value={encodeRoomBedValue(resource.id, bed.id)}
+                                >
+                                  {resource.name} · Bed {bed.bedNumber}
+                                </option>
+                              ))}
+                            </optgroup>
+                          );
+                        }
                         return (
                           <option key={resource.id} value={resource.id} disabled={!compatible}>
                             {resource.name}
-                            {!physical
-                              ? " (not treatment space)"
-                              : selectedServiceIds.length === 0
-                                ? ""
-                                : !compatible
-                                  ? " (incompatible)"
-                                  : ""}
+                            {disabledSuffix}
                           </option>
                         );
                       })}

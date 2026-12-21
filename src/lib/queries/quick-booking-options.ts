@@ -6,6 +6,7 @@ import { getBranchBusinessDate } from "@/lib/engine/slot-time";
 import { getActiveAssistanceAssignmentsForBranchDate } from "@/lib/staff/interbranch-assistance-eligibility";
 import { getBranchServiceCatalog } from "@/lib/services/service-catalog";
 import { canActAsBookingServiceProvider } from "@/lib/staff/service-providers";
+import { isVipRoomName, type BookingResourceBed } from "@/lib/bookings/booking-room-beds";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { calculateServiceLineQuote } from "@/lib/services/service-line-quote";
 import { quoteVersionFor } from "@/lib/services/resolve-service-line-quote";
@@ -105,6 +106,35 @@ export async function getQuickBookingCustomerPrefill(
   };
 }
 
+type ResourceBedRow = {
+  id: string;
+  resource_id: string;
+  bed_number: number;
+};
+
+const RESOURCE_BEDS_UNAVAILABLE_FALLBACK = {
+  data: [] as ResourceBedRow[],
+  error: null as unknown,
+};
+
+async function fetchBranchResourceBeds(admin: ReturnType<typeof createAdminClient>) {
+  const client = admin as unknown as {
+    from: (relation: "branch_resource_beds") => {
+      select: (columns: string) => {
+        order: (
+          column: string,
+          opts: { ascending: boolean }
+        ) => Promise<{ data: ResourceBedRow[] | null; error: unknown }>;
+      };
+    };
+  };
+  return client
+    .from("branch_resource_beds")
+    .select("id, resource_id, bed_number")
+    .order("bed_number", { ascending: true })
+    .catch(() => RESOURCE_BEDS_UNAVAILABLE_FALLBACK);
+}
+
 export async function getQuickBookingOptions(branchId: string): Promise<{
   services: BookingServiceOption[];
   staff: BookingStaffOption[];
@@ -112,7 +142,7 @@ export async function getQuickBookingOptions(branchId: string): Promise<{
 }> {
   const admin = createAdminClient();
   const today = getBranchBusinessDate();
-  const [branchServices, staffResult, borrowedEntries, resourcesResult, eligibilityResult] = await Promise.all([
+  const [branchServices, staffResult, borrowedEntries, resourcesResult, bedsResult, eligibilityResult] = await Promise.all([
     getBranchServiceCatalog(branchId, { audience: "crm" }),
     admin
       .from("staff")
@@ -137,6 +167,7 @@ export async function getQuickBookingOptions(branchId: string): Promise<{
       .eq("is_active", true)
       .order("sort_order", { ascending: true })
       .order("name", { ascending: true }),
+    fetchBranchResourceBeds(admin),
     isServiceRoomEligibilityEnabled()
       ? admin.from("branch_service_resources").select("service_id, resource_id").eq("branch_id", branchId).eq("is_active", true)
       : null,
@@ -220,15 +251,29 @@ export async function getQuickBookingOptions(branchId: string): Promise<{
       serviceIds: (member.staff_services ?? []).map((row) => row.service_id),
     }));
 
-  const resources = (resourcesResult.data ?? []).map((resource) => ({
-    id: resource.id,
-    name: resource.name,
-    type: resource.type,
-    capacity: resource.capacity,
-    eligibleServiceIds: eligibilityResult
-      ? (eligibilityResult.data ?? []).filter((entry) => entry.resource_id === resource.id).map((entry) => entry.service_id)
-      : undefined,
-  }));
+  const bedsByResourceId = new Map<string, BookingResourceBed[]>();
+  for (const bed of bedsResult.data ?? []) {
+    const list = bedsByResourceId.get(bed.resource_id) ?? [];
+    list.push({ id: bed.id, bedNumber: bed.bed_number });
+    bedsByResourceId.set(bed.resource_id, list);
+  }
+
+  const resources = (resourcesResult.data ?? []).map((resource) => {
+    const maxCap = Math.max(1, Number(resource.capacity ?? 1));
+    const roomBeds = isVipRoomName(resource.name)
+      ? []
+      : (bedsByResourceId.get(resource.id) ?? []).filter((bed) => bed.bedNumber <= maxCap);
+    return {
+      id: resource.id,
+      name: resource.name,
+      type: resource.type,
+      capacity: resource.capacity,
+      beds: roomBeds.length > 1 ? roomBeds : undefined,
+      eligibleServiceIds: eligibilityResult
+        ? (eligibilityResult.data ?? []).filter((entry) => entry.resource_id === resource.id).map((entry) => entry.service_id)
+        : undefined,
+    };
+  });
 
   return { services, staff, resources };
 }

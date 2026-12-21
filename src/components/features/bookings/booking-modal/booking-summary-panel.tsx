@@ -46,6 +46,7 @@ export function BookingSummaryPanel({ state }: BookingSummaryPanelProps) {
     selectedQuotedServices,
     selectedStaff,
     selectedResource,
+    selectedBed,
     effectiveProviderAvailability,
     provisionalGuestStaff,
     date,
@@ -181,7 +182,11 @@ export function BookingSummaryPanel({ state }: BookingSummaryPanelProps) {
             <dd className="min-w-0 text-right font-medium text-[var(--cs-text)]">
               {groupBooking
                 ? "Assigned automatically on Save"
-                : selectedResource?.name ?? "First available room"}
+                : selectedResource
+                  ? selectedBed
+                    ? `${selectedResource.name} · Bed ${selectedBed.bedNumber}`
+                    : selectedResource.name
+                  : "First available room"}
             </dd>
           </div>
         ) : (

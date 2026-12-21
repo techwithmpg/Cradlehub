@@ -254,6 +254,7 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
     pendingInput?.customerRequestedTherapist ?? false
   );
   const [resourceId, setResourceId] = useState(initialResourceId);
+  const [resourceBedId, setResourceBedId] = useState("");
 
   // Availability & suggestions
   const [attendanceHint, setAttendanceHint] = useState<AttendanceQueueHint | null>(null);
@@ -278,6 +279,7 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
       (pendingInput?.attendees ?? []).map((guest) => [guest.id, guest.resourceId ?? ""])
     )
   );
+  const [guestResourceBedIds, setGuestResourceBedIds] = useState<Record<string, string>>({});
   const [availableTimeSlots, setAvailableTimeSlots] = useState<string[]>([]);
   const [roomSummary, setRoomSummary] = useState<CrmRoomCapacitySummary | null>(null);
   const [nextBestAlternatives, setNextBestAlternatives] = useState<CrmNextBestAlternative[]>([]);
@@ -556,6 +558,8 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
 
   const selectedStaff = staff.find((member) => member.id === staffId) ?? null;
   const selectedResource = resources.find((resource) => resource.id === resourceId) ?? null;
+  const selectedBed =
+    selectedResource?.beds?.find((bed) => bed.id === resourceBedId) ?? null;
 
   const selectedDriverRec = useMemo(
     () => (driverId ? (driverRecommendations.find((d) => d.staffId === driverId) ?? null) : null),
@@ -1302,6 +1306,7 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
     setPaymentMethod("");
     if (nextMode === "home_service") {
       setResourceId("");
+      setResourceBedId("");
     }
   }
 
@@ -1353,6 +1358,7 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
     ]);
     setActiveGuestId(customerRequestedTherapist ? firstAttendeeId : id);
     setResourceId("");
+    setResourceBedId("");
     setFieldErrors((current) => ({ ...current, service: undefined, staffId: undefined }));
   }
 
@@ -1786,6 +1792,7 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
             (attendee.id === firstAttendeeId ? staffId : guestSelectedStaffIds[attendee.id]) ||
             undefined,
           resourceId: guestResourceIds[attendee.id] || undefined,
+          resourceBedId: guestResourceBedIds[attendee.id] || undefined,
           startTime: guestStartTimes[attendee.id]
             ? normalizeClockTime(guestStartTimes[attendee.id]!)
             : undefined,
@@ -1807,6 +1814,8 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
         ? false
         : Boolean(staffId && customerRequestedTherapist),
       resourceId: isHomeService || groupBooking ? undefined : resourceId || undefined,
+      resourceBedId:
+        isHomeService || groupBooking || !resourceId ? undefined : resourceBedId || undefined,
       date,
       startTime: normalizeClockTime(time),
       type: (isHomeService ? "home_service" : "walkin") as "home_service" | "walkin",
@@ -2525,6 +2534,8 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
     setGuestStartTimes,
     guestResourceIds,
     setGuestResourceIds,
+    guestResourceBedIds,
+    setGuestResourceBedIds,
     setGuestSelectedStaffIds,
     // Context & identity
     formId,
@@ -2632,8 +2643,11 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
     setCustomerRequestedTherapist,
     resourceId,
     setResourceId,
+    resourceBedId,
+    setResourceBedId,
     selectedStaff,
     selectedResource,
+    selectedBed,
     providerAvailability,
     guestProviderAvailability,
     guestAvailabilityPending,

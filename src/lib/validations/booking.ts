@@ -174,6 +174,7 @@ const inhouseBookingFieldsSchema = z
             serviceLines: z.array(serviceLineRequestSchema).optional(),
             staffId: uuid.optional(),
             resourceId: uuid.optional(),
+            resourceBedId: uuid.optional().nullable(),
             startTime: timeStr.optional(),
           })
           .strict()
@@ -183,6 +184,7 @@ const inhouseBookingFieldsSchema = z
     staffId: uuid.optional(), // undefined = auto-assign by seniority
     customerRequestedTherapist: z.boolean().optional(),
     resourceId: uuid.optional().nullable(),
+    resourceBedId: uuid.optional().nullable(),
     date: anyDate,
     startTime: timeStr,
     type: z.enum(["walkin", "home_service"]).default("walkin"),

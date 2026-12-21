@@ -20,6 +20,7 @@ import {
   parseBookingTime,
   getCrmReservationClockPolicy,
 } from "@/lib/bookings/booking-clock-time";
+import { isVipRoomName } from "@/lib/bookings/booking-room-beds";
 import { validateBookingAgainstBranchRules } from "@/lib/queries/branch-booking-rules";
 import { checkHomeServiceDispatchConflict } from "@/lib/bookings/dispatch-conflict";
 import {
@@ -905,6 +906,10 @@ export async function executeInhouseBookingCreation(
     const resolvedStaffId = attendeeStaffIds[0]!;
 
     let resolvedResourceId = d.resourceId ?? null;
+    let resolvedResourceBedId =
+      deliveryType === "home_service" || groupBooking || !resolvedResourceId
+        ? null
+        : (d.resourceBedId ?? null);
 
     // ── Reuse pre-fetched catalog & branch_services rows (zero extra DB round-trip!) ──
     const combinedServicesResult = catalogServicesResult;
@@ -1142,6 +1147,7 @@ export async function executeInhouseBookingCreation(
 
     // The single-person room path remains unchanged; groups reserve capacity per attendee.
     let attendeeResourceIds: Array<string | null> = attendees.map(() => null);
+    let attendeeResourceBedIds: Array<string | null> = attendees.map(() => null);
     if (groupBooking && deliveryType !== "home_service") {
       if (d.resourceId) {
         return {
@@ -1174,6 +1180,12 @@ export async function executeInhouseBookingCreation(
       } else {
         attendeeResourceIds = allocated;
       }
+      attendeeResourceBedIds = attendees.map((_, index) => {
+        const chosenRes = d.attendees?.[index]?.resourceId;
+        const allocatedRes = attendeeResourceIds[index];
+        if (!chosenRes || allocatedRes !== chosenRes) return null;
+        return d.attendees?.[index]?.resourceBedId ?? null;
+      });
     }
     if (
       !groupBooking &&
@@ -1202,7 +1214,7 @@ export async function executeInhouseBookingCreation(
     if (!groupBooking && d.resourceId) {
       const { data: selectedResource, error: selectedResourceError } = await admin
         .from("branch_resources")
-        .select("id, type, is_active")
+        .select("id, name, type, capacity, is_active")
         .eq("id", d.resourceId)
         .eq("branch_id", resolvedBranchId)
         .eq("is_active", true)
@@ -1218,6 +1230,47 @@ export async function executeInhouseBookingCreation(
           correctiveAction: "Select Automatic room assignment or choose an active room.",
           retrySafety: "safe",
         };
+      }
+      if (isVipRoomName(selectedResource.name)) {
+        resolvedResourceBedId = null;
+      } else if (resolvedResourceBedId) {
+        const bedsClient = admin as unknown as {
+          from: (relation: "branch_resource_beds") => {
+            select: (columns: string) => {
+              eq: (
+                column: string,
+                value: string
+              ) => {
+                eq: (
+                  column: string,
+                  value: string
+                ) => {
+                  maybeSingle: () => Promise<{
+                    data: { id: string; resource_id: string; bed_number: number } | null;
+                  }>;
+                };
+              };
+            };
+          };
+        };
+        const { data: bedRow } = await bedsClient
+          .from("branch_resource_beds")
+          .select("id, resource_id, bed_number")
+          .eq("id", resolvedResourceBedId)
+          .eq("resource_id", selectedResource.id)
+          .maybeSingle();
+        const maxCap = Math.max(1, Number(selectedResource.capacity ?? 1));
+        if (!bedRow || bedRow.bed_number > maxCap) {
+          return {
+            ok: false,
+            code: "BOOKING_BED_INVALID_FOR_RESOURCE",
+            title: "Invalid bed selected",
+            message: "The selected bed does not belong to this treatment room.",
+            field: "resourceId",
+            correctiveAction: "Choose an active bed inside the selected room.",
+            retrySafety: "safe",
+          };
+        }
       }
       const eligibility = attendeeResourceEligibility[0];
       if (eligibility && !isEligibleTreatmentResource(selectedResource, eligibility)) {
@@ -1583,7 +1636,12 @@ export async function executeInhouseBookingCreation(
           line_sequence: serviceIndex + 1,
           service_id: serviceId,
           staff_id: attendeeStaffIds[attendeeIndex],
-          ...(groupBooking && { resource_id: attendeeResourceIds[attendeeIndex] }),
+          ...(groupBooking && {
+            resource_id: attendeeResourceIds[attendeeIndex],
+            ...(attendeeResourceBedIds[attendeeIndex]
+              ? { resource_bed_id: attendeeResourceBedIds[attendeeIndex] }
+              : {}),
+          }),
           start_time: currentStart,
           end_time: endTime,
           travel_buffer_mins:
@@ -1650,6 +1708,7 @@ export async function executeInhouseBookingCreation(
       p_options: {
         type: d.type,
         resource_id: groupBooking ? null : resolvedResourceId,
+        resource_bed_id: groupBooking ? null : resolvedResourceBedId,
         mark_arrived: d.markArrived ?? false,
         retroactive_execution: Boolean(d.allowPastStartTime),
         payment_received: paymentReceived,
@@ -1721,6 +1780,7 @@ export async function executeInhouseBookingCreation(
         "BOOKING_RESOURCE_TIME_CONFLICT",
         "BOOKING_BED_TIME_CONFLICT",
         "BOOKING_BED_NO_VERIFIED_SPACE",
+        "BOOKING_BED_INVALID_FOR_RESOURCE",
         "BOOKING_RESOURCE_INVALID_FOR_BRANCH",
         "BOOKING_END_TIME_MUST_BE_AFTER_START_TIME",
         "CASH_DRAWER_SESSION_REQUIRED",
@@ -1750,6 +1810,7 @@ export async function executeInhouseBookingCreation(
         code === "BOOKING_RESOURCE_TIME_CONFLICT" ||
         code === "BOOKING_BED_TIME_CONFLICT" ||
         code === "BOOKING_BED_NO_VERIFIED_SPACE" ||
+        code === "BOOKING_BED_INVALID_FOR_RESOURCE" ||
         code === "BOOKING_RESOURCE_INVALID_FOR_BRANCH"
       ) {
         title = "Treatment room conflict";
