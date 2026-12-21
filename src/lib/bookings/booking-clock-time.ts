@@ -124,7 +124,6 @@ export function getCrmReservationClockPolicy(params: {
   );
 
   const requested = parseBookingTime(params.startTime);
-  const opening = parseBookingTime(params.openingTime);
   const sameDay = params.date === branch.ymd;
   const currentMinute = Math.floor(branch.minutesIntoDay);
 
@@ -136,26 +135,22 @@ export function getCrmReservationClockPolicy(params: {
   }
 
   const requestedMinute = requested.value.minutesIntoDay;
+  const typingGraceMinutes = params.bookingMode === "walkin" ? 5 : 0;
   const isRetroactiveSameDay =
     Boolean(params.allowPastStartTime) &&
     sameDay &&
     requestedMinute <= currentMinute;
 
-  const atOpening =
-    opening.ok &&
-    requestedMinute === opening.value.minutesIntoDay;
-
   return {
     pastTime:
       params.date < branch.ymd ||
-      (!isRetroactiveSameDay && sameDay && requestedMinute < currentMinute),
+      (!isRetroactiveSameDay &&
+        sameDay &&
+        requestedMinute + typingGraceMinutes < currentMinute),
 
-    requireCurrentCheckIn:
-      params.bookingMode === "walkin" &&
-      sameDay &&
-      requestedMinute <= currentMinute &&
-      !atOpening &&
-      !(Boolean(params.allowPastStartTime) && requestedMinute < currentMinute),
+    // Attendance check-in never blocks CRM booking intake; checked-in staff are prioritized,
+    // and the optimizer / service-start workflow verifies attendance separately.
+    requireCurrentCheckIn: false,
   };
 }
 

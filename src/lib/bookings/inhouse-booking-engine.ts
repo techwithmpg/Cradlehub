@@ -1165,24 +1165,12 @@ export async function executeInhouseBookingCreation(
         preferredResourceIdsByWindow: attendees.map((_, index) => d.attendees?.[index]?.resourceId),
       });
       if (!allocated) {
-        if (d.allowPastStartTime) {
-          attendeeResourceIds = attendees.map(
-            (_, index) =>
-              d.attendees?.[index]?.resourceId ??
-              attendeeResourceEligibility[index]?.resourceIds[0] ??
-              null
-          );
-        } else {
-          return {
-            ok: false,
-            code: "RESOURCE_UNAVAILABLE",
-            title: "Treatment rooms unavailable",
-            message: "Not enough rooms are available for all guests.",
-            field: "resourceId",
-            correctiveAction: "Choose another start time or consider staggering the appointments.",
-            retrySafety: "safe",
-          };
-        }
+        attendeeResourceIds = attendees.map(
+          (_, index) =>
+            d.attendees?.[index]?.resourceId ??
+            attendeeResourceEligibility[index]?.resourceIds[0] ??
+            null
+        );
       } else {
         attendeeResourceIds = allocated;
       }
@@ -1202,31 +1190,11 @@ export async function executeInhouseBookingCreation(
       });
 
       if (!resolvedResourceId) {
-        const { count: activeResourceCount, error: resourceCountError } = await admin
-          .from("branch_resources")
-          .select("id", { count: "exact", head: true })
-          .eq("branch_id", resolvedBranchId)
-          .eq("is_active", true);
-
-        console.error("[CRM_BOOKING] room auto-assign failed", {
-          ...logContext,
-          activeResourceCount,
-          resourceCountError,
-        });
-
-        if (d.allowPastStartTime) {
-          resolvedResourceId = attendeeResourceEligibility[0]?.resourceIds[0] ?? null;
-        } else if (resourceCountError || (activeResourceCount ?? 0) > 0) {
-          return {
-            ok: false,
-            code: "RESOURCE_UNAVAILABLE",
-            title: "Treatment room unavailable",
-            message: "No room is available at the selected time.",
-            field: "resourceId",
-            correctiveAction: "Choose another start time when a treatment room is free.",
-            retrySafety: "safe",
-          };
-        }
+        // Automatic room allocation leaves resource_id unassigned if all compatible rooms are
+        // currently occupied so booking intake is never blocked; CRM/optimizer assigns room before start.
+        resolvedResourceId = d.allowPastStartTime
+          ? (attendeeResourceEligibility[0]?.resourceIds[0] ?? null)
+          : null;
       }
     }
 

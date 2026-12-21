@@ -1,7 +1,6 @@
 "use client";
 
 import { AlertTriangle, Check, Loader2, RotateCcw } from "lucide-react";
-import { cn } from "@/lib/utils";
 import type { BookingModalStateHandle } from "./use-booking-modal-state";
 
 type BookingModalFooterProps = {
@@ -172,13 +171,6 @@ export function BookingModalFooter({ state }: BookingModalFooterProps) {
         </div>
       ) : null}
 
-      {state.intakeFirst ? (
-        <p className="text-xs text-[var(--cs-text-muted)]">
-          Receive the client now, even if staff, rooms or drivers are unavailable.
-          The request stays pending until arrangements are confirmed. No payment or reservation is recorded by intake.
-        </p>
-      ) : null}
-
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="text-xs text-[var(--cs-text-muted)]">
           <span>
@@ -201,14 +193,9 @@ export function BookingModalFooter({ state }: BookingModalFooterProps) {
                 Boolean(unresolvedSubmission)
               }
               onClick={() => void state.savePendingRequest()}
-              className={cn(
-                "inline-flex h-9 items-center rounded-lg px-3 text-xs font-semibold disabled:opacity-55",
-                state.intakeFirst && !state.paymentReceived
-                  ? "bg-[#1F4E33] text-white shadow-xs hover:bg-[#173c27]"
-                  : "border border-[var(--cs-border)]"
-              )}
+              className="inline-flex h-9 items-center rounded-lg border border-[var(--cs-border)] bg-[var(--cs-surface)] px-3 text-xs font-semibold text-[var(--cs-text)] transition hover:bg-[var(--cs-surface-warm)] disabled:opacity-55"
             >
-              {state.intakeFirst ? "Receive client" : "Save request · arrange later"}
+              Save request · arrange later
             </button>
           ) : null}
           <button
@@ -231,12 +218,7 @@ export function BookingModalFooter({ state }: BookingModalFooterProps) {
               Boolean(pendingDriverRetry)
             }
             onClick={() => void submit()}
-            className={cn(
-              "inline-flex h-9 items-center justify-center gap-1.5 rounded-lg px-4 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-55",
-              state.intakeFirst && !state.paymentReceived
-                ? "border border-[var(--cs-border)] bg-[var(--cs-surface)] text-[var(--cs-text)]"
-                : "bg-[#1F4E33] text-white shadow-xs hover:bg-[#173c27]"
-            )}
+            className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-[#1F4E33] px-4 text-xs font-semibold text-white shadow-xs transition hover:bg-[#173c27] disabled:cursor-not-allowed disabled:opacity-55"
           >
             {isSaving || slotChecking || loadingCustomerIdentity ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />

@@ -706,19 +706,12 @@ export async function resolveExactCrmBookingTime(params: {
         (row) => row.status === "checked_in" && !row.checked_out_at
       );
       const checkedOut = !checkedIn && staffCheckins.some((row) => Boolean(row.checked_out_at));
-      const extensionRequired = Boolean(
-        scheduleMatch &&
-        (scheduleMatch.overtimeMinutes > 0 ||
-          scheduleMatch.operationalOvertimeMinutes > 0 ||
-          scheduleMatch.operationalStartsBeforeShift)
-      );
       const availableAtTime =
         !outsideHoursReason &&
         !pastTime &&
         !overrideBlocked &&
         scheduledAtTime &&
         !dateBoundaryUnsupported &&
-        !extensionRequired &&
         conflict === null;
       const selectable = isExactCrmProviderSelectable({
         availableAtTime,
@@ -749,10 +742,6 @@ export async function resolveExactCrmBookingTime(params: {
       } else if (dateBoundaryUnsupported) {
         reasonCode = "date_boundary_unsupported";
         statusLabel = "Booking or Home Service travel crosses midnight";
-      } else if (extensionRequired) {
-        reasonCode = "schedule_extension_required";
-        statusLabel =
-          "An authorized schedule extension is required for the full service and travel window";
       } else if (conflict) {
         reasonCode = "booking_conflict";
         statusLabel = `Busy until ${conflict.nextAvailableAt}`;

@@ -97,7 +97,17 @@ describe("CRM retroactive / already-started booking policy & timer integration",
       now,
     });
     expect(normalPast.pastTime).toBe(true);
-    expect(normalPast.requireCurrentCheckIn).toBe(true);
+    expect(normalPast.requireCurrentCheckIn).toBe(false);
+
+    // 3-minute walk-in modal typing delay stays valid without tripping pastTime
+    const withinTypingGrace = getCrmReservationClockPolicy({
+      date: "2026-12-21",
+      startTime: "17:17:00",
+      bookingMode: "walkin",
+      openingTime: "10:00:00",
+      now,
+    });
+    expect(withinTypingGrace.pastTime).toBe(false);
 
     const retroactiveSameDay = getCrmReservationClockPolicy({
       date: "2026-12-21",
