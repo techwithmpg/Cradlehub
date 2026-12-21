@@ -16,7 +16,6 @@ import {
   Sparkles,
   UserRound,
   MapPin,
-  MoreHorizontal,
   Leaf,
   Flower2,
 } from "lucide-react";
@@ -39,7 +38,6 @@ import { formatTime12h } from "@/lib/utils/time-format";
 import {
   crmStartServiceAction,
 } from "@/app/(dashboard)/crm/bookings/actions";
-import { AnimatedSessionTimer } from "./animated-session-timer";
 import { BookingsModalStack, type BookingModalState } from "./bookings-modal-stack";
 import { BookingSourceSwitch } from "./booking-source-switch";
 import {
@@ -393,7 +391,6 @@ export function CrmBookingsOperationsGrid({
   const [roomFilter, setRoomFilter] = useState("all");
   const [sort, setSort] = useState("asc");
   const [mode, setMode] = useState<"individual" | "grouped">("individual");
-  const [expanded, setExpanded] = useState<string | null>(null);
   const [modal, setModal] = useState<BookingModalState>(null);
   const groups = useMemo(() => groupCrmBookings(bookings, true), [bookings]);
   const reconciledModal = useMemo<BookingModalState>(() => {
@@ -478,7 +475,6 @@ export function CrmBookingsOperationsGrid({
 
   function chooseTab(next: Tab) {
     setTab(next);
-    setExpanded(null);
     const params = new URLSearchParams(window.location.search);
     if (next === "today") params.delete("tab");
     else params.set("tab", next === "in_service" ? "active" : next);
@@ -705,7 +701,6 @@ export function CrmBookingsOperationsGrid({
                     aria-pressed={mode === item}
                     onClick={() => {
                       setMode(item);
-                      setExpanded(null);
                     }}
                     className={`min-h-8 rounded-md px-3 text-xs font-semibold ${mode === item ? "bg-emerald-50 text-emerald-900" : "text-neutral-600"}`}
                   >
@@ -756,27 +751,21 @@ export function CrmBookingsOperationsGrid({
                       Status
                     </th>
                     <th scope="col" className="w-10">
-                      <span className="sr-only">Expand</span>
+                      <span className="sr-only">Details</span>
                     </th>
                   </tr>
                 </thead>
                 <tbody>
                   {entries.map(({ group, line, grouped }) => {
                     const id = grouped ? group.displayId : line.id;
-                    const open = expanded === id;
                     const service = firstBookingRelation(line.services);
                     const therapist = firstBookingRelation(line.staff);
                     const room = firstBookingRelation(line.branch_resources);
-                    const payment = getBookingPaymentDisplayState(group.payment, line);
                     return (
                       <FragmentRow
                         key={id}
                         entry={{ group, line, grouped }}
-                        open={open}
                         selected={selectedId === line.id}
-                        paymentLabel={payment.label}
-                        onSelect={() => selectLine(line.id)}
-                        onToggle={() => setExpanded(open ? null : id)}
                         onDetails={() => openDetails(group, line)}
                         customer={grouped ? group.organizerName : recipient(line)}
                         service={
@@ -806,7 +795,6 @@ export function CrmBookingsOperationsGrid({
             <div className="divide-y divide-neutral-100 md:hidden">
               {entries.map(({ group, line, grouped }) => {
                 const id = grouped ? group.displayId : line.id;
-                const open = expanded === id;
                 const partyIdentity = party(line);
                 const customer = grouped ? group.organizerName : partyIdentity.serviceFor;
                 const guests = [...new Set(group.lines.map(recipient))];
@@ -819,8 +807,13 @@ export function CrmBookingsOperationsGrid({
                 const room = grouped
                   ? "Multiple"
                   : firstBookingRelation(line.branch_resources)?.name || "Unassigned";
+                const selected = selectedId === line.id;
                 return (
-                  <article key={id} className={open ? "bg-amber-50/40 p-3" : "p-3"}>
+                  <article
+                    key={id}
+                    onClick={() => openDetails(group, line)}
+                    className={`cursor-pointer p-3 transition-colors ${selected ? "bg-amber-50/40" : "hover:bg-neutral-50"}`}
+                  >
                     <div className="flex items-start gap-3">
                       <div className="min-w-0 flex-1">
                         <p className="text-xs font-semibold text-neutral-600">
@@ -829,7 +822,10 @@ export function CrmBookingsOperationsGrid({
                         </p>
                         <button
                           type="button"
-                          onClick={() => openDetails(group, line)}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            openDetails(group, line);
+                          }}
                           className="mt-1 text-left font-bold text-neutral-950 underline-offset-2 hover:underline"
                         >
                           {customer}
@@ -849,62 +845,19 @@ export function CrmBookingsOperationsGrid({
                       </div>
                       <button
                         type="button"
-                        onClick={() => setExpanded(open ? null : id)}
-                        aria-expanded={open}
-                        aria-label={
-                          open ? `Collapse ${customer} preview` : `Expand ${customer} preview`
-                        }
-                        className="grid size-10 shrink-0 place-items-center rounded-lg border border-neutral-200 bg-white focus-visible:outline-2 focus-visible:outline-emerald-700"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          openDetails(group, line);
+                        }}
+                        aria-label={`View details for ${customer}`}
+                        className="grid size-10 shrink-0 place-items-center rounded-lg border border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-50 focus-visible:outline-2 focus-visible:outline-emerald-700"
                       >
-                        <ChevronDown className={`size-4 ${open ? "rotate-180" : ""}`} />
+                        <ChevronRight className="size-4" />
                       </button>
                     </div>
                     <div className="mt-3">
                       <Status line={line} />
                     </div>
-                    {open && (
-                      <section
-                        aria-label={`Service summary for ${customer}`}
-                        className="mt-3 rounded-xl border border-emerald-200 bg-white p-3"
-                      >
-                        <div className="flex items-center gap-4">
-                          {resolveBookingLifecycleState(line) === "in_service" ||
-                          resolveBookingLifecycleState(line) === "completed" ? (
-                            <AnimatedSessionTimer
-                              session={{
-                                ...line,
-                                durationMinutes: getBookingDurationMinutes(line),
-                              }}
-                            />
-                          ) : (
-                            <span className="grid size-16 shrink-0 place-items-center rounded-full border-4 border-emerald-200 text-center text-[11px] font-semibold text-emerald-900">
-                              Not started
-                            </span>
-                          )}
-                          <dl className="space-y-1 text-xs">
-                            <div>
-                              <dt className="text-neutral-500">Planned duration</dt>
-                              <dd className="font-semibold">
-                                {getBookingDurationMinutes(line)} min
-                              </dd>
-                            </div>
-                            <div>
-                              <dt className="text-neutral-500">Payment</dt>
-                              <dd className="font-semibold">
-                                {getBookingPaymentDisplayState(group.payment, line).label}
-                              </dd>
-                            </div>
-                          </dl>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => openDetails(group, line)}
-                          className="mt-3 min-h-10 w-full rounded-lg bg-emerald-800 px-4 text-sm font-semibold text-white"
-                        >
-                          View Details
-                        </button>
-                      </section>
-                    )}
                   </article>
                 );
               })}
@@ -931,11 +884,7 @@ export function CrmBookingsOperationsGrid({
 
 function FragmentRow({
   entry,
-  open,
   selected,
-  paymentLabel,
-  onSelect,
-  onToggle,
   onDetails,
   customer,
   service,
@@ -943,11 +892,7 @@ function FragmentRow({
   room,
 }: {
   entry: Entry;
-  open: boolean;
   selected: boolean;
-  paymentLabel: string;
-  onSelect: () => void;
-  onToggle: () => void;
   onDetails: () => void;
   customer: string;
   service: string;
@@ -956,188 +901,127 @@ function FragmentRow({
 }) {
   const { line, grouped } = entry;
   return (
-    <>
-      <tr
-        aria-selected={selected}
-        tabIndex={0}
-        onClick={onSelect}
-        onKeyDown={(event) => {
-          if (event.key === "Enter" || event.key === " ") {
-            event.preventDefault();
-            onSelect();
-          }
-        }}
-        className={`border-t border-neutral-100 ${open || selected ? "bg-amber-50/50" : "hover:bg-neutral-50"}`}
-      >
-        <td className="whitespace-nowrap px-3 py-3 font-medium">
-          {formatTime12h(line.start_time)}
-        </td>
-        <td className="min-w-0 px-3 py-3">
-          <div className="flex items-center gap-2.5">
-            <span
-              aria-hidden="true"
-              className="grid size-9 shrink-0 place-items-center rounded-full bg-[#E6EFE0] text-xs font-semibold text-[#174B36]"
-            >
-              {customer.trim().split(/\s+/).slice(0, 2).map(p => p[0]?.toUpperCase()).join("")}
-            </span>
-            <div className="min-w-0 flex-1">
-          <button
-            type="button"
-            onClick={onDetails}
-            title={customer}
-            className="block w-full whitespace-normal break-words text-left font-semibold leading-relaxed text-neutral-950 hover:text-emerald-800 hover:underline focus-visible:outline-2 focus-visible:outline-emerald-700"
+    <tr
+      aria-selected={selected}
+      tabIndex={0}
+      onClick={onDetails}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          onDetails();
+        }
+      }}
+      className={`cursor-pointer border-t border-neutral-100 transition-colors ${selected ? "bg-amber-50/50 hover:bg-amber-50/80" : "hover:bg-neutral-50"}`}
+    >
+      <td className="whitespace-nowrap px-3 py-3 font-medium">
+        {formatTime12h(line.start_time)}
+      </td>
+      <td className="min-w-0 px-3 py-3">
+        <div className="flex items-center gap-2.5">
+          <span
+            aria-hidden="true"
+            className="grid size-9 shrink-0 place-items-center rounded-full bg-[#E6EFE0] text-xs font-semibold text-[#174B36]"
           >
-            {customer}
-          </button>
-          {grouped ? (
-            <p
-              className="whitespace-normal break-words leading-relaxed text-[11px] text-neutral-600"
-              title={entry.group.lines.map(recipient).join(", ")}
+            {customer.trim().split(/\s+/).slice(0, 2).map(p => p[0]?.toUpperCase()).join("")}
+          </span>
+          <div className="min-w-0 flex-1">
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                onDetails();
+              }}
+              title={customer}
+              className="block w-full whitespace-normal break-words text-left font-semibold leading-relaxed text-neutral-950 hover:text-emerald-800 hover:underline focus-visible:outline-2 focus-visible:outline-emerald-700"
             >
-              Booked by · Group · {entry.group.lines.length} services ·{" "}
-              {entry.group.lines
-                .map(recipient)
-                .filter((name, i, arr) => arr.indexOf(name) === i)
-                .join(", ")}
-            </p>
-          ) : (
-            <p
-              className="whitespace-normal break-words leading-relaxed text-[11px] text-neutral-600"
-              title={party(line).bookedBy ?? undefined}
-            >
-              {party(line).roleLabel} · Booked by {party(line).bookedBy ?? "Not recorded"}
-            </p>
-          )}
-          {entry.group.orderNumber && (
-            <p className="whitespace-normal break-words leading-relaxed text-[10px] text-neutral-500">
-              Order {entry.group.orderNumber}
-            </p>
-          )}
-            </div>
-          </div>
-        </td>
-        <td
-          className="whitespace-normal break-words px-3 py-3 text-sm leading-relaxed text-neutral-700"
-          title={service}
-        >
-          <div className="flex items-center gap-2.5">
-            {service.toLowerCase().includes("facial") ? (
-              <Flower2 className="size-5 shrink-0 text-[#27844F]" />
-            ) : service.toLowerCase().includes("massage") ? (
-              <Leaf className="size-5 shrink-0 text-[#27844F]" />
-            ) : (
-              <Sparkles className="size-5 shrink-0 text-[#27844F]" />
-            )}
-            <div className="min-w-0">
-              <p className="font-semibold text-neutral-950">
-                {grouped ? service : service.replace(/\s*\(\d+ min\)$/, "")}
+              {customer}
+            </button>
+            {grouped ? (
+              <p
+                className="whitespace-normal break-words leading-relaxed text-[11px] text-neutral-600"
+                title={entry.group.lines.map(recipient).join(", ")}
+              >
+                Booked by · Group · {entry.group.lines.length} services ·{" "}
+                {entry.group.lines
+                  .map(recipient)
+                  .filter((name, i, arr) => arr.indexOf(name) === i)
+                  .join(", ")}
               </p>
-              {!grouped && (
-                <p className="text-xs text-neutral-500">
-                  {getBookingDurationMinutes(line)} min
-                </p>
-              )}
-            </div>
+            ) : (
+              <p
+                className="whitespace-normal break-words leading-relaxed text-[11px] text-neutral-600"
+                title={party(line).bookedBy ?? undefined}
+              >
+                {party(line).roleLabel} · Booked by {party(line).bookedBy ?? "Not recorded"}
+              </p>
+            )}
+            {entry.group.orderNumber && (
+              <p className="whitespace-normal break-words leading-relaxed text-[10px] text-neutral-500">
+                Order {entry.group.orderNumber}
+              </p>
+            )}
           </div>
-        </td>
-        <td
-          className="whitespace-normal break-words px-3 py-3 text-sm leading-relaxed text-neutral-700"
-          title={therapist}
+        </div>
+      </td>
+      <td
+        className="whitespace-normal break-words px-3 py-3 text-sm leading-relaxed text-neutral-700"
+        title={service}
+      >
+        <div className="flex items-center gap-2.5">
+          {service.toLowerCase().includes("facial") ? (
+            <Flower2 className="size-5 shrink-0 text-[#27844F]" />
+          ) : service.toLowerCase().includes("massage") ? (
+            <Leaf className="size-5 shrink-0 text-[#27844F]" />
+          ) : (
+            <Sparkles className="size-5 shrink-0 text-[#27844F]" />
+          )}
+          <div className="min-w-0">
+            <p className="font-semibold text-neutral-950">
+              {grouped ? service : service.replace(/\s*\(\d+ min\)$/, "")}
+            </p>
+            {!grouped && (
+              <p className="text-xs text-neutral-500">
+                {getBookingDurationMinutes(line)} min
+              </p>
+            )}
+          </div>
+        </div>
+      </td>
+      <td
+        className="whitespace-normal break-words px-3 py-3 text-sm leading-relaxed text-neutral-700"
+        title={therapist}
+      >
+        <div className="flex items-center gap-2">
+          <UserRound className="size-4 shrink-0 text-neutral-600" />
+          <span>{therapist}</span>
+        </div>
+      </td>
+      <td
+        className="whitespace-normal break-words px-3 py-3 text-sm leading-relaxed text-neutral-700"
+        title={room}
+      >
+        <div className="flex items-center gap-2">
+          <MapPin className="size-4 shrink-0 text-neutral-600" />
+          <span>{room}</span>
+        </div>
+      </td>
+      <td className="px-3 py-3">
+        <Status line={line} />
+      </td>
+      <td className="pr-3">
+        <button
+          type="button"
+          onClick={(event) => {
+            event.stopPropagation();
+            onDetails();
+          }}
+          aria-label={`View details for ${customer}`}
+          title="Open booking details"
+          className="grid size-9 place-items-center rounded-lg text-neutral-600 hover:bg-neutral-100 hover:text-neutral-950 focus-visible:outline-2 focus-visible:outline-emerald-700"
         >
-          <div className="flex items-center gap-2">
-            <UserRound className="size-4 shrink-0 text-neutral-600" />
-            <span>{therapist}</span>
-          </div>
-        </td>
-        <td
-          className="whitespace-normal break-words px-3 py-3 text-sm leading-relaxed text-neutral-700"
-          title={room}
-        >
-          <div className="flex items-center gap-2">
-            <MapPin className="size-4 shrink-0 text-neutral-600" />
-            <span>{room}</span>
-          </div>
-        </td>
-        <td className="px-3 py-3">
-          <Status line={line} />
-        </td>
-        <td className="pr-3">
-          <button
-            type="button"
-            onClick={onToggle}
-            aria-expanded={open}
-            aria-label={open ? `Collapse ${customer} preview` : `Expand ${customer} preview`}
-            className="grid size-9 place-items-center rounded-lg hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-emerald-700"
-          >
-            <MoreHorizontal className="size-5" />
-          </button>
-        </td>
-      </tr>
-      {open && (
-        <tr className="border-t border-amber-100 bg-amber-50/40">
-          <td colSpan={7} className="p-2">
-            <section
-              aria-label={`Service summary for ${customer}`}
-              className="grid gap-3 rounded-xl border border-emerald-200 bg-white p-3 shadow-sm md:grid-cols-[minmax(230px,0.8fr)_minmax(0,1.2fr)]"
-            >
-              <div className="flex items-center gap-4 rounded-lg bg-emerald-50/60 p-3">
-                {resolveBookingLifecycleState(line) === "in_service" ||
-                resolveBookingLifecycleState(line) === "completed" ? (
-                  <AnimatedSessionTimer
-                    session={{ ...line, durationMinutes: getBookingDurationMinutes(line) }}
-                  />
-                ) : (
-                  <span className="grid size-20 shrink-0 place-items-center rounded-full border-4 border-emerald-200 text-center text-xs font-semibold text-emerald-900">
-                    Not started
-                  </span>
-                )}
-                <dl className="space-y-2 text-xs">
-                  <div>
-                    <dt className="text-neutral-500">Scheduled</dt>
-                    <dd className="font-semibold">{formatTime12h(line.start_time)}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-neutral-500">Planned duration</dt>
-                    <dd className="font-semibold">{getBookingDurationMinutes(line)} min</dd>
-                  </div>
-                </dl>
-              </div>
-              <div className="min-w-0 p-2">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-100 pb-2">
-                  <h3 className="font-bold text-neutral-950">{service}</h3>
-                  <Status line={line} />
-                </div>
-                <dl className="grid gap-2 py-3 text-xs sm:grid-cols-3">
-                  <div>
-                    <dt className="text-neutral-500">Therapist</dt>
-                    <dd className="font-semibold">{therapist}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-neutral-500">Room</dt>
-                    <dd className="font-semibold">{room}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-neutral-500">Payment</dt>
-                    <dd className="font-semibold">{paymentLabel}</dd>
-                  </div>
-                </dl>
-                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-neutral-100 pt-3">
-                  <p className="text-xs text-neutral-500">
-                    Detailed editing and booking history are in Booking Details.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={onDetails}
-                    className="min-h-9 rounded-lg border border-emerald-700 px-4 text-xs font-semibold text-emerald-800 hover:bg-emerald-50"
-                  >
-                    View Details
-                  </button>
-                </div>
-              </div>
-            </section>
-          </td>
-        </tr>
-      )}
-    </>
+          <ChevronRight className="size-4" />
+        </button>
+      </td>
+    </tr>
   );
 }

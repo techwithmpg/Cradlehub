@@ -258,18 +258,24 @@ describe("Horizontal Bookings Workspace & Quick Edit Integration", () => {
     expect(screen.getByRole("complementary", { name: "Service Actions" })).toBeTruthy();
     expect(screen.getByText("Arrived — Waiting")).toBeTruthy();
 
-    fireEvent.click(screen.getAllByRole("button", { name: "Expand Elena Navarro preview" })[0]!);
-    expect(
-      screen.getAllByRole("region", { name: "Service summary for Elena Navarro" }).length
-    ).toBeGreaterThan(0);
-    expect(screen.queryByLabelText("Booking date")).toBeNull();
-    fireEvent.click(screen.getAllByRole("button", { name: "View Details" })[0]!);
+    expect(screen.queryByRole("region", { name: "Service summary for Elena Navarro" })).toBeNull();
+
+    const row = screen.getAllByRole("button", { name: "Elena Navarro" })[0]!.closest("tr")!;
+    fireEvent.click(row);
+
+    expect(screen.queryByRole("region", { name: "Service summary for Elena Navarro" })).toBeNull();
     expect(screen.getByRole("dialog")).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Booking Details" })).toBeTruthy();
     expect(screen.getByLabelText("Booking date")).toBeTruthy();
+    expect(screen.getByLabelText("Booking time")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Start Service" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Customer Profile" })).toBeTruthy();
     expect(mocks.crmStartServiceAction).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(document.activeElement || row, { key: "Escape" });
+    fireEvent.click(screen.getAllByRole("button", { name: "View details for Elena Navarro" })[0]!);
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Booking Details" })).toBeTruthy();
   });
 
   it("filters CRM grid rows without changing booking records", () => {

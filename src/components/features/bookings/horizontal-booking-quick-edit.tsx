@@ -557,14 +557,14 @@ export function HorizontalBookingQuickEdit({
       ) : null}
 
       {/* Grid Fields matching approved design */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(270px,1.45fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)]">
         {/* Date & Time */}
         <div>
           <label className="block text-xs font-medium text-neutral-600 mb-1">
             Date & Time
           </label>
           <div className="flex items-center gap-1.5">
-            <div className="relative flex-1">
+            <div className="relative min-w-[132px] flex-1">
               <CalendarDays className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-neutral-400 pointer-events-none" />
               <input
                 type="date"
@@ -575,7 +575,7 @@ export function HorizontalBookingQuickEdit({
                 className="h-9 w-full rounded-lg border border-neutral-200 bg-white pl-8 pr-2 text-xs text-neutral-800 focus:border-[#006044] focus:outline-none focus:ring-1 focus:ring-[#006044] disabled:cursor-not-allowed disabled:bg-neutral-50 disabled:text-neutral-500"
               />
             </div>
-            <div className="relative w-28">
+            <div className="relative w-32 shrink-0">
               <Clock className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-neutral-400 pointer-events-none" />
               <input
                 type="time"
