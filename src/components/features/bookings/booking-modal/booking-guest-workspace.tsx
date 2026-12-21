@@ -718,7 +718,7 @@ export function BookingGuestWorkspace({ state }: BookingGuestWorkspaceProps) {
                           <option
                             key={provider.staffId}
                             value={provider.staffId}
-                            disabled={!provider.selectable}
+                            disabled={!allowPastStartTime && !provider.selectable}
                           >
                             {provider.nickname || provider.fullName}
                             {provider.recommended
@@ -748,7 +748,9 @@ export function BookingGuestWorkspace({ state }: BookingGuestWorkspaceProps) {
                     </p>
                   ) : null}
 
-                  {therapistAvailabilityMessage && therapistAvailabilityStatus !== "ready" ? (
+                  {!allowPastStartTime &&
+                  therapistAvailabilityMessage &&
+                  therapistAvailabilityStatus !== "ready" ? (
                     <div
                       className={cn(
                         "mt-1 flex flex-wrap items-center gap-2 text-[11px]",
@@ -759,7 +761,6 @@ export function BookingGuestWorkspace({ state }: BookingGuestWorkspaceProps) {
                     >
                       <span>{therapistAvailabilityMessage}</span>
                       {!isReschedule &&
-                      !allowPastStartTime &&
                       date === todayBranchYmd() &&
                       therapistAvailabilityMessage.toLowerCase().includes("already passed") ? (
                         <button

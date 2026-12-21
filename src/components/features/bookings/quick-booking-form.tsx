@@ -1918,7 +1918,7 @@ export function QuickBookingForm({
     }
     setFormDiagnostic(null);
 
-    if (!groupBooking) {
+    if (!allowPastStartTime && !groupBooking) {
       setSlotChecking(true);
       let availability: CrmAvailabilityResponse;
       try {
@@ -1951,7 +1951,7 @@ export function QuickBookingForm({
         });
         return;
       }
-    } else {
+    } else if (!allowPastStartTime && groupBooking) {
       setSlotChecking(true);
       try {
         const guestResults = await Promise.all(
@@ -2628,7 +2628,7 @@ export function QuickBookingForm({
                       <option
                         key={provider.staffId}
                         value={provider.staffId}
-                        disabled={!provider.selectable}
+                        disabled={!allowPastStartTime && !provider.selectable}
                       >
                         {provider.nickname || provider.fullName} · {provider.statusLabel}
                       </option>

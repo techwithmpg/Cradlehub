@@ -635,7 +635,7 @@ export async function executeInhouseBookingCreation(
       startTime,
     });
 
-    if (!rulesCheck.ok) {
+    if (!rulesCheck.ok && !(d.allowPastStartTime && rulesCheck.code === "OPERATING_HOURS_VIOLATION")) {
       console.error("[CRM_BOOKING] branch rules failed", { ...logContext, rulesCheck });
       const isPast = rulesCheck.code === "PAST_DATE" || rulesCheck.message.includes("passed");
       return {
@@ -716,41 +716,58 @@ export async function executeInhouseBookingCreation(
       (_, index) => d.attendees?.[index]?.startTime ?? startTime
     );
     if (groupBooking) {
-      const assignments = await assignTherapistsForOrder({
-        branchId: resolvedBranchId,
-        date: d.date,
-        startTime,
-        deliveryMode: deliveryType,
-        preferredStaffId: d.staffId,
-        crmBookingMode,
-        allowPastStartTime: Boolean(d.allowPastStartTime),
-        requireStaffServiceAssignment: true,
-        requireCurrentCheckIn: getCrmReservationClockPolicy({
+      try {
+        const assignments = await assignTherapistsForOrder({
+          branchId: resolvedBranchId,
           date: d.date,
           startTime,
-          bookingMode: crmBookingMode,
-          openingTime: rulesCheck.rules.inSpaStartTime ?? "00:00:00",
+          deliveryMode: deliveryType,
+          preferredStaffId: d.staffId,
+          crmBookingMode,
           allowPastStartTime: Boolean(d.allowPastStartTime),
-        }).requireCurrentCheckIn,
-        travelBufferMins:
-          deliveryType === "home_service"
-            ? (d.travelBufferMins ?? rulesCheck.rules.travelBufferMins)
-            : 0,
-        attendees: attendees.map((attendee, index) => ({
-          id: attendee.id,
-          serviceIds: attendee.serviceIds,
-          selectedDurationMinutes: attendeeQuotes[index]!.map(
-            (quote) => quote.selectedDurationMinutes
-          ),
-          startTime: attendeeStartTimes[index],
-          staffId: d.attendees?.[index]?.staffId,
-        })),
-      });
-      attendeeStaffIds = attendees.map((attendee) => {
-        const assignment = assignments.find((item) => item.attendeeId === attendee.id);
-        if (!assignment) throw new SlotUnavailableError();
-        return assignment.staffId;
-      });
+          requireStaffServiceAssignment: true,
+          requireCurrentCheckIn: getCrmReservationClockPolicy({
+            date: d.date,
+            startTime,
+            bookingMode: crmBookingMode,
+            openingTime: rulesCheck.rules.inSpaStartTime ?? "00:00:00",
+            allowPastStartTime: Boolean(d.allowPastStartTime),
+          }).requireCurrentCheckIn,
+          travelBufferMins:
+            deliveryType === "home_service"
+              ? (d.travelBufferMins ?? rulesCheck.rules.travelBufferMins)
+              : 0,
+          attendees: attendees.map((attendee, index) => ({
+            id: attendee.id,
+            serviceIds: attendee.serviceIds,
+            selectedDurationMinutes: attendeeQuotes[index]!.map(
+              (quote) => quote.selectedDurationMinutes
+            ),
+            startTime: attendeeStartTimes[index],
+            staffId: d.attendees?.[index]?.staffId,
+          })),
+        });
+        attendeeStaffIds = attendees.map((attendee) => {
+          const assignment = assignments.find((item) => item.attendeeId === attendee.id);
+          if (!assignment) throw new SlotUnavailableError();
+          return assignment.staffId;
+        });
+      } catch (groupAllocErr) {
+        if (!d.allowPastStartTime) throw groupAllocErr;
+        const { data: branchStaffRows } = await admin
+          .from("staff")
+          .select("id")
+          .eq("branch_id", resolvedBranchId)
+          .eq("is_active", true)
+          .limit(20);
+        const fallbackPool = (branchStaffRows ?? []).map((row) => row.id);
+        attendeeStaffIds = attendees.map((attendee, index) => {
+          const explicit =
+            d.attendees?.[index]?.staffId ?? (index === 0 ? d.staffId : undefined);
+          return explicit ?? fallbackPool[index % Math.max(1, fallbackPool.length)] ?? "";
+        });
+        if (attendeeStaffIds.some((id) => !id)) throw groupAllocErr;
+      }
       availabilityWarning = requiresManualArrangement
         ? "Manual arrangement required: confirm every participant, provider, room, and time before finalizing."
         : undefined;
@@ -771,74 +788,107 @@ export async function executeInhouseBookingCreation(
             : 0,
       });
       if (!exactAvailability.available) {
-        let code = "EXACT_TIME_UNAVAILABLE";
-        let title = "Time unavailable";
-        let field: BookingFailureDiagnostics["field"] = "time";
-        let correctiveAction = "Choose another available start time.";
+        if (d.allowPastStartTime) {
+          const fallbackProvider =
+            (d.staffId
+              ? exactAvailability.providers.find((provider) => provider.staffId === d.staffId)
+              : exactAvailability.providers.find((provider) => provider.selectable)) ??
+            exactAvailability.providers[0];
+          let resolvedFallbackStaffId = d.staffId ?? fallbackProvider?.staffId;
+          if (!resolvedFallbackStaffId) {
+            const { data: anyActiveStaff } = await admin
+              .from("staff")
+              .select("id")
+              .eq("branch_id", resolvedBranchId)
+              .eq("is_active", true)
+              .limit(1)
+              .maybeSingle();
+            resolvedFallbackStaffId = anyActiveStaff?.id;
+          }
+          if (!resolvedFallbackStaffId) {
+            return {
+              ok: false,
+              code: "NO_STAFF_CONFIGURED",
+              title: "No staff available",
+              message: "Select an active therapist to record this booking.",
+              field: "staffId",
+              correctiveAction: "Select an active staff member at this branch.",
+              retrySafety: "safe",
+            };
+          }
+          selectedExactProvider = fallbackProvider;
+          attendeeStaffIds = [resolvedFallbackStaffId];
+        } else {
+          let code = "EXACT_TIME_UNAVAILABLE";
+          let title = "Time unavailable";
+          let field: BookingFailureDiagnostics["field"] = "time";
+          let correctiveAction = "Choose another available start time.";
 
-        if (exactAvailability.reasonCode === "outside_in_spa_hours") {
-          code = "OPERATING_HOURS_VIOLATION";
-          title = "Outside operating hours";
-          correctiveAction = "Select a start time within branch in-spa operating hours.";
-        } else if (exactAvailability.reasonCode === "outside_home_service_hours") {
-          code = "OPERATING_HOURS_VIOLATION";
-          title = "Outside home service hours";
-          correctiveAction = "Select a start time within home service dispatch hours.";
-        } else if (exactAvailability.reasonCode === "past_time") {
-          code = "PAST_TIME_PROHIBITED";
-          title = "Selected time has passed";
-          correctiveAction = "Choose a future time.";
-        } else if (exactAvailability.reasonCode === "missing_service_capability") {
-          code = "MISSING_SERVICE_CAPABILITY";
-          title = "Therapist qualification mismatch";
-          field = "staffId";
-          correctiveAction = "Choose an available qualified therapist or select Automatic.";
-        } else if (exactAvailability.reasonCode === "blocked_by_booking") {
-          code = "THERAPIST_BOOKING_CONFLICT";
-          title = "Therapist already booked";
-          field = "staffId";
-          correctiveAction = "Choose another therapist or select a different start time.";
-        } else if (exactAvailability.reasonCode === "attendance_required_for_walkin") {
-          code = "THERAPIST_CLOCK_IN_REQUIRED";
-          title = "Therapist not clocked in";
-          field = "staffId";
-          correctiveAction =
-            "Ask a qualified scheduled therapist to clock in, then retry the immediate walk-in.";
-        } else if (exactAvailability.reasonCode === "no_schedule_for_time") {
-          code = "NO_SCHEDULE_AT_START";
-          title = "Therapist not scheduled";
-          correctiveAction = "Choose a time during scheduled staff shifts.";
+          if (exactAvailability.reasonCode === "outside_in_spa_hours") {
+            code = "OPERATING_HOURS_VIOLATION";
+            title = "Outside operating hours";
+            correctiveAction = "Select a start time within branch in-spa operating hours.";
+          } else if (exactAvailability.reasonCode === "outside_home_service_hours") {
+            code = "OPERATING_HOURS_VIOLATION";
+            title = "Outside home service hours";
+            correctiveAction = "Select a start time within home service dispatch hours.";
+          } else if (exactAvailability.reasonCode === "past_time") {
+            code = "PAST_TIME_PROHIBITED";
+            title = "Selected time has passed";
+            correctiveAction = "Choose a future time.";
+          } else if (exactAvailability.reasonCode === "missing_service_capability") {
+            code = "MISSING_SERVICE_CAPABILITY";
+            title = "Therapist qualification mismatch";
+            field = "staffId";
+            correctiveAction = "Choose an available qualified therapist or select Automatic.";
+          } else if (exactAvailability.reasonCode === "blocked_by_booking") {
+            code = "THERAPIST_BOOKING_CONFLICT";
+            title = "Therapist already booked";
+            field = "staffId";
+            correctiveAction = "Choose another therapist or select a different start time.";
+          } else if (exactAvailability.reasonCode === "attendance_required_for_walkin") {
+            code = "THERAPIST_CLOCK_IN_REQUIRED";
+            title = "Therapist not clocked in";
+            field = "staffId";
+            correctiveAction =
+              "Ask a qualified scheduled therapist to clock in, then retry the immediate walk-in.";
+          } else if (exactAvailability.reasonCode === "no_schedule_for_time") {
+            code = "NO_SCHEDULE_AT_START";
+            title = "Therapist not scheduled";
+            correctiveAction = "Choose a time during scheduled staff shifts.";
+          }
+
+          return {
+            ok: false,
+            code,
+            title,
+            message:
+              exactAvailability.message ??
+              "No qualified therapist can start at the selected exact time.",
+            field,
+            correctiveAction,
+            retrySafety: "safe",
+          };
         }
-
-        return {
-          ok: false,
-          code,
-          title,
-          message:
-            exactAvailability.message ??
-            "No qualified therapist can start at the selected exact time.",
-          field,
-          correctiveAction,
-          retrySafety: "safe",
-        };
+      } else {
+        selectedExactProvider = d.staffId
+          ? exactAvailability.providers.find(
+              (provider) => provider.staffId === d.staffId && provider.selectable
+            )
+          : exactAvailability.providers.find((provider) => provider.selectable);
+        if (!selectedExactProvider) {
+          return {
+            ok: false,
+            code: "EXACT_TIME_UNAVAILABLE",
+            title: "Therapist unavailable",
+            message: "No qualified therapist can start at the selected exact time.",
+            field: "staffId",
+            correctiveAction: "Choose another available therapist or select another time.",
+            retrySafety: "safe",
+          };
+        }
+        attendeeStaffIds = [selectedExactProvider.staffId];
       }
-      selectedExactProvider = d.staffId
-        ? exactAvailability.providers.find(
-            (provider) => provider.staffId === d.staffId && provider.selectable
-          )
-        : exactAvailability.providers.find((provider) => provider.selectable);
-      if (!selectedExactProvider) {
-        return {
-          ok: false,
-          code: "EXACT_TIME_UNAVAILABLE",
-          title: "Therapist unavailable",
-          message: "No qualified therapist can start at the selected exact time.",
-          field: "staffId",
-          correctiveAction: "Choose another available therapist or select another time.",
-          retrySafety: "safe",
-        };
-      }
-      attendeeStaffIds = [selectedExactProvider.staffId];
       availabilityWarning =
         Array.from(
           new Set(
@@ -847,7 +897,7 @@ export async function executeInhouseBookingCreation(
                 ? "Manual arrangement required: the selected provider is only the coordinator; confirm every participant, provider, room, and time before finalizing."
                 : null,
               exactAvailability.warning,
-              selectedExactProvider.warning,
+              selectedExactProvider?.warning,
             ].filter((warning): warning is string => Boolean(warning))
           )
         ).join(" ") || undefined;
@@ -1115,17 +1165,27 @@ export async function executeInhouseBookingCreation(
         preferredResourceIdsByWindow: attendees.map((_, index) => d.attendees?.[index]?.resourceId),
       });
       if (!allocated) {
-        return {
-          ok: false,
-          code: "RESOURCE_UNAVAILABLE",
-          title: "Treatment rooms unavailable",
-          message: "Not enough rooms are available for all guests.",
-          field: "resourceId",
-          correctiveAction: "Choose another start time or consider staggering the appointments.",
-          retrySafety: "safe",
-        };
+        if (d.allowPastStartTime) {
+          attendeeResourceIds = attendees.map(
+            (_, index) =>
+              d.attendees?.[index]?.resourceId ??
+              attendeeResourceEligibility[index]?.resourceIds[0] ??
+              null
+          );
+        } else {
+          return {
+            ok: false,
+            code: "RESOURCE_UNAVAILABLE",
+            title: "Treatment rooms unavailable",
+            message: "Not enough rooms are available for all guests.",
+            field: "resourceId",
+            correctiveAction: "Choose another start time or consider staggering the appointments.",
+            retrySafety: "safe",
+          };
+        }
+      } else {
+        attendeeResourceIds = allocated;
       }
-      attendeeResourceIds = allocated;
     }
     if (
       !groupBooking &&
@@ -1154,7 +1214,9 @@ export async function executeInhouseBookingCreation(
           resourceCountError,
         });
 
-        if (resourceCountError || (activeResourceCount ?? 0) > 0) {
+        if (d.allowPastStartTime) {
+          resolvedResourceId = attendeeResourceEligibility[0]?.resourceIds[0] ?? null;
+        } else if (resourceCountError || (activeResourceCount ?? 0) > 0) {
           return {
             ok: false,
             code: "RESOURCE_UNAVAILABLE",
@@ -1212,7 +1274,7 @@ export async function executeInhouseBookingCreation(
         startTime,
         endTime: combinedEndTime,
       });
-      if (!isAvailable) {
+      if (!isAvailable && !d.allowPastStartTime) {
         console.error("[CRM_BOOKING] manual room unavailable", {
           ...logContext,
           resourceId: d.resourceId,

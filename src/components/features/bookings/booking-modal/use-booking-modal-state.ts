@@ -2033,7 +2033,7 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
       }
     }
 
-    if (!groupBooking) {
+    if (!allowPastStartTime && !groupBooking) {
       setSlotChecking(true);
       let availability: CrmAvailabilityResponse;
       try {
@@ -2066,7 +2066,7 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
         });
         return;
       }
-    } else {
+    } else if (!allowPastStartTime && groupBooking) {
       setSlotChecking(true);
       try {
         const guestResults = await Promise.all(

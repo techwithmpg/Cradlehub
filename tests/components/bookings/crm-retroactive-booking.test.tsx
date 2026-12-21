@@ -269,4 +269,109 @@ describe("CRM retroactive already-started booking flow", () => {
       })
     );
   });
+
+  it("does not block Already started booking save before submission when therapist/slot check warns unavailable", async () => {
+    const { ymd, pastTime } = currentManilaYmdAndPastTime();
+    mocks.fetch.mockImplementation(async (url: string) => {
+      if (url === "/api/booking/crm-availability") {
+        return {
+          ok: true,
+          json: async () => ({
+            available: false,
+            reasonCode: "no_schedule_for_time",
+            message: "Therapist not scheduled at this exact time.",
+            availableStaffIds: [],
+            providers: [
+              {
+                staffId,
+                fullName: "Maria Santos",
+                nickname: "Maria",
+                checkedIn: false,
+                checkedOut: false,
+                scheduledForDay: false,
+                scheduledAtTime: false,
+                availableAtTime: false,
+                selectable: false,
+                recommended: false,
+                scheduleStartTime: null,
+                scheduleEndTime: null,
+                serviceEndTime: null,
+                operationalStartTime: null,
+                operationalEndTime: null,
+                overtimeMinutes: 0,
+                operationalOvertimeMinutes: 0,
+                operationalStartsBeforeShift: false,
+                nextAvailableAt: null,
+                reasonCode: "not_scheduled_at_start",
+                statusLabel: "Not scheduled at start",
+                warning: null,
+              },
+            ],
+            slots: [],
+          }),
+        };
+      }
+      return { ok: true, json: async () => ({}) };
+    });
+
+    render(
+      <CrmBookingWorkspace
+        branchId="11111111-1111-4111-8111-111111111111"
+        branchName="Main Spa"
+        initialMode="walkin"
+        services={[
+          {
+            id: serviceId,
+            name: "Swedish Massage",
+            durationMinutes: 60,
+            price: 600,
+            durationPolicy: "fixed",
+            availableInSpa: true,
+            availableHomeService: true,
+          },
+        ]}
+        staff={[{ id: staffId, name: "Maria Santos", serviceIds: [serviceId] }]}
+        resources={[]}
+        bookingRules={{
+          inSpaStartTime: "00:00",
+          inSpaEndTime: "23:59",
+          homeServiceStartTime: "00:00",
+          homeServiceEndTime: "23:59",
+          homeServiceEnabled: true,
+          maxAdvanceBookingDays: 30,
+        }}
+        initialDate={ymd}
+        initialTime="23:45"
+        initialName="Walk In Guest"
+        initialPhone="09171234567"
+        initialServiceId={serviceId}
+        successBehavior="stay"
+      />
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /^Already started$/i }));
+    const actualStartInput = screen.getByLabelText(/Actual service start time/i) as HTMLInputElement;
+    fireEvent.change(actualStartInput, { target: { value: pastTime } });
+
+    const therapistSelect = screen.getByLabelText(/Guest 1 therapist/i) as HTMLSelectElement;
+    await waitFor(() => {
+      const option = Array.from(therapistSelect.options).find((opt) => opt.value === staffId);
+      expect(option).toBeTruthy();
+      expect(option?.disabled).toBe(false);
+    });
+    fireEvent.change(therapistSelect, { target: { value: staffId } });
+
+    const submitButton = screen.getByRole("button", { name: /confirm booking/i });
+    fireEvent.click(submitButton);
+
+    await waitFor(() => expect(mocks.createBooking).toHaveBeenCalledTimes(1));
+    expect(mocks.createBooking.mock.calls[0]?.[0]).toEqual(
+      expect.objectContaining({
+        date: ymd,
+        startTime: `${pastTime}:00`,
+        staffId,
+        allowPastStartTime: true,
+      })
+    );
+  });
 });
