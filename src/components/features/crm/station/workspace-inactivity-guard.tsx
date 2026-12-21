@@ -10,6 +10,7 @@ import {
 } from "@/lib/auth/google-identity";
 import { clearSharedStationClientState } from "@/lib/station/client-storage";
 import { clearCrmTemporalDb } from "@/lib/workspace/crm-temporal-db";
+import { clearDesktopPwaWindowSession } from "@/lib/pwa/desktop-pwa-session";
 
 const STORAGE_LOCKED_KEY = "cradlehub:workspace_soft_locked";
 
@@ -71,6 +72,7 @@ export function WorkspaceInactivityGuard({
     const currentFullUrl =
       pathname + (searchParams?.toString() ? `?${searchParams.toString()}` : "");
     try {
+      clearDesktopPwaWindowSession();
       clearSharedStationClientState();
       void clearCrmTemporalDb();
       markGoogleOneTapSuppressed("logout");
@@ -132,6 +134,7 @@ export function WorkspaceInactivityGuard({
       }
 
       if (switchOperatorMode) {
+        clearDesktopPwaWindowSession();
         clearSharedStationClientState();
         void clearCrmTemporalDb();
         window.location.assign(pathname);

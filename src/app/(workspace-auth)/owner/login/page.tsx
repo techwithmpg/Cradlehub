@@ -43,9 +43,11 @@ export default async function OwnerLoginPage({
     <>
       <WorkspacePwaRuntime workspace="owner" showInstallControl={false} />
       <LoginForm
+        workspace="owner"
         passwordUpdated={getSearchParam(params.passwordUpdated) === "true"}
         returnTo={returnTo}
         loggedOut={getSearchParam(params.loggedOut) === "1"}
+        coldStart={getSearchParam(params.coldStart) === "1"}
         authError={getSearchParam(params.authError)}
       />
     </>

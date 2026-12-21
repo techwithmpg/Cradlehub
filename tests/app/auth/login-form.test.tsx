@@ -39,4 +39,14 @@ describe("LoginForm", () => {
     expect(screen.getByText(/Front Desk CRM/i)).toBeTruthy();
     expect(prefetchMock).toHaveBeenCalledWith("/crm/today");
   });
+
+  it("displays the cold-start notice and marks desktop PWA sessions as session-only", () => {
+    const { container } = render(
+      <LoginForm passwordUpdated={false} workspace="crm" coldStart returnTo="/crm/today" />
+    );
+
+    expect(screen.getByText(/Fresh app session started/i)).toBeTruthy();
+    const hidden = container.querySelector('input[name="pwaSessionOnly"]') as HTMLInputElement | null;
+    expect(hidden?.value).toBe("1");
+  });
 });

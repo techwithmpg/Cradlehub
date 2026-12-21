@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { WorkspacePwaRuntime } from "@/components/features/pwa/workspace-pwa-runtime";
+import { DesktopPwaSessionGuard } from "@/components/features/pwa/desktop-pwa-session-guard";
 import { CrmWorkspaceWarmup } from "@/components/features/pwa/crm-workspace-warmup";
 import { WORKSPACE_PWA_CONFIG } from "@/lib/pwa/workspace-pwa-config";
 import { WorkspaceOnlyPresentation } from "@/components/features/cradle-live/workspace-only-presentation";
@@ -119,6 +120,12 @@ export default async function CrmLayout({ children }: { children: React.ReactNod
 
   return (
     <div className="cs-crm-workspace">
+      <Suspense fallback={null}>
+        <DesktopPwaSessionGuard
+          workspace="crm"
+          isExternalLiveWindow={isExternalLiveWindow}
+        />
+      </Suspense>
       {!isExternalLiveWindow ? <WorkspacePwaRuntime workspace="crm" /> : null}
       {!isExternalLiveWindow ? <CrmDualScreenLauncher /> : null}
       {!isExternalLiveWindow ? (

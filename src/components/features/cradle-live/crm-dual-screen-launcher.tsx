@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import { MonitorUp, Tv } from "lucide-react";
 import { toast } from "sonner";
 import { isCradleLivePath } from "@/lib/cradle-live/presentation-scope";
+import { isColdPwaLogoutPending } from "@/lib/pwa/desktop-pwa-session";
 
 export const CRADLE_LIVE_WINDOW_CHANNEL = "cradlehub:cradle-live-window";
 export const CRADLE_LIVE_EXTERNAL_URL = "/crm/live-operations?external=1";
@@ -294,6 +295,7 @@ export function CrmDualScreenLauncher({ enabled = true }: { enabled?: boolean })
   // Automatically launch Cradle Live onto the extended display when CRM mounts.
   useEffect(() => {
     if (!enabled || isLiveBoardRoute || !isExtended || autoAttemptedRef.current) return;
+    if (isColdPwaLogoutPending()) return;
 
     const justSignedIn = consumeFreshSignInFlag();
     if (!autoLaunch && !justSignedIn) return;

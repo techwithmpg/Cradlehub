@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 import { redirect } from "next/navigation";
 import { WorkspacePwaRuntime } from "@/components/features/pwa/workspace-pwa-runtime";
+import { DesktopPwaSessionGuard } from "@/components/features/pwa/desktop-pwa-session-guard";
 import { WORKSPACE_PWA_CONFIG } from "@/lib/pwa/workspace-pwa-config";
 import { WorkspaceRoutePrefetcher } from "@/components/features/workspace/workspace-route-prefetcher";
 import { OWNER_PREFETCH } from "@/components/features/workspace/workspace-prefetch-config";
@@ -83,6 +84,9 @@ export default async function OwnerLayout({ children }: { children: ReactNode })
 
   return (
     <>
+      <Suspense fallback={null}>
+        <DesktopPwaSessionGuard workspace="owner" />
+      </Suspense>
       <WorkspacePwaRuntime workspace="owner" />
       <WorkspaceRoutePrefetcher
         eagerIdle

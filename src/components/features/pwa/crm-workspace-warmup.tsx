@@ -15,6 +15,7 @@ import {
 } from "@/lib/workspace/crm-temporal-db";
 import { emitWorkspaceEntityDelta } from "@/lib/workspace/entity-delta-bus";
 import { emitWorkspaceDomainEvent } from "@/components/features/dashboard/workspace-domain-events";
+import { isColdPwaLogoutPending } from "@/lib/pwa/desktop-pwa-session";
 import type {
   TemporalSyncBootstrapResponse,
   TemporalSyncDeltaResponse,
@@ -91,6 +92,7 @@ export function CrmWorkspaceWarmup({
 
   useEffect(() => {
     if (!enabled || !scopeKey || !branchId || typeof window === "undefined") return;
+    if (isColdPwaLogoutPending()) return;
 
     let disposed = false;
     const businessDate = getWorkspaceBusinessDate();

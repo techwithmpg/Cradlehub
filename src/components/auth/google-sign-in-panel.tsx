@@ -19,6 +19,7 @@ import {
   shouldSuppressMomentNotification,
   type GoogleCredentialResponse,
 } from "@/lib/auth/google-identity";
+import { markDesktopPwaWindowSessionActive } from "@/lib/pwa/desktop-pwa-session";
 
 function getButtonWidth(container: HTMLElement): number {
   const availableWidth = container.clientWidth;
@@ -153,6 +154,17 @@ export function GoogleSignInPanel({
           throw new Error(result.error || GOOGLE_SIGN_IN_GENERIC_ERROR);
         }
 
+        if (resolvedPortal === "staff" && !staffPwa) {
+          markDesktopPwaWindowSessionActive();
+          if (result.redirectTo.startsWith("/crm") && typeof window !== "undefined") {
+            try {
+              window.sessionStorage.setItem("cradlehub:crm_just_signed_in", String(Date.now()));
+            } catch {
+              // Ignore storage access errors.
+            }
+          }
+        }
+
         transitionStartedRef.current = true;
         router.replace(result.redirectTo);
         router.refresh();
@@ -189,6 +201,16 @@ export function GoogleSignInPanel({
     setIsRedirectingOAuth(true);
 
     try {
+      if (resolvedPortal === "staff" && !staffPwa) {
+        markDesktopPwaWindowSessionActive();
+        if (returnTo?.startsWith("/crm") && typeof window !== "undefined") {
+          try {
+            window.sessionStorage.setItem("cradlehub:crm_just_signed_in", String(Date.now()));
+          } catch {
+            // Ignore storage access errors.
+          }
+        }
+      }
       const supabase = createClient();
       const callbackUrl = new URL("/auth/callback", window.location.origin);
       callbackUrl.searchParams.set("portal", resolvedPortal);
@@ -225,6 +247,7 @@ export function GoogleSignInPanel({
     publicNextPath,
     resolvedPortal,
     returnTo,
+    staffPwa,
   ]);
 
   useEffect(() => {

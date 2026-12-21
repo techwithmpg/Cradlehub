@@ -1,6 +1,10 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import type { User } from "@supabase/supabase-js";
+import {
+  DESKTOP_PWA_SESSION_COOKIE,
+  sanitizeDesktopPwaCookieOptions,
+} from "@/lib/pwa/desktop-pwa-session";
 
 export function isSupabaseConfigured(): boolean {
   return !!(
@@ -40,6 +44,7 @@ export async function updateSession(
   }
 
   let cookiesWereRefreshed = false;
+  const isDesktopSession = request.cookies.get(DESKTOP_PWA_SESSION_COOKIE)?.value === "1";
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
@@ -57,7 +62,11 @@ export async function updateSession(
             request: { headers: headersToForward },
           });
           cookiesToSet.forEach(({ name, value, options }) =>
-            supabaseResponse.cookies.set(name, value, options)
+            supabaseResponse.cookies.set(
+              name,
+              value,
+              sanitizeDesktopPwaCookieOptions(options, isDesktopSession)
+            )
           );
         },
       },

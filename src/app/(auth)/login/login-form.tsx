@@ -13,6 +13,10 @@ import {
   recordLastAuthMethod,
   resolveAuthPortalErrorMessage,
 } from "@/lib/auth/google-identity";
+import {
+  clearDesktopPwaWindowSession,
+  markDesktopPwaWindowSessionActive,
+} from "@/lib/pwa/desktop-pwa-session";
 import { PASSWORD_UPDATED_LOGIN_MESSAGE } from "./messages";
 import styles from "./login-branding.module.css";
 
@@ -52,6 +56,7 @@ export function LoginForm({
   workspace = null,
   returnTo = null,
   loggedOut = false,
+  coldStart = false,
   authError = null,
 }: {
   passwordUpdated: boolean;
@@ -59,11 +64,13 @@ export function LoginForm({
   workspace?: "crm" | "owner" | null;
   returnTo?: string | null;
   loggedOut?: boolean;
+  coldStart?: boolean;
   authError?: string | null;
 }) {
   const router = useRouter();
   const [state, formAction, pending] = useActionState(loginAction, initialState);
   const isCrmWorkspace = workspace === "crm";
+  const isDesktopPwaWorkspace = workspace === "crm" || workspace === "owner";
   const isExtendedScreen = useSyncExternalStore(subscribeNoop, getIsExtendedScreenClient, () => false);
   const isStandalone = useSyncExternalStore(subscribeNoop, getIsStandaloneClient, () => false);
 
@@ -74,6 +81,12 @@ export function LoginForm({
   const googleClientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID?.trim();
 
   const visibleError = googleError ?? state.error;
+
+  useEffect(() => {
+    if (coldStart || loggedOut || visibleError) {
+      clearDesktopPwaWindowSession();
+    }
+  }, [coldStart, loggedOut, visibleError]);
 
   useEffect(() => {
     if (!isCrmWorkspace) return;
@@ -89,6 +102,9 @@ export function LoginForm({
   const handlePasswordFormSubmit = useCallback(() => {
     clearGoogleError();
     recordLastAuthMethod("password");
+    if (!staffPwa) {
+      markDesktopPwaWindowSessionActive();
+    }
     if (isCrmWorkspace && typeof window !== "undefined") {
       try {
         window.sessionStorage.setItem("cradlehub:crm_just_signed_in", String(Date.now()));
@@ -99,7 +115,7 @@ export function LoginForm({
     if (loggedOut) {
       markGoogleOneTapSuppressed("logout");
     }
-  }, [clearGoogleError, isCrmWorkspace, loggedOut]);
+  }, [clearGoogleError, isCrmWorkspace, loggedOut, staffPwa]);
 
   if (staffPwa) {
     return (
@@ -154,7 +170,17 @@ export function LoginForm({
                 </div>
               ) : null}
 
-              {visibleError ? (
+              {coldStart && !visibleError ? (
+              <div className="flex items-start gap-2 rounded-xl border border-[#D9E2DA] bg-[#F4F8F5] px-3 py-2.5 text-[11px] text-[#28503D]">
+                <ShieldCheck className="mt-px size-3.5 shrink-0" />
+
+                <span>
+                  Fresh app session started. Sign in to prepare and sync your workspace.
+                </span>
+              </div>
+            ) : null}
+
+            {visibleError ? (
                 <div
                   className="flex items-start gap-2 whitespace-pre-line rounded-xl border border-[#D9B5AE]/45 bg-[#3B1915] px-3 py-2.5 text-xs text-[#F9E3DF]"
                   role={googleError ? "alert" : undefined}
@@ -384,6 +410,16 @@ export function LoginForm({
               </div>
             ) : null}
 
+            {coldStart && !visibleError ? (
+              <div className="flex items-start gap-2 rounded-xl border border-[#D9E2DA] bg-[#F4F8F5] px-3 py-2.5 text-[11px] text-[#28503D]">
+                <ShieldCheck className="mt-px size-3.5 shrink-0" />
+
+                <span>
+                  Fresh app session started. Sign in to prepare and sync your workspace.
+                </span>
+              </div>
+            ) : null}
+
             {visibleError ? (
               <div
                 className="flex items-start gap-2 whitespace-pre-line rounded-xl border border-[#EDCCCC] bg-[#F8EEEE] px-3 py-2.5 text-[11px] text-[#5A1A1A]"
@@ -416,6 +452,9 @@ export function LoginForm({
               onSubmit={handlePasswordFormSubmit}
             >
               {staffPwa ? <input type="hidden" name="staffPwa" value="1" /> : null}
+              {isDesktopPwaWorkspace ? (
+                <input type="hidden" name="pwaSessionOnly" value="1" />
+              ) : null}
               {returnTo ? <input type="hidden" name="returnTo" value={returnTo} /> : null}
               <div className="flex flex-col gap-1">
                 <label

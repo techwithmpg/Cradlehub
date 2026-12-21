@@ -47,6 +47,7 @@ export default async function CrmLoginPage({
         passwordUpdated={getSearchParam(params.passwordUpdated) === "true"}
         returnTo={returnTo}
         loggedOut={getSearchParam(params.loggedOut) === "1"}
+        coldStart={getSearchParam(params.coldStart) === "1"}
         authError={getSearchParam(params.authError)}
       />
     </>

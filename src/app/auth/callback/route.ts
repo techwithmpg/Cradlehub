@@ -12,6 +12,7 @@ import {
 import { resolveAuthenticatedStaffLogin } from "@/lib/auth/google-staff-access";
 import { logError } from "@/lib/logger";
 import { createClient } from "@/lib/supabase/server";
+import { DESKTOP_PWA_SESSION_COOKIE } from "@/lib/pwa/desktop-pwa-session";
 
 export async function GET(request: NextRequest) {
   const requestUrl = new URL(request.url);
@@ -109,7 +110,28 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    return clearRecoveryMarker(NextResponse.redirect(new URL(resolution.redirectTo, requestUrl.origin)));
+    const redirectResponse = clearRecoveryMarker(
+      NextResponse.redirect(new URL(resolution.redirectTo, requestUrl.origin))
+    );
+    if (
+      !isStaffPwaPortal &&
+      (resolution.redirectTo.startsWith("/crm") || resolution.redirectTo.startsWith("/owner"))
+    ) {
+      redirectResponse.cookies.set(DESKTOP_PWA_SESSION_COOKIE, "1", {
+        httpOnly: true,
+        sameSite: "lax",
+        path: "/",
+        secure: process.env.NODE_ENV === "production",
+      });
+    } else {
+      redirectResponse.cookies.set(DESKTOP_PWA_SESSION_COOKIE, "", {
+        httpOnly: true,
+        sameSite: "lax",
+        path: "/",
+        maxAge: 0,
+      });
+    }
+    return redirectResponse;
   }
 
   if (isRecoveryCallback) {

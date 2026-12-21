@@ -1,7 +1,9 @@
 "use server";
 
 import type { User } from "@supabase/supabase-js";
+import { cookies } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
+import { DESKTOP_PWA_SESSION_COOKIE } from "@/lib/pwa/desktop-pwa-session";
 import { getUserWorkspaceAccess } from "@/lib/auth/get-user-workspace-access";
 import {
   getWorkspaceSwitchDestination,
@@ -88,7 +90,9 @@ export async function loginAction(_prev: LoginState, formData: FormData): Promis
     };
   }
 
-  const supabase = await createClient();
+  const staffPwa = formData.get("staffPwa") === "1";
+  const pwaSessionOnly = !staffPwa && formData.get("pwaSessionOnly") === "1";
+  const supabase = await createClient(pwaSessionOnly ? { sessionOnly: true } : undefined);
 
   // Sign in
   const { data: { user }, error: authError } = await supabase.auth.signInWithPassword({
@@ -146,10 +150,35 @@ export async function loginAction(_prev: LoginState, formData: FormData): Promis
   if (!user) return { error: "Authentication failed. Please try again." };
 
   const requestedReturnTo = sanitizeReturnTo(formData.get("returnTo"));
-  const destination = await getLoginDestinationForUser(user, supabase, formData.get("staffPwa") === "1");
+  const destination = await getLoginDestinationForUser(user, supabase, staffPwa);
   if (typeof destination !== "string") return destination;
 
-  redirect(requestedReturnTo ?? destination);
+  const finalDestination = requestedReturnTo ?? destination;
+  try {
+    const cookieStore = await cookies();
+    if (
+      pwaSessionOnly ||
+      (!staffPwa && (finalDestination.startsWith("/crm") || finalDestination.startsWith("/owner")))
+    ) {
+      cookieStore.set(DESKTOP_PWA_SESSION_COOKIE, "1", {
+        httpOnly: true,
+        sameSite: "lax",
+        path: "/",
+        secure: process.env.NODE_ENV === "production",
+      });
+    } else {
+      cookieStore.set(DESKTOP_PWA_SESSION_COOKIE, "", {
+        httpOnly: true,
+        sameSite: "lax",
+        path: "/",
+        maxAge: 0,
+      });
+    }
+  } catch {
+    // Non-Next request context (e.g. unit tests) — ignore cookie marker errors.
+  }
+
+  redirect(finalDestination);
 }
 
 export async function completeGoogleLoginAction(
@@ -171,6 +200,30 @@ export async function completeGoogleLoginAction(
       code: resolution.code,
       error: resolution.error,
     };
+  }
+
+  try {
+    const cookieStore = await cookies();
+    if (
+      !staffPwa &&
+      (resolution.redirectTo.startsWith("/crm") || resolution.redirectTo.startsWith("/owner"))
+    ) {
+      cookieStore.set(DESKTOP_PWA_SESSION_COOKIE, "1", {
+        httpOnly: true,
+        sameSite: "lax",
+        path: "/",
+        secure: process.env.NODE_ENV === "production",
+      });
+    } else {
+      cookieStore.set(DESKTOP_PWA_SESSION_COOKIE, "", {
+        httpOnly: true,
+        sameSite: "lax",
+        path: "/",
+        maxAge: 0,
+      });
+    }
+  } catch {
+    // Non-Next request context — ignore cookie marker errors.
   }
 
   return {
