@@ -15,6 +15,7 @@ import { savePendingBookingRequestAction } from "@/lib/actions/pending-booking-r
 import type { ScoredStaff } from "@/lib/assignments/recommendation-engine";
 import {
   computeManilaSessionTimestamps,
+  getBranchRecentPastStartTime,
   parseBookingTime,
 } from "@/lib/bookings/booking-clock-time";
 import { notifyBookingsChanged } from "@/lib/bookings/bookings-client-events";
@@ -244,6 +245,7 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
   const [date, setDate] = useState(initialDateValue);
   const [time, setTime] = useState(initialTimeValue);
   const [allowPastStartTime, setAllowPastStartTime] = useState(false);
+  const scheduledTimeBeforeRetroactiveRef = useRef(initialTimeValue);
   const [staffId, setStaffId] = useState(initialStaffId);
   const [therapistSelectionMode, setTherapistSelectionMode] = useState<"automatic" | "manual">(
     initialStaffId ? "manual" : "automatic"
@@ -503,6 +505,43 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
     );
     return Math.max(...durations, 60);
   }, [confirmationGuests, groupBooking, lineQuotes, services, totalDurationMinutes]);
+
+  const toggleAlreadyStartedBooking = useCallback(
+    (enabled: boolean, prefillPastTime?: string) => {
+      if (enabled) {
+        if (!allowPastStartTime) {
+          scheduledTimeBeforeRetroactiveRef.current = time;
+        }
+        const candidate = prefillPastTime?.trim() || time;
+        const alreadyInPast =
+          Boolean(candidate) &&
+          date === todayBranchYmd() &&
+          Boolean(
+            computeManilaSessionTimestamps({
+              date,
+              startTime: normalizeClockTime(candidate),
+              durationMinutes: 60,
+            })?.hasStarted
+          );
+        const nextTime = prefillPastTime?.trim()
+          ? prefillPastTime.trim()
+          : alreadyInPast
+            ? candidate
+            : getBranchRecentPastStartTime(15);
+        setDate(todayBranchYmd());
+        setTime(nextTime);
+        setAllowPastStartTime(true);
+      } else {
+        setAllowPastStartTime(false);
+        if (scheduledTimeBeforeRetroactiveRef.current) {
+          setTime(scheduledTimeBeforeRetroactiveRef.current);
+        }
+      }
+      setFieldErrors((current) => ({ ...current, time: undefined, date: undefined }));
+      setFormError("");
+    },
+    [allowPastStartTime, date, time]
+  );
 
   const retroactivePreview = useMemo(() => {
     if (isReschedule || !allowPastStartTime || date !== todayBranchYmd() || !time) {
@@ -2584,6 +2623,7 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
     setTime,
     allowPastStartTime,
     setAllowPastStartTime,
+    toggleAlreadyStartedBooking,
     retroactivePreview,
     staffId,
     setStaffId,

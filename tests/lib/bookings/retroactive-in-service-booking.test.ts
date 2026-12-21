@@ -70,6 +70,7 @@ vi.mock("@/lib/optimization/onsite-availability-adapter", () => ({
 
 import {
   computeManilaSessionTimestamps,
+  getBranchRecentPastStartTime,
   getCrmReservationClockPolicy,
 } from "@/lib/bookings/booking-clock-time";
 import { getSessionTimerDisplay } from "@/lib/bookings/animated-session-timer";
@@ -119,6 +120,12 @@ describe("CRM retroactive / already-started booking policy & timer integration",
       now,
     });
     expect(retroactivePriorDay.pastTime).toBe(true);
+  });
+
+  it("computes default Asia/Manila recent past start time cleanly for Already started input", () => {
+    const now = new Date("2026-12-21T09:20:00.000Z"); // 17:20 Manila
+    expect(getBranchRecentPastStartTime(15, now)).toBe("17:05");
+    expect(getBranchRecentPastStartTime(45, now)).toBe("16:35");
   });
 
   it("computes catch-up elapsed/remaining time and feeds AnimatedSessionTimer accurately", () => {

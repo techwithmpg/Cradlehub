@@ -90,6 +90,21 @@ export function getBranchWalkInDefaults(
   };
 }
 
+/**
+ * Compute an HH:MM default start time in Asia/Manila `minutesAgo` before now
+ * for the "Already started" booking entry input.
+ */
+export function getBranchRecentPastStartTime(
+  minutesAgo = 15,
+  now: Date = new Date()
+): string {
+  const branchTime = getBranchTime(now, BRANCH_TIMEZONE);
+  const targetMinutes = Math.max(0, Math.floor(branchTime.minutesIntoDay) - Math.max(1, minutesAgo));
+  const hours = Math.floor(targetMinutes / 60);
+  const minutes = targetMinutes % 60;
+  return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
+}
+
 
 /**
  * CRM reservations and actual service execution are separate.

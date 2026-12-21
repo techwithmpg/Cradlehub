@@ -152,8 +152,30 @@ function computeEndTimeLocal(startTime: string, totalMinutes: number): string | 
   return minutesToTime(end);
 }
 
+function formatBookingEngineError(error: unknown): unknown {
+  if (error instanceof Error) return error;
+  if (error && typeof error === "object") {
+    const record = error as {
+      code?: unknown;
+      message?: unknown;
+      details?: unknown;
+      hint?: unknown;
+    };
+    const parts = [record.code, record.message, record.details, record.hint]
+      .filter((value): value is string => typeof value === "string" && value.trim().length > 0);
+    if (parts.length > 0) {
+      return new Error(parts.join(" | "));
+    }
+  }
+  return error;
+}
+
 function logBookingError(context: Record<string, unknown>, error: unknown) {
-  logError("booking.crm.failed", { action: "booking.crm.create", ...context, error });
+  logError("booking.crm.failed", {
+    action: "booking.crm.create",
+    ...context,
+    error: formatBookingEngineError(error),
+  });
 }
 
 export function normalizeCrmBookingInput(rawInput: unknown): unknown {
@@ -1667,6 +1689,10 @@ export async function executeInhouseBookingCreation(
         "IDEMPOTENCY_CONFLICT",
         "BOOKING_STAFF_TIME_CONFLICT",
         "BOOKING_RESOURCE_TIME_CONFLICT",
+        "BOOKING_BED_TIME_CONFLICT",
+        "BOOKING_BED_NO_VERIFIED_SPACE",
+        "BOOKING_RESOURCE_INVALID_FOR_BRANCH",
+        "BOOKING_END_TIME_MUST_BE_AFTER_START_TIME",
         "CASH_DRAWER_SESSION_REQUIRED",
         "INVALID_RETROACTIVE_DATE",
         "BRANCH_UNAUTHORIZED",
@@ -1690,11 +1716,22 @@ export async function executeInhouseBookingCreation(
         field = "staffId";
         correctiveAction = "Choose another therapist or select a different start time.";
         retrySafety = "safe";
-      } else if (code === "BOOKING_RESOURCE_TIME_CONFLICT") {
+      } else if (
+        code === "BOOKING_RESOURCE_TIME_CONFLICT" ||
+        code === "BOOKING_BED_TIME_CONFLICT" ||
+        code === "BOOKING_BED_NO_VERIFIED_SPACE" ||
+        code === "BOOKING_RESOURCE_INVALID_FOR_BRANCH"
+      ) {
         title = "Treatment room conflict";
-        displayMessage = "The treatment room was just reserved by another booking during save.";
+        displayMessage = "The treatment room or bed is unavailable for the selected session window.";
         field = "resourceId";
         correctiveAction = "Choose Automatic room assignment or select another room.";
+        retrySafety = "safe";
+      } else if (code === "BOOKING_END_TIME_MUST_BE_AFTER_START_TIME") {
+        title = "Invalid service window";
+        displayMessage = "The computed service end time must stay on the same day after start time.";
+        field = "time";
+        correctiveAction = "Adjust the start time so the service ends within the same day.";
         retrySafety = "safe";
       } else if (code === "CASH_DRAWER_SESSION_REQUIRED") {
         title = "Cash drawer session required";
@@ -1796,7 +1833,7 @@ export async function executeInhouseBookingCreation(
                 ? {
                     home_service_tracking_status: timing.shouldMarkCompleted
                       ? "completed"
-                      : "in_session",
+                      : "session_started",
                   }
                 : {}),
               checked_in_at: timing.startedAtIso,

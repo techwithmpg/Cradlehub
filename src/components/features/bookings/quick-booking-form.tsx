@@ -26,6 +26,7 @@ import { notifyBookingsChanged } from "@/lib/bookings/bookings-client-events";
 import { emitWorkspaceDomainEvent } from "@/components/features/dashboard/workspace-domain-events";
 import {
   computeManilaSessionTimestamps,
+  getBranchRecentPastStartTime,
   getBranchWalkInDefaults,
   parseBookingTime,
 } from "@/lib/bookings/booking-clock-time";
@@ -449,6 +450,7 @@ export function QuickBookingForm({
   const [date, setDate] = useState(initialDateValue);
   const [time, setTime] = useState(initialTimeValue);
   const [allowPastStartTime, setAllowPastStartTime] = useState(false);
+  const scheduledTimeBeforeRetroactiveRef = useRef(initialTimeValue);
   const [notes, setNotes] = useState(initialNotes);
   const [homeServiceAddress, setHomeServiceAddress] = useState(initialHomeServiceAddress);
   const [homeServicePlace, setHomeServicePlace] = useState<PlaceSelectResult | null>(null);
@@ -1684,6 +1686,43 @@ export function QuickBookingForm({
     });
   }
 
+  const toggleAlreadyStartedBooking = useCallback(
+    (enabled: boolean, prefillPastTime?: string) => {
+      if (enabled) {
+        if (!allowPastStartTime) {
+          scheduledTimeBeforeRetroactiveRef.current = time;
+        }
+        const candidate = prefillPastTime?.trim() || time;
+        const alreadyInPast =
+          Boolean(candidate) &&
+          date === todayYmd() &&
+          Boolean(
+            computeManilaSessionTimestamps({
+              date,
+              startTime: normalizeTime(candidate),
+              durationMinutes: 60,
+            })?.hasStarted
+          );
+        const nextTime = prefillPastTime?.trim()
+          ? prefillPastTime.trim()
+          : alreadyInPast
+            ? candidate
+            : getBranchRecentPastStartTime(15);
+        setDate(todayYmd());
+        setTime(nextTime);
+        setAllowPastStartTime(true);
+      } else {
+        setAllowPastStartTime(false);
+        if (scheduledTimeBeforeRetroactiveRef.current) {
+          setTime(scheduledTimeBeforeRetroactiveRef.current);
+        }
+      }
+      setFieldErrors((current) => ({ ...current, time: undefined, date: undefined }));
+      setFormError("");
+    },
+    [allowPastStartTime, date, time]
+  );
+
   const retroactivePreview = useMemo(() => {
     if (rescheduleBookingId || !allowPastStartTime || date !== todayYmd() || !time) {
       return null;
@@ -2361,7 +2400,7 @@ export function QuickBookingForm({
           <div className="min-w-0 sm:col-span-5">
             <div className="mb-1.5 flex items-center justify-between gap-2">
               <FieldLabel label="Date & Time" />
-              {isPhoneFuture ? (
+              {!allowPastStartTime && isPhoneFuture ? (
                 <button
                   type="button"
                   onClick={chooseNextAvailable}
@@ -2386,31 +2425,75 @@ export function QuickBookingForm({
                 aria-label={`Guest ${index + 1} shared date`}
                 className={inputClassName(Boolean(fieldErrors.date))}
               />
-              <input
-                type="time"
-                value={time}
-                onChange={(event) => setTime(event.target.value)}
-                disabled={isSaving}
-                aria-label={`Guest ${index + 1} shared start time`}
-                className={inputClassName(Boolean(fieldErrors.time))}
-              />
+              {allowPastStartTime ? (
+                <div className="flex h-10 items-center rounded-lg border border-emerald-300 bg-emerald-50/70 px-2.5 text-xs font-semibold text-emerald-950">
+                  Already active below
+                </div>
+              ) : (
+                <input
+                  type="time"
+                  value={time}
+                  onChange={(event) => setTime(event.target.value)}
+                  disabled={isSaving}
+                  aria-label={`Guest ${index + 1} shared start time`}
+                  className={inputClassName(Boolean(fieldErrors.time))}
+                />
+              )}
             </div>
             {!rescheduleBookingId && date === todayYmd() ? (
-              <div className="mt-2 space-y-1">
-                <label className="flex cursor-pointer items-center gap-1.5 text-xs font-medium text-stone-700">
-                  <input
-                    type="checkbox"
-                    checked={allowPastStartTime}
-                    onChange={(event) => {
-                      setAllowPastStartTime(event.target.checked);
-                      setFieldErrors((current) => ({ ...current, time: undefined }));
-                      setFormError("");
-                    }}
-                    disabled={isSaving}
-                    className="rounded border-stone-300 text-[#006044]"
-                  />
-                  Already started (log elapsed session)
-                </label>
+              <div className="mt-2 space-y-1.5 rounded-lg border border-stone-200 bg-stone-50/75 p-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <div
+                    role="group"
+                    aria-label="Session start timing option"
+                    className="inline-flex rounded-md border border-stone-200 bg-white p-0.5"
+                  >
+                    <button
+                      type="button"
+                      aria-pressed={!allowPastStartTime}
+                      disabled={isSaving}
+                      onClick={() => toggleAlreadyStartedBooking(false)}
+                      className={cn(
+                        "rounded px-2 py-0.5 text-[11px] font-semibold transition",
+                        !allowPastStartTime
+                          ? "bg-[#006044] text-white"
+                          : "text-stone-600 hover:bg-stone-100"
+                      )}
+                    >
+                      Current / Scheduled
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={allowPastStartTime}
+                      disabled={isSaving}
+                      onClick={() => toggleAlreadyStartedBooking(true)}
+                      className={cn(
+                        "rounded px-2 py-0.5 text-[11px] font-semibold transition",
+                        allowPastStartTime
+                          ? "bg-[#006044] text-white"
+                          : "text-stone-600 hover:bg-stone-100"
+                      )}
+                    >
+                      Already started
+                    </button>
+                  </div>
+                  {allowPastStartTime ? (
+                    <label className="flex items-center gap-1.5 text-[11px] font-semibold text-[#006044]">
+                      <span>Started at</span>
+                      <input
+                        type="time"
+                        aria-label="Actual service start time"
+                        value={time}
+                        disabled={isSaving}
+                        onChange={(event) => {
+                          setTime(event.target.value);
+                          setFieldErrors((current) => ({ ...current, time: undefined }));
+                        }}
+                        className="h-7 w-28 rounded border border-[#006044]/40 bg-white px-2 text-xs font-semibold text-stone-900"
+                      />
+                    </label>
+                  ) : null}
+                </div>
                 {retroactivePreview ? (
                   <p
                     className={cn(
@@ -2430,12 +2513,12 @@ export function QuickBookingForm({
                         ? `Started ${retroactivePreview.elapsedMinutes}m ago · overdue by ${retroactivePreview.overdueMinutes}m (active until grace ends)`
                         : retroactivePreview.effectiveState === "in_service"
                           ? `Started ${retroactivePreview.elapsedMinutes}m ago · ${retroactivePreview.remainingMinutes}m left (auto-syncs live timer)`
-                          : "Start time has not passed yet — will book normally."}
+                          : "Enter an earlier start time today to log elapsed time."}
                   </p>
                 ) : null}
               </div>
             ) : null}
-            {isPhoneFuture && availableTimeSlots.length > 0 ? (
+            {!allowPastStartTime && isPhoneFuture && availableTimeSlots.length > 0 ? (
               <div
                 role="group"
                 aria-label={`Available booking slots for Guest ${index + 1}`}
@@ -3405,11 +3488,7 @@ export function QuickBookingForm({
                   therapistAvailabilityMessage.toLowerCase().includes("already passed") ? (
                     <button
                       type="button"
-                      onClick={() => {
-                        setAllowPastStartTime(true);
-                        setFieldErrors((current) => ({ ...current, time: undefined }));
-                        setFormError("");
-                      }}
+                      onClick={() => toggleAlreadyStartedBooking(true, time)}
                       className="rounded-md border border-amber-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-[#006044] hover:bg-amber-100"
                     >
                       Log as already started

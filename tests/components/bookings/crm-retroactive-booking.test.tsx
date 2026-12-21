@@ -124,6 +124,82 @@ afterEach(() => {
 });
 
 describe("CRM retroactive already-started booking flow", () => {
+  it("opens actual service start time field beside Already started and submits elapsed session", async () => {
+    const { ymd, pastTime } = currentManilaYmdAndPastTime();
+
+    render(
+      <CrmBookingWorkspace
+        branchId="11111111-1111-4111-8111-111111111111"
+        branchName="Main Spa"
+        initialMode="walkin"
+        services={[
+          {
+            id: serviceId,
+            name: "Swedish Massage",
+            durationMinutes: 60,
+            price: 600,
+            durationPolicy: "fixed",
+            availableInSpa: true,
+            availableHomeService: true,
+          },
+        ]}
+        staff={[{ id: staffId, name: "Maria Santos", serviceIds: [serviceId] }]}
+        resources={[]}
+        bookingRules={{
+          inSpaStartTime: "00:00",
+          inSpaEndTime: "23:59",
+          homeServiceStartTime: "00:00",
+          homeServiceEndTime: "23:59",
+          homeServiceEnabled: true,
+          maxAdvanceBookingDays: 30,
+        }}
+        initialDate={ymd}
+        initialTime="23:45"
+        initialName="Walk In Guest"
+        initialPhone="09171234567"
+        initialServiceId={serviceId}
+        successBehavior="stay"
+      />
+    );
+
+    const alreadyStartedBtn = screen.getByRole("button", { name: /^Already started$/i });
+    expect(screen.queryByLabelText(/Actual service start time/i)).toBeNull();
+
+    fireEvent.click(alreadyStartedBtn);
+    expect(alreadyStartedBtn.getAttribute("aria-pressed")).toBe("true");
+
+    const actualStartInput = screen.getByLabelText(/Actual service start time/i) as HTMLInputElement;
+    fireEvent.change(actualStartInput, { target: { value: pastTime } });
+
+    await waitFor(() => {
+      const availCalls = mocks.fetch.mock.calls.filter(
+        ([url]) => url === "/api/booking/crm-availability"
+      );
+      expect(
+        availCalls.some(([, init]) => {
+          const parsed = JSON.parse(String((init as RequestInit)?.body ?? "{}"));
+          return (
+            parsed.allowPastStartTime === true &&
+            String(parsed.time ?? "").startsWith(pastTime)
+          );
+        })
+      ).toBe(true);
+    });
+
+    const submitButton = screen.getByRole("button", { name: /confirm booking/i });
+    await waitFor(() => expect((submitButton as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(submitButton);
+
+    await waitFor(() => expect(mocks.createBooking).toHaveBeenCalledTimes(1));
+    expect(mocks.createBooking.mock.calls[0]?.[0]).toEqual(
+      expect.objectContaining({
+        date: ymd,
+        startTime: `${pastTime}:00`,
+        allowPastStartTime: true,
+      })
+    );
+  });
+
   it("shows one-click opt-in on past-time warning and submits allowPastStartTime=true", async () => {
     const { ymd, pastTime } = currentManilaYmdAndPastTime();
 
@@ -165,8 +241,9 @@ describe("CRM retroactive already-started booking flow", () => {
     const logPastBtn = await screen.findByRole("button", { name: /Log as already started/i });
     fireEvent.click(logPastBtn);
 
-    const toggle = screen.getByLabelText(/Already started \(log elapsed session\)/i) as HTMLInputElement;
-    expect(toggle.checked).toBe(true);
+    const alreadyStartedBtn = screen.getByRole("button", { name: /^Already started$/i });
+    expect(alreadyStartedBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByLabelText(/Actual service start time/i)).toBeTruthy();
 
     await waitFor(() => {
       const availCalls = mocks.fetch.mock.calls.filter(

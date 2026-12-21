@@ -59,6 +59,7 @@ export function BookingGuestWorkspace({ state }: BookingGuestWorkspaceProps) {
     setTime,
     allowPastStartTime,
     setAllowPastStartTime,
+    toggleAlreadyStartedBooking,
     retroactivePreview,
     staffId,
     setStaffId,
@@ -456,39 +457,51 @@ export function BookingGuestWorkspace({ state }: BookingGuestWorkspaceProps) {
 
             <div className="min-w-0">
               <label className="mb-1 block text-xs font-medium text-[var(--cs-text)]">
-                {groupBooking ? "Shared Start Time" : "Start Time"}
+                {allowPastStartTime
+                  ? "Intake Timing"
+                  : groupBooking
+                    ? "Shared Start Time"
+                    : "Start Time"}
               </label>
-              <input
-                type="time"
-                aria-label={`Guest ${guestLabelNum} shared start time`}
-                value={time}
-                disabled={isSaving}
-                onChange={(event) => {
-                  setTime(event.target.value);
-                  setFieldErrors((current) => ({ ...current, time: undefined }));
-                }}
-                className={cn(
-                  "h-9 w-full rounded-lg border bg-[var(--cs-surface)] px-2.5 text-sm text-[var(--cs-text)] focus:outline-none focus:ring-2 focus:ring-[#1F4E33]/25",
-                  fieldErrors.time ? "border-red-400" : "border-[var(--cs-border)]"
-                )}
-              />
+              {allowPastStartTime ? (
+                <div className="flex h-9 items-center rounded-lg border border-emerald-300 bg-emerald-50/70 px-2.5 text-xs font-semibold text-emerald-950">
+                  Already active (using actual start below)
+                </div>
+              ) : (
+                <input
+                  type="time"
+                  aria-label={`Guest ${guestLabelNum} shared start time`}
+                  value={time}
+                  disabled={isSaving}
+                  onChange={(event) => {
+                    setTime(event.target.value);
+                    setFieldErrors((current) => ({ ...current, time: undefined }));
+                  }}
+                  className={cn(
+                    "h-9 w-full rounded-lg border bg-[var(--cs-surface)] px-2.5 text-sm text-[var(--cs-text)] focus:outline-none focus:ring-2 focus:ring-[#1F4E33]/25",
+                    fieldErrors.time ? "border-red-400" : "border-[var(--cs-border)]"
+                  )}
+                />
+              )}
             </div>
 
-            <div className="flex items-end">
-              <button
-                type="button"
-                disabled={isSaving || loadingNextSlot || selectedServiceIds.length === 0}
-                onClick={() => void chooseNextAvailable()}
-                className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-[var(--cs-border)] bg-[var(--cs-surface-warm)] px-3 text-xs font-semibold text-[#1F4E33] transition hover:bg-[#1F4E33]/10 disabled:opacity-50 sm:w-auto"
-              >
-                {loadingNextSlot ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                ) : (
-                  <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                )}
-                <span>Choose next available time</span>
-              </button>
-            </div>
+            {!allowPastStartTime ? (
+              <div className="flex items-end">
+                <button
+                  type="button"
+                  disabled={isSaving || loadingNextSlot || selectedServiceIds.length === 0}
+                  onClick={() => void chooseNextAvailable()}
+                  className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-[var(--cs-border)] bg-[var(--cs-surface-warm)] px-3 text-xs font-semibold text-[#1F4E33] transition hover:bg-[#1F4E33]/10 disabled:opacity-50 sm:w-auto"
+                >
+                  {loadingNextSlot ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                  <span>Choose next available time</span>
+                </button>
+              </div>
+            ) : null}
           </div>
 
           {fieldErrors.time ? (
@@ -496,20 +509,68 @@ export function BookingGuestWorkspace({ state }: BookingGuestWorkspaceProps) {
           ) : null}
 
           {!isReschedule && date === todayBranchYmd() ? (
-            <div className="space-y-1">
-              <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-[var(--cs-text)]">
-                <input
-                  type="checkbox"
-                  checked={allowPastStartTime}
-                  disabled={isSaving}
-                  onChange={(event) => {
-                    setAllowPastStartTime(event.target.checked);
-                    setFieldErrors((current) => ({ ...current, time: undefined }));
-                  }}
-                  className="h-3.5 w-3.5 rounded border-[var(--cs-border)] text-[#1F4E33]"
-                />
-                <span>Already started (log elapsed session)</span>
-              </label>
+            <div className="space-y-1.5 rounded-lg border border-[var(--cs-border)] bg-[var(--cs-surface-warm)]/60 p-2.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--cs-text-muted)]">
+                  Session start
+                </span>
+                <div
+                  role="group"
+                  aria-label="Session start timing option"
+                  className="inline-flex rounded-md border border-[var(--cs-border)] bg-[var(--cs-surface)] p-0.5"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={!allowPastStartTime}
+                    disabled={isSaving}
+                    onClick={() => toggleAlreadyStartedBooking(false)}
+                    className={cn(
+                      "rounded px-2.5 py-1 text-xs font-semibold transition",
+                      !allowPastStartTime
+                        ? "bg-[#1F4E33] text-white shadow-2xs"
+                        : "text-[var(--cs-text)] hover:bg-[var(--cs-surface-warm)]"
+                    )}
+                  >
+                    Current / Scheduled
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={allowPastStartTime}
+                    disabled={isSaving}
+                    onClick={() => toggleAlreadyStartedBooking(true)}
+                    className={cn(
+                      "rounded px-2.5 py-1 text-xs font-semibold transition",
+                      allowPastStartTime
+                        ? "bg-[#1F4E33] text-white shadow-2xs"
+                        : "text-[var(--cs-text)] hover:bg-[var(--cs-surface-warm)]"
+                    )}
+                  >
+                    Already started
+                  </button>
+                </div>
+
+                {allowPastStartTime ? (
+                  <label className="flex items-center gap-1.5 text-xs font-medium text-[var(--cs-text)]">
+                    <span className="whitespace-nowrap font-semibold text-[#1F4E33]">
+                      Started at
+                    </span>
+                    <input
+                      type="time"
+                      aria-label="Actual service start time"
+                      value={time}
+                      disabled={isSaving}
+                      onChange={(event) => {
+                        setTime(event.target.value);
+                        setFieldErrors((current) => ({ ...current, time: undefined }));
+                      }}
+                      className={cn(
+                        "h-8 w-32 rounded-md border bg-[var(--cs-surface)] px-2 text-xs font-semibold text-[var(--cs-text)] focus:outline-none focus:ring-2 focus:ring-[#1F4E33]/25",
+                        fieldErrors.time ? "border-red-400" : "border-[#1F4E33]/40"
+                      )}
+                    />
+                  </label>
+                ) : null}
+              </div>
               {retroactivePreview ? (
                 <p
                   className={cn(
@@ -529,14 +590,14 @@ export function BookingGuestWorkspace({ state }: BookingGuestWorkspaceProps) {
                       ? `Started ${retroactivePreview.elapsedMinutes}m ago · overdue by ${retroactivePreview.overdueMinutes}m (active until grace ends)`
                       : retroactivePreview.effectiveState === "in_service"
                         ? `Started ${retroactivePreview.elapsedMinutes}m ago · ${retroactivePreview.remainingMinutes}m left (auto-syncs live timer)`
-                        : "Start time has not passed yet — will book normally."}
+                        : "Enter an earlier start time today to log elapsed time."}
                 </p>
               ) : null}
             </div>
           ) : null}
 
           {/* Available Quick Slots (Phone / Future) */}
-          {isPhoneFuture && availableTimeSlots.length > 0 ? (
+          {!allowPastStartTime && isPhoneFuture && availableTimeSlots.length > 0 ? (
             <div
               role="group"
               aria-label={`Available booking slots for Guest ${guestLabelNum}`}
@@ -703,10 +764,7 @@ export function BookingGuestWorkspace({ state }: BookingGuestWorkspaceProps) {
                       therapistAvailabilityMessage.toLowerCase().includes("already passed") ? (
                         <button
                           type="button"
-                          onClick={() => {
-                            setAllowPastStartTime(true);
-                            setFieldErrors((current) => ({ ...current, time: undefined }));
-                          }}
+                          onClick={() => toggleAlreadyStartedBooking(true, time)}
                           className="rounded border border-amber-300 bg-white px-2 py-0.5 text-[10px] font-semibold text-[#1F4E33] hover:bg-amber-100"
                         >
                           Log as already started
