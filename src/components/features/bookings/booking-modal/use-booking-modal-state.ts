@@ -13,7 +13,10 @@ import { assignBookingDriverAction } from "@/lib/actions/driver-actions";
 import { createInhouseBookingMultiAction } from "@/lib/actions/inhouse-booking";
 import { savePendingBookingRequestAction } from "@/lib/actions/pending-booking-requests";
 import type { ScoredStaff } from "@/lib/assignments/recommendation-engine";
-import { parseBookingTime } from "@/lib/bookings/booking-clock-time";
+import {
+  computeManilaSessionTimestamps,
+  parseBookingTime,
+} from "@/lib/bookings/booking-clock-time";
 import { notifyBookingsChanged } from "@/lib/bookings/bookings-client-events";
 import { emitWorkspaceDomainEvent } from "@/components/features/dashboard/workspace-domain-events";
 import type { BookingOrderAttendeeInput } from "@/lib/bookings/booking-order-contract";
@@ -74,6 +77,7 @@ async function requestCrmAvailability(params: {
   excludeBookingId?: string;
   bookingMode: CrmBookingMode;
   deliveryType: "in_spa" | "home_service";
+  allowPastStartTime?: boolean;
   signal?: AbortSignal;
 }): Promise<CrmAvailabilityResponse> {
   const response = await fetch("/api/booking/crm-availability", {
@@ -91,6 +95,7 @@ async function requestCrmAvailability(params: {
       excludeBookingId: params.excludeBookingId || undefined,
       bookingMode: params.bookingMode,
       deliveryType: params.deliveryType,
+      ...(params.allowPastStartTime ? { allowPastStartTime: true } : {}),
     }),
   });
   const data = (await response.json()) as CrmAvailabilityResponse & { error?: string };
@@ -238,6 +243,7 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
   // Schedule, therapist, room
   const [date, setDate] = useState(initialDateValue);
   const [time, setTime] = useState(initialTimeValue);
+  const [allowPastStartTime, setAllowPastStartTime] = useState(false);
   const [staffId, setStaffId] = useState(initialStaffId);
   const [therapistSelectionMode, setTherapistSelectionMode] = useState<"automatic" | "manual">(
     initialStaffId ? "manual" : "automatic"
@@ -497,6 +503,17 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
     );
     return Math.max(...durations, 60);
   }, [confirmationGuests, groupBooking, lineQuotes, services, totalDurationMinutes]);
+
+  const retroactivePreview = useMemo(() => {
+    if (isReschedule || !allowPastStartTime || date !== todayBranchYmd() || !time) {
+      return null;
+    }
+    return computeManilaSessionTimestamps({
+      date,
+      startTime: normalizeClockTime(time),
+      durationMinutes: Math.max(1, totalDurationMinutes || 60),
+    });
+  }, [allowPastStartTime, date, isReschedule, time, totalDurationMinutes]);
 
   const selectedStaff = staff.find((member) => member.id === staffId) ?? null;
   const selectedResource = resources.find((resource) => resource.id === resourceId) ?? null;
@@ -868,6 +885,7 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
         excludeBookingId: rescheduleBookingId || undefined,
         bookingMode: mode,
         deliveryType: isHomeService ? "home_service" : "in_spa",
+        allowPastStartTime: !isReschedule && allowPastStartTime,
         signal: controller.signal,
       })
         .then((result) => {
@@ -954,10 +972,12 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
       controller.abort();
     };
   }, [
+    allowPastStartTime,
     branchId,
     date,
     firstAttendeeId,
     isHomeService,
+    isReschedule,
     isPhoneFuture,
     lineQuotes,
     savedLineRequests,
@@ -1005,6 +1025,7 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
             excludeBookingId: rescheduleBookingId || undefined,
             bookingMode: mode,
             deliveryType: isHomeService ? "home_service" : "in_spa",
+            allowPastStartTime: !isReschedule && allowPastStartTime,
             signal: controller.signal,
           });
           return [guest.id, result.providers ?? []] as const;
@@ -1035,11 +1056,13 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
   }, [
     activeGuestId,
     additionalGuests,
+    allowPastStartTime,
     guestStartTimes,
     branchId,
     date,
     groupBooking,
     isHomeService,
+    isReschedule,
     lineQuotes,
     savedLineRequests,
     mode,
@@ -1649,6 +1672,7 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
       excludeBookingId: rescheduleBookingId || undefined,
       bookingMode: mode,
       deliveryType: isHomeService ? "home_service" : "in_spa",
+      allowPastStartTime: !isReschedule && allowPastStartTime,
     });
   }
 
@@ -1750,6 +1774,9 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
       deliveryType: (isHomeService ? "home_service" : "in_spa") as "home_service" | "in_spa",
       crmBookingMode: mode,
       markArrived: mode === "walkin",
+      ...(!isReschedule && allowPastStartTime && date === todayBranchYmd()
+        ? { allowPastStartTime: true }
+        : {}),
       fullName: fullName.trim(),
       phone: phone.trim(),
       email: email.trim() || undefined,
@@ -2027,6 +2054,7 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
               excludeBookingId: rescheduleBookingId || undefined,
               bookingMode: mode,
               deliveryType: isHomeService ? "home_service" : "in_spa",
+              allowPastStartTime: !isReschedule && allowPastStartTime,
             });
             return { attendee, idx, res };
           })
@@ -2554,6 +2582,9 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
     setDate,
     time,
     setTime,
+    allowPastStartTime,
+    setAllowPastStartTime,
+    retroactivePreview,
     staffId,
     setStaffId,
     setTherapistSelectionMode,

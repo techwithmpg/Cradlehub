@@ -376,6 +376,7 @@ export async function resolveExactCrmBookingTime(params: {
   staffId?: string | null;
   excludeBookingId?: string | null;
   travelBufferMins?: number;
+  allowPastStartTime?: boolean;
   includeDebug?: boolean;
 }): Promise<ExactCrmBookingTimeResult> {
   const parsedTime = parseBookingTime(params.startTime);
@@ -584,6 +585,7 @@ export async function resolveExactCrmBookingTime(params: {
     startTime: canonicalTime,
     bookingMode: params.bookingMode,
     openingTime: rules.inSpaStartTime,
+    allowPastStartTime: Boolean(params.allowPastStartTime),
   });
 
   const pastTime = reservationClock.pastTime;

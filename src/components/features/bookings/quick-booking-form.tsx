@@ -24,7 +24,11 @@ import {
 import { toast } from "sonner";
 import { notifyBookingsChanged } from "@/lib/bookings/bookings-client-events";
 import { emitWorkspaceDomainEvent } from "@/components/features/dashboard/workspace-domain-events";
-import { getBranchWalkInDefaults, parseBookingTime } from "@/lib/bookings/booking-clock-time";
+import {
+  computeManilaSessionTimestamps,
+  getBranchWalkInDefaults,
+  parseBookingTime,
+} from "@/lib/bookings/booking-clock-time";
 import { createInhouseBookingMultiAction } from "@/lib/actions/inhouse-booking";
 import { assignBookingDriverAction } from "@/lib/actions/driver-actions";
 import { getProspectiveDriverRecommendationsAction } from "@/lib/actions/assignment-recommendations";
@@ -331,6 +335,7 @@ async function requestCrmAvailability(params: {
   excludeBookingId?: string;
   bookingMode: QuickBookingMode;
   deliveryType: "in_spa" | "home_service";
+  allowPastStartTime?: boolean;
   signal?: AbortSignal;
 }): Promise<CrmAvailabilityResponse> {
   const response = await fetch("/api/booking/crm-availability", {
@@ -348,6 +353,7 @@ async function requestCrmAvailability(params: {
       excludeBookingId: params.excludeBookingId || undefined,
       bookingMode: params.bookingMode,
       deliveryType: params.deliveryType,
+      ...(params.allowPastStartTime ? { allowPastStartTime: true } : {}),
     }),
   });
   const data = (await response.json()) as CrmAvailabilityResponse & { error?: string };
@@ -442,6 +448,7 @@ export function QuickBookingForm({
   const [serviceModeNotice, setServiceModeNotice] = useState("");
   const [date, setDate] = useState(initialDateValue);
   const [time, setTime] = useState(initialTimeValue);
+  const [allowPastStartTime, setAllowPastStartTime] = useState(false);
   const [notes, setNotes] = useState(initialNotes);
   const [homeServiceAddress, setHomeServiceAddress] = useState(initialHomeServiceAddress);
   const [homeServicePlace, setHomeServicePlace] = useState<PlaceSelectResult | null>(null);
@@ -997,6 +1004,7 @@ export function QuickBookingForm({
         excludeBookingId: rescheduleBookingId || undefined,
         bookingMode: mode,
         deliveryType: isHomeService ? "home_service" : "in_spa",
+        allowPastStartTime: !rescheduleBookingId && allowPastStartTime,
         signal: controller.signal,
       })
         .then((result) => {
@@ -1078,6 +1086,7 @@ export function QuickBookingForm({
       controller.abort();
     };
   }, [
+    allowPastStartTime,
     branchId,
     date,
     isHomeService,
@@ -1124,6 +1133,7 @@ export function QuickBookingForm({
             excludeBookingId: rescheduleBookingId || undefined,
             bookingMode: mode,
             deliveryType: isHomeService ? "home_service" : "in_spa",
+            allowPastStartTime: !rescheduleBookingId && allowPastStartTime,
             signal: controller.signal,
           });
           return [guest.id, result.providers ?? []] as const;
@@ -1146,6 +1156,7 @@ export function QuickBookingForm({
   }, [
     additionalGuests,
     activeGuestId,
+    allowPastStartTime,
     branchId,
     date,
     time,
@@ -1669,8 +1680,20 @@ export function QuickBookingForm({
       excludeBookingId: rescheduleBookingId || undefined,
       bookingMode: mode,
       deliveryType: isHomeService ? "home_service" : "in_spa",
+      allowPastStartTime: !rescheduleBookingId && allowPastStartTime,
     });
   }
+
+  const retroactivePreview = useMemo(() => {
+    if (rescheduleBookingId || !allowPastStartTime || date !== todayYmd() || !time) {
+      return null;
+    }
+    return computeManilaSessionTimestamps({
+      date,
+      startTime: normalizeTime(time),
+      durationMinutes: Math.max(1, totalDurationMinutes || 60),
+    });
+  }, [allowPastStartTime, date, rescheduleBookingId, time, totalDurationMinutes]);
 
   function buildBookingInputDraft() {
     return {
@@ -1716,6 +1739,9 @@ export function QuickBookingForm({
       deliveryType: isHomeService ? "home_service" : "in_spa",
       crmBookingMode: mode,
       markArrived: mode === "walkin",
+      ...(!rescheduleBookingId && allowPastStartTime && date === todayYmd()
+        ? { allowPastStartTime: true }
+        : {}),
       fullName: fullName.trim(),
       phone: phone.trim(),
       email: email.trim() || undefined,
@@ -1910,6 +1936,7 @@ export function QuickBookingForm({
               excludeBookingId: rescheduleBookingId || undefined,
               bookingMode: mode,
               deliveryType: isHomeService ? "home_service" : "in_spa",
+              allowPastStartTime: !rescheduleBookingId && allowPastStartTime,
             });
             return { attendee, idx, res };
           })
@@ -2350,7 +2377,11 @@ export function QuickBookingForm({
               <input
                 type="date"
                 value={date}
-                onChange={(event) => setDate(event.target.value)}
+                onChange={(event) => {
+                  const nextDate = event.target.value;
+                  setDate(nextDate);
+                  if (nextDate !== todayYmd()) setAllowPastStartTime(false);
+                }}
                 disabled={isSaving}
                 aria-label={`Guest ${index + 1} shared date`}
                 className={inputClassName(Boolean(fieldErrors.date))}
@@ -2364,6 +2395,46 @@ export function QuickBookingForm({
                 className={inputClassName(Boolean(fieldErrors.time))}
               />
             </div>
+            {!rescheduleBookingId && date === todayYmd() ? (
+              <div className="mt-2 space-y-1">
+                <label className="flex cursor-pointer items-center gap-1.5 text-xs font-medium text-stone-700">
+                  <input
+                    type="checkbox"
+                    checked={allowPastStartTime}
+                    onChange={(event) => {
+                      setAllowPastStartTime(event.target.checked);
+                      setFieldErrors((current) => ({ ...current, time: undefined }));
+                      setFormError("");
+                    }}
+                    disabled={isSaving}
+                    className="rounded border-stone-300 text-[#006044]"
+                  />
+                  Already started (log elapsed session)
+                </label>
+                {retroactivePreview ? (
+                  <p
+                    className={cn(
+                      "rounded-md px-2 py-1 text-[11px] font-medium",
+                      retroactivePreview.effectiveState === "completed"
+                        ? "bg-sky-50 text-sky-900"
+                        : retroactivePreview.effectiveState === "overtime"
+                          ? "bg-amber-50 text-amber-900"
+                          : retroactivePreview.effectiveState === "in_service"
+                            ? "bg-emerald-50 text-emerald-900"
+                            : "bg-stone-100 text-stone-600"
+                    )}
+                  >
+                    {retroactivePreview.effectiveState === "completed"
+                      ? `Ended ${retroactivePreview.overdueMinutes}m ago · saves as Completed (ready to pay)`
+                      : retroactivePreview.effectiveState === "overtime"
+                        ? `Started ${retroactivePreview.elapsedMinutes}m ago · overdue by ${retroactivePreview.overdueMinutes}m (active until grace ends)`
+                        : retroactivePreview.effectiveState === "in_service"
+                          ? `Started ${retroactivePreview.elapsedMinutes}m ago · ${retroactivePreview.remainingMinutes}m left (auto-syncs live timer)`
+                          : "Start time has not passed yet — will book normally."}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
             {isPhoneFuture && availableTimeSlots.length > 0 ? (
               <div
                 role="group"
@@ -3323,12 +3394,28 @@ export function QuickBookingForm({
               {(therapistAvailabilityStatus === "empty" ||
                 therapistAvailabilityStatus === "error") &&
               therapistAvailabilityMessage ? (
-                <p
+                <div
                   role="status"
-                  className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900"
                 >
-                  {therapistAvailabilityMessage}
-                </p>
+                  <span>{therapistAvailabilityMessage}</span>
+                  {!rescheduleBookingId &&
+                  !allowPastStartTime &&
+                  date === todayYmd() &&
+                  therapistAvailabilityMessage.toLowerCase().includes("already passed") ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAllowPastStartTime(true);
+                        setFieldErrors((current) => ({ ...current, time: undefined }));
+                        setFormError("");
+                      }}
+                      className="rounded-md border border-amber-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-[#006044] hover:bg-amber-100"
+                    >
+                      Log as already started
+                    </button>
+                  ) : null}
+                </div>
               ) : null}
 
               {attendeeDrafts.map((attendee, index) =>

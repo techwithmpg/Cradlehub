@@ -1407,6 +1407,7 @@ export async function assignTherapistsForOrder(params: {
   requireCurrentCheckIn?: boolean;
   crmBookingMode?: "walkin" | "phone" | "standard_future" | "home_service";
   travelBufferMins?: number;
+  allowPastStartTime?: boolean;
 }): Promise<Array<{ attendeeId?: string; staffId: string }>> {
   const { branchId, attendees, date, startTime, deliveryMode, preferredStaffId } = params;
 
@@ -1426,6 +1427,7 @@ export async function assignTherapistsForOrder(params: {
           deliveryType: deliveryMode === "home_service" ? "home_service" : "in_spa",
           staffId: attendee.staffId ?? (index === 0 ? preferredStaffId : undefined),
           travelBufferMins: params.travelBufferMins,
+          allowPastStartTime: params.allowPastStartTime,
         })
       )
     );

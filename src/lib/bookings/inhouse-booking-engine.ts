@@ -15,7 +15,11 @@ import {
 } from "@/lib/validations/booking";
 import { resolveExactCrmBookingTime } from "@/lib/engine/exact-crm-booking-time";
 import { getBranchBusinessDate } from "@/lib/engine/slot-time";
-import { parseBookingTime, getCrmReservationClockPolicy } from "@/lib/bookings/booking-clock-time";
+import {
+  computeManilaSessionTimestamps,
+  parseBookingTime,
+  getCrmReservationClockPolicy,
+} from "@/lib/bookings/booking-clock-time";
 import { validateBookingAgainstBranchRules } from "@/lib/queries/branch-booking-rules";
 import { checkHomeServiceDispatchConflict } from "@/lib/bookings/dispatch-conflict";
 import {
@@ -590,6 +594,18 @@ export async function executeInhouseBookingCreation(
         };
       }
     }
+    if (d.allowPastStartTime && d.date !== getBranchBusinessDate()) {
+      return {
+        ok: false,
+        code: "PAST_TIME_PROHIBITED",
+        title: "Today's date required",
+        message: "Already-started bookings can only be recorded for today's business date.",
+        field: "date",
+        correctiveAction: "Select today's date to record a session that has already started.",
+        retrySafety: "safe",
+      };
+    }
+
     const rulesCheck = await validateBookingAgainstBranchRules({
       branchId: resolvedBranchId,
       bookingType: d.type,
@@ -685,12 +701,14 @@ export async function executeInhouseBookingCreation(
         deliveryMode: deliveryType,
         preferredStaffId: d.staffId,
         crmBookingMode,
+        allowPastStartTime: Boolean(d.allowPastStartTime),
         requireStaffServiceAssignment: true,
         requireCurrentCheckIn: getCrmReservationClockPolicy({
           date: d.date,
           startTime,
           bookingMode: crmBookingMode,
           openingTime: rulesCheck.rules.inSpaStartTime ?? "00:00:00",
+          allowPastStartTime: Boolean(d.allowPastStartTime),
         }).requireCurrentCheckIn,
         travelBufferMins:
           deliveryType === "home_service"
@@ -724,6 +742,7 @@ export async function executeInhouseBookingCreation(
         bookingMode: crmBookingMode,
         deliveryType,
         staffId: d.staffId,
+        allowPastStartTime: Boolean(d.allowPastStartTime),
         travelBufferMins:
           deliveryType === "home_service"
             ? (d.travelBufferMins ?? rulesCheck.rules.travelBufferMins)
@@ -1580,6 +1599,7 @@ export async function executeInhouseBookingCreation(
         type: d.type,
         resource_id: groupBooking ? null : resolvedResourceId,
         mark_arrived: d.markArrived ?? false,
+        retroactive_execution: Boolean(d.allowPastStartTime),
         payment_received: paymentReceived,
         payment_method: paymentReceived ? d.paymentMethod : null,
         payment_reference: d.paymentReference ?? null,
@@ -1648,6 +1668,7 @@ export async function executeInhouseBookingCreation(
         "BOOKING_STAFF_TIME_CONFLICT",
         "BOOKING_RESOURCE_TIME_CONFLICT",
         "CASH_DRAWER_SESSION_REQUIRED",
+        "INVALID_RETROACTIVE_DATE",
         "BRANCH_UNAUTHORIZED",
         "CREATION_ROLE_UNAUTHORIZED",
       ];
@@ -1709,6 +1730,12 @@ export async function executeInhouseBookingCreation(
         field = "general";
         correctiveAction = "Switch to your assigned branch or contact your administrator.";
         retrySafety = "do_not_retry";
+      } else if (code === "INVALID_RETROACTIVE_DATE") {
+        title = "Today's date required";
+        displayMessage = "Already-started bookings can only be recorded for today's business date.";
+        field = "date";
+        correctiveAction = "Select today's date and resubmit.";
+        retrySafety = "safe";
       }
 
       return {
@@ -1738,6 +1765,65 @@ export async function executeInhouseBookingCreation(
       };
     }
     const isReplay = atomicData.idempotency_status === "replayed";
+
+    if (d.allowPastStartTime && !isReplay && insertedIds.length > 0) {
+      try {
+        const { data: createdRows } = await admin
+          .from("bookings")
+          .select("id, session_started_at, start_time, session_duration_minutes_snapshot")
+          .in("id", insertedIds);
+        const actorStaffId = staff?.id ?? null;
+        for (const [lineIdx, insertedId] of insertedIds.entries()) {
+          const existingRow = (createdRows ?? []).find((row) => row.id === insertedId);
+          if (!existingRow || existingRow.session_started_at) continue;
+          const lineMetadata = serviceLines[lineIdx]?.metadata as Record<string, unknown> | undefined;
+          const lineDuration =
+            Number(lineMetadata?.duration_minutes ?? 0) ||
+            existingRow.session_duration_minutes_snapshot ||
+            60;
+          const timing = computeManilaSessionTimestamps({
+            date: d.date,
+            startTime: existingRow.start_time ?? String(serviceLines[lineIdx]?.start_time ?? startTime),
+            durationMinutes: lineDuration,
+          });
+          if (!timing?.hasStarted) continue;
+          await admin
+            .from("bookings")
+            .update({
+              status: timing.shouldMarkCompleted ? "completed" : "in_progress",
+              booking_progress_status: timing.shouldMarkCompleted ? "completed" : "session_started",
+              ...(deliveryType === "home_service"
+                ? {
+                    home_service_tracking_status: timing.shouldMarkCompleted
+                      ? "completed"
+                      : "in_session",
+                  }
+                : {}),
+              checked_in_at: timing.startedAtIso,
+              session_started_at: timing.startedAtIso,
+              session_started_by: actorStaffId,
+              session_start_source: "crm",
+              session_due_at: timing.dueAtIso,
+              session_extension_minutes_total: 0,
+              ...(timing.shouldMarkCompleted
+                ? {
+                    session_completed_at: timing.dueAtIso,
+                    completed_at: timing.dueAtIso,
+                    session_completed_by: actorStaffId,
+                    session_completion_source: "manager_manual",
+                  }
+                : {}),
+            })
+            .eq("id", insertedId)
+            .is("session_started_at", null);
+        }
+      } catch (retroFallbackErr) {
+        logBookingError(
+          logContext,
+          retroFallbackErr instanceof Error ? retroFallbackErr : new Error(String(retroFallbackErr))
+        );
+      }
+    }
 
     const isHomeService = deliveryType === "home_service";
     const serviceNames = orderedServiceIds

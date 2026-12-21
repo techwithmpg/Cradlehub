@@ -100,6 +100,7 @@ export function getCrmReservationClockPolicy(params: {
   startTime: string;
   bookingMode: string;
   openingTime: string;
+  allowPastStartTime?: boolean;
   now?: Date;
 }) {
   const branch = getBranchTime(
@@ -120,6 +121,10 @@ export function getCrmReservationClockPolicy(params: {
   }
 
   const requestedMinute = requested.value.minutesIntoDay;
+  const isRetroactiveSameDay =
+    Boolean(params.allowPastStartTime) &&
+    sameDay &&
+    requestedMinute <= currentMinute;
 
   const atOpening =
     opening.ok &&
@@ -128,12 +133,77 @@ export function getCrmReservationClockPolicy(params: {
   return {
     pastTime:
       params.date < branch.ymd ||
-      (sameDay && requestedMinute < currentMinute),
+      (!isRetroactiveSameDay && sameDay && requestedMinute < currentMinute),
 
     requireCurrentCheckIn:
       params.bookingMode === "walkin" &&
       sameDay &&
       requestedMinute <= currentMinute &&
-      !atOpening,
+      !atOpening &&
+      !(Boolean(params.allowPastStartTime) && requestedMinute < currentMinute),
+  };
+}
+
+export type RetroactiveSessionPreview = {
+  startedAtIso: string;
+  dueAtIso: string;
+  hasStarted: boolean;
+  shouldMarkCompleted: boolean;
+  effectiveState: "upcoming" | "in_service" | "overtime" | "completed";
+  elapsedMinutes: number;
+  remainingMinutes: number;
+  overdueMinutes: number;
+};
+
+const AUTO_COMPLETE_GRACE_MINUTES = 15;
+
+/**
+ * Compute authoritative Asia/Manila (+08:00) session start/due timestamps and
+ * catch-up state from a CRM-supplied date, startTime, and duration.
+ */
+export function computeManilaSessionTimestamps(params: {
+  date: string;
+  startTime: string;
+  durationMinutes: number;
+  now?: Date;
+}): RetroactiveSessionPreview | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(params.date)) return null;
+  const parsed = parseBookingTime(params.startTime);
+  if (!parsed.ok) return null;
+
+  const startedAt = new Date(`${params.date}T${parsed.value.canonicalTime}+08:00`);
+  if (Number.isNaN(startedAt.getTime())) return null;
+
+  const safeDuration = Math.max(1, Math.round(params.durationMinutes));
+  const dueAt = new Date(startedAt.getTime() + safeDuration * 60_000);
+  const graceEndMs = dueAt.getTime() + AUTO_COMPLETE_GRACE_MINUTES * 60_000;
+  const nowMs = (params.now ?? new Date()).getTime();
+
+  const hasStarted = startedAt.getTime() <= nowMs;
+  const shouldMarkCompleted = nowMs >= graceEndMs;
+  const elapsedMinutes = Math.max(0, Math.floor((nowMs - startedAt.getTime()) / 60_000));
+  const remainingMinutes = Math.max(0, Math.ceil((dueAt.getTime() - nowMs) / 60_000));
+  const overdueMinutes = Math.max(0, Math.floor((nowMs - dueAt.getTime()) / 60_000));
+
+  let effectiveState: RetroactiveSessionPreview["effectiveState"] = "upcoming";
+  if (hasStarted) {
+    if (shouldMarkCompleted) {
+      effectiveState = "completed";
+    } else if (nowMs >= dueAt.getTime()) {
+      effectiveState = "overtime";
+    } else {
+      effectiveState = "in_service";
+    }
+  }
+
+  return {
+    startedAtIso: startedAt.toISOString(),
+    dueAtIso: dueAt.toISOString(),
+    hasStarted,
+    shouldMarkCompleted,
+    effectiveState,
+    elapsedMinutes,
+    remainingMinutes,
+    overdueMinutes,
   };
 }

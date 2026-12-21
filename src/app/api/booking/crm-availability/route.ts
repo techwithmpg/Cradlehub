@@ -23,6 +23,7 @@ const crmAvailabilitySchema = z.object({
   excludeBookingId: z.guid("Invalid booking ID").optional(),
   bookingMode: z.enum(["walkin", "phone", "home_service", "standard_future"]),
   deliveryType: z.enum(["in_spa", "home_service"]),
+  allowPastStartTime: z.boolean().optional(),
   includeDebug: z.boolean().optional(),
 });
 
@@ -188,6 +189,7 @@ export async function POST(request: NextRequest) {
         excludeBookingId: authorizedExcludeBookingId,
         bookingMode: parsed.data.bookingMode,
         deliveryType: parsed.data.deliveryType,
+        allowPastStartTime: Boolean(parsed.data.allowPastStartTime),
         includeDebug: Boolean(parsed.data.includeDebug && canSeeDebug),
       }),
       needsAlternativeSlots

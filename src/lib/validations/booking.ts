@@ -189,6 +189,7 @@ const inhouseBookingFieldsSchema = z
     deliveryType: z.enum(["in_spa", "home_service"]).optional(),
     crmBookingMode: z.enum(["walkin", "phone", "home_service", "standard_future"]).optional(),
     markArrived: z.boolean().optional(),
+    allowPastStartTime: z.boolean().optional(),
     travelBufferMins: z.number().int().min(0).max(240).optional(),
     fullName: z.string().min(2, "Name must be at least 2 characters").max(100),
     phone: optionalPhone,

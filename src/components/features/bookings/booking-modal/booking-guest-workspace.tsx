@@ -3,6 +3,7 @@
 import { useId } from "react";
 import { AlertTriangle, Clock, Loader2, Plus, Sparkles, Trash2, Users } from "lucide-react";
 import { cn, formatCurrency } from "@/lib/utils";
+import { todayBranchYmd } from "./booking-modal-types";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { BookingDurationPicker } from "./booking-duration-picker";
 import {
@@ -56,6 +57,9 @@ export function BookingGuestWorkspace({ state }: BookingGuestWorkspaceProps) {
     setDate,
     time,
     setTime,
+    allowPastStartTime,
+    setAllowPastStartTime,
+    retroactivePreview,
     staffId,
     setStaffId,
     setTherapistSelectionMode,
@@ -435,7 +439,9 @@ export function BookingGuestWorkspace({ state }: BookingGuestWorkspaceProps) {
                 value={date}
                 disabled={isSaving}
                 onChange={(event) => {
-                  setDate(event.target.value);
+                  const nextDate = event.target.value;
+                  setDate(nextDate);
+                  if (nextDate !== todayBranchYmd()) setAllowPastStartTime(false);
                   setFieldErrors((current) => ({ ...current, date: undefined, time: undefined }));
                 }}
                 className={cn(
@@ -487,6 +493,46 @@ export function BookingGuestWorkspace({ state }: BookingGuestWorkspaceProps) {
 
           {fieldErrors.time ? (
             <p className="text-[11px] font-medium text-red-700">{fieldErrors.time}</p>
+          ) : null}
+
+          {!isReschedule && date === todayBranchYmd() ? (
+            <div className="space-y-1">
+              <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-[var(--cs-text)]">
+                <input
+                  type="checkbox"
+                  checked={allowPastStartTime}
+                  disabled={isSaving}
+                  onChange={(event) => {
+                    setAllowPastStartTime(event.target.checked);
+                    setFieldErrors((current) => ({ ...current, time: undefined }));
+                  }}
+                  className="h-3.5 w-3.5 rounded border-[var(--cs-border)] text-[#1F4E33]"
+                />
+                <span>Already started (log elapsed session)</span>
+              </label>
+              {retroactivePreview ? (
+                <p
+                  className={cn(
+                    "rounded-md px-2.5 py-1 text-[11px] font-medium",
+                    retroactivePreview.effectiveState === "completed"
+                      ? "bg-sky-50 text-sky-900"
+                      : retroactivePreview.effectiveState === "overtime"
+                        ? "bg-amber-50 text-amber-900"
+                        : retroactivePreview.effectiveState === "in_service"
+                          ? "bg-emerald-50 text-emerald-900"
+                          : "bg-stone-100 text-stone-600"
+                  )}
+                >
+                  {retroactivePreview.effectiveState === "completed"
+                    ? `Ended ${retroactivePreview.overdueMinutes}m ago · saves as Completed (ready to pay)`
+                    : retroactivePreview.effectiveState === "overtime"
+                      ? `Started ${retroactivePreview.elapsedMinutes}m ago · overdue by ${retroactivePreview.overdueMinutes}m (active until grace ends)`
+                      : retroactivePreview.effectiveState === "in_service"
+                        ? `Started ${retroactivePreview.elapsedMinutes}m ago · ${retroactivePreview.remainingMinutes}m left (auto-syncs live timer)`
+                        : "Start time has not passed yet — will book normally."}
+                </p>
+              ) : null}
+            </div>
           ) : null}
 
           {/* Available Quick Slots (Phone / Future) */}
@@ -642,16 +688,31 @@ export function BookingGuestWorkspace({ state }: BookingGuestWorkspaceProps) {
                   ) : null}
 
                   {therapistAvailabilityMessage && therapistAvailabilityStatus !== "ready" ? (
-                    <p
+                    <div
                       className={cn(
-                        "mt-1 text-[11px]",
+                        "mt-1 flex flex-wrap items-center gap-2 text-[11px]",
                         therapistAvailabilityStatus === "error"
                           ? "font-medium text-red-700"
                           : "text-amber-800"
                       )}
                     >
-                      {therapistAvailabilityMessage}
-                    </p>
+                      <span>{therapistAvailabilityMessage}</span>
+                      {!isReschedule &&
+                      !allowPastStartTime &&
+                      date === todayBranchYmd() &&
+                      therapistAvailabilityMessage.toLowerCase().includes("already passed") ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAllowPastStartTime(true);
+                            setFieldErrors((current) => ({ ...current, time: undefined }));
+                          }}
+                          className="rounded border border-amber-300 bg-white px-2 py-0.5 text-[10px] font-semibold text-[#1F4E33] hover:bg-amber-100"
+                        >
+                          Log as already started
+                        </button>
+                      ) : null}
+                    </div>
                   ) : null}
 
                   {fieldErrors.staffId ? (
