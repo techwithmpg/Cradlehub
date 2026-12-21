@@ -179,50 +179,29 @@ describe("/auth/callback", () => {
     );
   });
 
-  it("routes verified OAuth staff callbacks through portal role resolution", async () => {
-    mocks.resolveAuthenticatedStaffLogin.mockResolvedValueOnce({
-      ok: true,
-      redirectTo: "/staff/driver/today",
-      staffId: "driver-1",
-    });
-
-    const response = await GET(
+  it("disables Google OAuth staff callbacks without establishing a session", async () => {
+    const staffPwaResponse = await GET(
       new NextRequest(
         "https://www.cradlewellnessliving.com/auth/callback?code=oauth-code&portal=staff_pwa&next=%2Fstaff%2Fdriver%2Ftoday"
       )
     );
-
-    expect(mocks.exchangeCodeForSession).toHaveBeenCalledWith("oauth-code");
-    expect(mocks.resolveAuthenticatedStaffLogin).toHaveBeenCalledWith({
-      staffPwa: true,
-      returnTo: "/staff/driver/today",
-      requireVerifiedEmail: true,
-      authProvider: "google",
-    });
-    expect(response.headers.get("location")).toBe(
-      "https://www.cradlewellnessliving.com/staff/driver/today"
-    );
-  });
-
-  it("blocks unauthorized OAuth staff callbacks with a safe portal error code", async () => {
-    mocks.resolveAuthenticatedStaffLogin.mockResolvedValueOnce({
-      ok: false,
-      code: "staff_unlinked",
-      error: "Unlinked",
-    });
-
-    const response = await GET(
+    const staffResponse = await GET(
       new NextRequest(
         "https://www.cradlewellnessliving.com/auth/callback?code=oauth-code&portal=staff"
       )
     );
 
-    expect(response.headers.get("location")).toBe(
-      "https://www.cradlewellnessliving.com/login?authError=staff_unlinked"
+    expect(mocks.exchangeCodeForSession).not.toHaveBeenCalled();
+    expect(mocks.resolveAuthenticatedStaffLogin).not.toHaveBeenCalled();
+    expect(staffPwaResponse.headers.get("location")).toBe(
+      "https://www.cradlewellnessliving.com/staff/login?authError=google_disabled"
+    );
+    expect(staffResponse.headers.get("location")).toBe(
+      "https://www.cradlewellnessliving.com/login?authError=google_disabled"
     );
   });
 
-  it("redirects public portal OAuth callbacks only to safe public customer routes", async () => {
+  it("redirects public portal OAuth callbacks safely without exchanging an OAuth code", async () => {
     const allowedResponse = await GET(
       new NextRequest(
         "https://www.cradlewellnessliving.com/auth/callback?code=oauth-code&portal=public&next=%2Fservices"
@@ -234,6 +213,7 @@ describe("/auth/callback", () => {
       )
     );
 
+    expect(mocks.exchangeCodeForSession).not.toHaveBeenCalled();
     expect(allowedResponse.headers.get("location")).toBe(
       "https://www.cradlewellnessliving.com/services"
     );

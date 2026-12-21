@@ -31,7 +31,7 @@ vi.mock("@/lib/logger", () => ({
   logError: mocks.logError,
 }));
 
-import { loginAction } from "@/app/(auth)/login/actions";
+import { completeGoogleLoginAction, loginAction } from "@/app/(auth)/login/actions";
 import { LOGIN_FAILURE_MESSAGE } from "@/app/(auth)/login/messages";
 
 function loginFormData() {
@@ -114,5 +114,16 @@ describe("loginAction", () => {
     expect(getUser).not.toHaveBeenCalled();
     expect(mocks.getUserWorkspaceAccess).toHaveBeenCalledWith("user-1", { user: { id: "user-1" }, client });
     expect(mocks.redirect).toHaveBeenCalledWith("/staff/");
+  });
+
+  it("returns google_disabled from completeGoogleLoginAction without establishing a workspace session", async () => {
+    const result = await completeGoogleLoginAction({ staffPwa: false, returnTo: "/crm/today" });
+
+    expect(result).toEqual({
+      ok: false,
+      code: "google_disabled",
+      error: "Google sign-in is disabled. Please sign in with your email and password.",
+    });
+    expect(mocks.redirect).not.toHaveBeenCalled();
   });
 });

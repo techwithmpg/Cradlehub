@@ -9,7 +9,6 @@ import {
   getWorkspaceSwitchDestination,
   resolveStaffPwaOperationalGroup,
 } from "@/lib/auth/workspace-access";
-import { resolveAuthenticatedStaffLogin } from "@/lib/auth/google-staff-access";
 import { getStaffPwaLaunchDestination } from "@/lib/auth/staff-pwa-launch";
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -184,50 +183,10 @@ export async function loginAction(_prev: LoginState, formData: FormData): Promis
 export async function completeGoogleLoginAction(
   input: boolean | { staffPwa?: boolean; returnTo?: string | null } = false
 ): Promise<GoogleLoginCompletion> {
-  const staffPwa = typeof input === "boolean" ? input : Boolean(input.staffPwa);
-  const returnTo = typeof input === "boolean" ? null : (input.returnTo ?? null);
-
-  const resolution = await resolveAuthenticatedStaffLogin({
-    staffPwa,
-    returnTo,
-    requireVerifiedEmail: true,
-    authProvider: "google",
-  });
-
-  if (!resolution.ok) {
-    return {
-      ok: false,
-      code: resolution.code,
-      error: resolution.error,
-    };
-  }
-
-  try {
-    const cookieStore = await cookies();
-    if (
-      !staffPwa &&
-      (resolution.redirectTo.startsWith("/crm") || resolution.redirectTo.startsWith("/owner"))
-    ) {
-      cookieStore.set(DESKTOP_PWA_SESSION_COOKIE, "1", {
-        httpOnly: true,
-        sameSite: "lax",
-        path: "/",
-        secure: process.env.NODE_ENV === "production",
-      });
-    } else {
-      cookieStore.set(DESKTOP_PWA_SESSION_COOKIE, "", {
-        httpOnly: true,
-        sameSite: "lax",
-        path: "/",
-        maxAge: 0,
-      });
-    }
-  } catch {
-    // Non-Next request context — ignore cookie marker errors.
-  }
-
+  void input;
   return {
-    ok: true,
-    redirectTo: resolution.redirectTo,
+    ok: false,
+    code: "google_disabled",
+    error: "Google sign-in is disabled. Please sign in with your email and password.",
   };
 }

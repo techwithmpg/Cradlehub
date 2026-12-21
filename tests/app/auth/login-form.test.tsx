@@ -49,4 +49,18 @@ describe("LoginForm", () => {
     const hidden = container.querySelector('input[name="pwaSessionOnly"]') as HTMLInputElement | null;
     expect(hidden?.value).toBe("1");
   });
+
+  it("renders email/password sign-in without Google One Tap even when NEXT_PUBLIC_GOOGLE_CLIENT_ID is configured", () => {
+    vi.stubEnv("NEXT_PUBLIC_GOOGLE_CLIENT_ID", "test-client-id.apps.googleusercontent.com");
+    try {
+      render(<LoginForm passwordUpdated={false} workspace="crm" returnTo="/crm/today" />);
+
+      expect(screen.getByLabelText(/Email address/i)).toBeTruthy();
+      expect(screen.getByLabelText(/^Password$/i)).toBeTruthy();
+      expect(screen.getByRole("button", { name: /^Sign in$/i })).toBeTruthy();
+      expect(screen.queryByText(/or continue with email/i)).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 });

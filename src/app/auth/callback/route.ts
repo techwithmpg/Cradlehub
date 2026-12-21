@@ -9,10 +9,8 @@ import {
   sanitizeAuthRedirectPath,
   sanitizePublicAuthRedirectPath,
 } from "@/lib/auth/auth-redirects";
-import { resolveAuthenticatedStaffLogin } from "@/lib/auth/google-staff-access";
 import { logError } from "@/lib/logger";
 import { createClient } from "@/lib/supabase/server";
-import { DESKTOP_PWA_SESSION_COOKIE } from "@/lib/pwa/desktop-pwa-session";
 
 export async function GET(request: NextRequest) {
   const requestUrl = new URL(request.url);
@@ -71,6 +69,19 @@ export async function GET(request: NextRequest) {
     return clearRecoveryMarker(NextResponse.redirect(new URL(staffFallbackLoginPath, requestUrl.origin)));
   }
 
+  if ((isStaffPortal || isPublicPortal) && !isRecoveryCallback) {
+    if (isPublicPortal) {
+      return clearRecoveryMarker(
+        NextResponse.redirect(new URL(sanitizedNextPath, requestUrl.origin))
+      );
+    }
+    return clearRecoveryMarker(
+      NextResponse.redirect(
+        new URL(`${staffFallbackLoginPath}?authError=google_disabled`, requestUrl.origin)
+      )
+    );
+  }
+
   const supabase = await createClient();
   const { error } =
     code !== null
@@ -83,55 +94,9 @@ export async function GET(request: NextRequest) {
   if (error) {
     logError("auth.callback_code_exchange_failed", { error });
     if (isRecoveryCallback) return invalidRecoveryResponse();
-    if (isPublicPortal) {
-      return clearRecoveryMarker(NextResponse.redirect(new URL(sanitizedNextPath, requestUrl.origin)));
-    }
     return clearRecoveryMarker(
       NextResponse.redirect(new URL(`${staffFallbackLoginPath}?authError=oauth_failed`, requestUrl.origin))
     );
-  }
-
-  if (isStaffPortal && !isRecoveryCallback) {
-    const resolution = await resolveAuthenticatedStaffLogin({
-      staffPwa: isStaffPwaPortal,
-      returnTo: requestedNextPath,
-      requireVerifiedEmail: true,
-      authProvider: "google",
-    });
-
-    if (!resolution.ok) {
-      return clearRecoveryMarker(
-        NextResponse.redirect(
-          new URL(
-            `${staffFallbackLoginPath}?authError=${encodeURIComponent(resolution.code)}`,
-            requestUrl.origin
-          )
-        )
-      );
-    }
-
-    const redirectResponse = clearRecoveryMarker(
-      NextResponse.redirect(new URL(resolution.redirectTo, requestUrl.origin))
-    );
-    if (
-      !isStaffPwaPortal &&
-      (resolution.redirectTo.startsWith("/crm") || resolution.redirectTo.startsWith("/owner"))
-    ) {
-      redirectResponse.cookies.set(DESKTOP_PWA_SESSION_COOKIE, "1", {
-        httpOnly: true,
-        sameSite: "lax",
-        path: "/",
-        secure: process.env.NODE_ENV === "production",
-      });
-    } else {
-      redirectResponse.cookies.set(DESKTOP_PWA_SESSION_COOKIE, "", {
-        httpOnly: true,
-        sameSite: "lax",
-        path: "/",
-        maxAge: 0,
-      });
-    }
-    return redirectResponse;
   }
 
   if (isRecoveryCallback) {

@@ -29,7 +29,7 @@ export default async function AccountSecurityPage({
     <div className="mx-auto max-w-2xl px-4 pb-16 pt-4">
       <PageHeader
         title="Sign-In & Account Security"
-        description="Manage your connected Google Sign-In identity while keeping your existing CradleHub role and permissions intact."
+        description="View your active Supabase email & password authentication status while keeping your CradleHub role and permissions intact."
         icon={<ShieldCheck className="size-6 text-[var(--sp-forest)]" aria-hidden="true" />}
       />
 

@@ -368,8 +368,21 @@ describe("Proxy, Headers, and Layout PWA Integration", () => {
       "/crm/offline",
       "/owner/login",
       "/owner/offline",
+      "/forgot-password",
+      "/reset-password",
     ]) {
       const response = await proxy(new NextRequest(`https://local.example.invalid${path}`));
+      expect(response.status).toBe(200);
+    }
+    expect(updateSession).not.toHaveBeenCalled();
+
+    for (const path of ["/login", "/crm/login", "/owner/login", "/staff/login", "/forgot-password"]) {
+      const response = await proxy(
+        new NextRequest(`https://local.example.invalid${path}`, {
+          method: "POST",
+          headers: { "next-action": "action-id-1" },
+        })
+      );
       expect(response.status).toBe(200);
     }
     expect(updateSession).not.toHaveBeenCalled();

@@ -6,10 +6,8 @@ import { useRouter } from "next/navigation";
 import { useActionState, useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { AlertCircle, CheckCircle2, Loader2, Lock, Mail, MonitorUp, ShieldCheck } from "lucide-react";
 import { PasswordInput } from "@/components/shared/password-input";
-import { GooglePersonalizedSignIn } from "./google-personalized-sign-in";
 import { loginAction, type LoginState } from "./actions";
 import {
-  markGoogleOneTapSuppressed,
   recordLastAuthMethod,
   resolveAuthPortalErrorMessage,
 } from "@/lib/auth/google-identity";
@@ -21,20 +19,6 @@ import { PASSWORD_UPDATED_LOGIN_MESSAGE } from "./messages";
 import styles from "./login-branding.module.css";
 
 const initialState: LoginState = {};
-
-function CompactDivider() {
-  return (
-    <div className="flex items-center gap-2.5">
-      <span className="h-px flex-1 bg-[#ECE7E0]" />
-
-      <span className="shrink-0 text-[10.5px] font-medium text-[#97887B]">
-        or continue with email
-      </span>
-
-      <span className="h-px flex-1 bg-[#ECE7E0]" />
-    </div>
-  );
-}
 
 function subscribeNoop() {
   return () => {};
@@ -78,8 +62,6 @@ export function LoginForm({
     resolveAuthPortalErrorMessage(authError)
   );
 
-  const googleClientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID?.trim();
-
   const visibleError = googleError ?? state.error;
 
   useEffect(() => {
@@ -112,10 +94,7 @@ export function LoginForm({
         // Ignore storage access errors.
       }
     }
-    if (loggedOut) {
-      markGoogleOneTapSuppressed("logout");
-    }
-  }, [clearGoogleError, isCrmWorkspace, loggedOut, staffPwa]);
+  }, [clearGoogleError, isCrmWorkspace, staffPwa]);
 
   if (staffPwa) {
     return (
@@ -188,25 +167,6 @@ export function LoginForm({
                   <AlertCircle className="mt-px size-4 shrink-0 text-[#E5988E]" />
                   <span>{visibleError}</span>
                 </div>
-              ) : null}
-
-              {googleClientId ? (
-                <>
-                  <GooglePersonalizedSignIn
-                    clientId={googleClientId}
-                    onError={setGoogleError}
-                    staffPwa={true}
-                    returnTo={returnTo}
-                    loggedOut={loggedOut}
-                  />
-                  <div className="flex items-center gap-2.5">
-                    <span className="h-px flex-1 bg-[#355044]" />
-                    <span className="shrink-0 text-[10px] font-semibold uppercase tracking-[0.12em] text-[#9AAFA1]">
-                      or continue with email
-                    </span>
-                    <span className="h-px flex-1 bg-[#355044]" />
-                  </div>
-                </>
               ) : null}
 
               <form
@@ -429,20 +389,6 @@ export function LoginForm({
 
                 <span>{visibleError}</span>
               </div>
-            ) : null}
-
-            {googleClientId ? (
-              <>
-                <GooglePersonalizedSignIn
-                  clientId={googleClientId}
-                  onError={setGoogleError}
-                  staffPwa={staffPwa}
-                  returnTo={returnTo}
-                  loggedOut={loggedOut}
-                />
-
-                <CompactDivider />
-              </>
             ) : null}
 
             <form

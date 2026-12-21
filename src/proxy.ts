@@ -22,6 +22,8 @@ const SESSION_FREE_READS = new Set([
   "/crm/offline",
   "/owner/login",
   "/owner/offline",
+  "/forgot-password",
+  "/reset-password",
   "/manifest-staff.webmanifest",
   "/manifest-crm.webmanifest",
   "/manifest-owner.webmanifest",
@@ -30,6 +32,15 @@ const SESSION_FREE_READS = new Set([
   "/crm-sw.js",
   "/owner-sw.js",
   "/cradlehub-push-sw.js",
+]);
+
+const SESSION_FREE_ACTIONS = new Set([
+  "/login",
+  "/staff/login",
+  "/crm/login",
+  "/owner/login",
+  "/forgot-password",
+  "/reset-password",
 ]);
 
 function unauthenticatedLoginUrl(request: NextRequest, pathname: string): URL {
@@ -99,9 +110,10 @@ export async function proxy(request: NextRequest) {
     return NextResponse.next({ request: { headers: requestHeaders } });
   }
 
-  // Server Action POSTs still need Supabase auth cookie refresh, without returning an HTML redirect.
+  // Server Action POSTs on auth entry/recovery routes run their own sign-in/reset
+  // logic and must not refresh stale pre-login session cookies beforehand.
   if (request.headers.has("next-action")) {
-    if (!isSupabaseConfigured()) {
+    if (SESSION_FREE_ACTIONS.has(pathname) || !isSupabaseConfigured()) {
       return NextResponse.next({ request: { headers: requestHeaders } });
     }
     const { supabaseResponse } = await updateSession(request, requestHeaders);

@@ -2,14 +2,13 @@
 
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
 import {
   Calendar,
   ChevronDown,
   LogOut,
   ShieldCheck,
   Sparkles,
-  UserRound,
   X,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
@@ -17,10 +16,7 @@ import {
   getPublicCustomerSessionAction,
   type PublicCustomerSessionState,
 } from "@/app/(public)/auth-actions";
-import { GoogleSignInPanel } from "@/components/auth/google-sign-in-panel";
 import {
-  isEligiblePublicOneTapPath,
-  isGoogleOneTapSuppressed,
   markGoogleOneTapSuppressed,
   revokeGoogleAutoSelect,
 } from "@/lib/auth/google-identity";
@@ -50,17 +46,22 @@ export function usePublicCustomerAuth(): PublicCustomerAuthContextValue {
 }
 
 export function PublicCustomerAuthProvider({ children }: { children: React.ReactNode }) {
-  const pathname = usePathname() || "/";
   const router = useRouter();
-  const googleClientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID?.trim() || "";
 
   const [session, setSession] = useState<PublicCustomerSessionState | null>(null);
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
-  const [authError, setAuthError] = useState<string | null>(null);
 
   const fetchCurrentSession = useCallback(async (): Promise<PublicCustomerSessionState | null> => {
     const supabase = createClient();
+    const {
+      data: { session: localSession },
+    } = await supabase.auth.getSession();
+
+    if (!localSession?.user) {
+      return null;
+    }
+
     const {
       data: { user },
     } = await supabase.auth.getUser();
@@ -115,17 +116,8 @@ export function PublicCustomerAuthProvider({ children }: { children: React.React
   }, [router]);
 
   const openSignInModal = useCallback(() => {
-    setAuthError(null);
-    setModalOpen(true);
+    setModalOpen(false);
   }, []);
-
-  const canRunBackgroundOneTap =
-    Boolean(googleClientId) &&
-    !loading &&
-    !session?.signedIn &&
-    !modalOpen &&
-    isEligiblePublicOneTapPath(pathname) &&
-    !isGoogleOneTapSuppressed();
 
   return (
     <PublicCustomerAuthContext.Provider
@@ -138,21 +130,6 @@ export function PublicCustomerAuthProvider({ children }: { children: React.React
       }}
     >
       {children}
-
-      {canRunBackgroundOneTap ? (
-        <GoogleSignInPanel
-          clientId={googleClientId}
-          onError={() => undefined}
-          portal="public"
-          enableOneTap={true}
-          renderButton={false}
-          publicNextPath={pathname}
-          onSignedIn={async () => {
-            await refreshSession();
-            router.refresh();
-          }}
-        />
-      ) : null}
 
       {modalOpen ? (
         <div
@@ -174,7 +151,7 @@ export function PublicCustomerAuthProvider({ children }: { children: React.React
                   id="public-google-signin-title"
                   className="mt-1 font-serif text-2xl font-medium text-[#FAF5E9]"
                 >
-                  Sign in with Google
+                  Sign in unavailable
                 </h2>
               </div>
               <button
@@ -187,42 +164,11 @@ export function PublicCustomerAuthProvider({ children }: { children: React.React
               </button>
             </div>
 
-            <p className="mt-2.5 text-sm leading-relaxed text-[#CBD6CD]">
-              Use your verified Google account to quickly prefill your contact details when
-              booking a massage or wellness visit.
-            </p>
-
-            {authError ? (
-              <div
-                role="alert"
-                className="mt-4 rounded-xl border border-[#E5988E]/40 bg-[#3B1915] px-3.5 py-2.5 text-xs text-[#F9E3DF]"
-              >
-                {authError}
-              </div>
-            ) : null}
-
             <div className="mt-5">
-              {googleClientId ? (
-                <GoogleSignInPanel
-                  clientId={googleClientId}
-                  onError={setAuthError}
-                  portal="public"
-                  enableOneTap={false}
-                  renderButton={true}
-                  variant="dark"
-                  publicNextPath={pathname}
-                  onSignedIn={async () => {
-                    await refreshSession();
-                    setModalOpen(false);
-                    router.refresh();
-                  }}
-                />
-              ) : (
-                <p className="rounded-xl border border-white/15 bg-white/5 p-3 text-xs text-[#CBD6CD]">
-                  Google sign-in is currently unavailable. You can still book appointments
-                  directly without signing in.
-                </p>
-              )}
+              <p className="rounded-xl border border-white/15 bg-white/5 p-3 text-xs text-[#CBD6CD]">
+                Google sign-in has been disabled. You can still book appointments
+                directly without signing in.
+              </p>
             </div>
 
             <div className="mt-5 flex items-center justify-between border-t border-white/10 pt-4 text-xs text-[#B9C4BC]">
@@ -244,28 +190,11 @@ export function PublicCustomerAuthProvider({ children }: { children: React.React
 }
 
 export function PublicHeaderAccountControl({ mobile = false }: { mobile?: boolean }) {
-  const { session, loading, openSignInModal, signOut } = usePublicCustomerAuth();
+  const { session, loading, signOut } = usePublicCustomerAuth();
   const [menuOpen, setMenuOpen] = useState(false);
 
-  if (loading) {
+  if (loading || !session?.signedIn) {
     return null;
-  }
-
-  if (!session?.signedIn) {
-    return (
-      <button
-        type="button"
-        onClick={openSignInModal}
-        className={
-          mobile
-            ? "flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-[#C8A96B]/40 bg-[#163A2B]/80 px-4 py-2.5 text-xs font-semibold text-[#FAF5E9] transition hover:border-[#D4B57A]"
-            : "inline-flex h-9 items-center gap-1.5 rounded-full border border-[#D4B57A]/35 bg-[#102E22]/85 px-3.5 text-xs font-medium text-[#FAF5E9] transition hover:border-[#D4B57A] hover:bg-[#163A2B] focus-visible:outline-2 focus-visible:outline-[#D4B57A]"
-        }
-      >
-        <UserRound className="h-3.5 w-3.5 text-[#D4B57A]" aria-hidden="true" />
-        <span>Sign in</span>
-      </button>
-    );
   }
 
   const label = session.fullName?.split(" ")[0] || session.email?.split("@")[0] || "Account";

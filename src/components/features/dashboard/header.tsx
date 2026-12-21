@@ -2,7 +2,7 @@ import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import Link from "next/link";
-import { ChevronDown, HelpCircle, Settings, ShieldCheck, Shuffle, UserRound } from "lucide-react";
+import { ChevronDown, HelpCircle, Settings, Shuffle, UserRound } from "lucide-react";
 import { HeaderLogoutSubmitButton } from "./header-logout-button";
 import { WorkspaceSwitchLink } from "@/components/shared/workspace-switch-link";
 import { UserAvatar } from "@/components/shared/user-avatar";
@@ -155,14 +155,6 @@ export function Header({
             >
               <UserRound className="size-4" />
               My Profile
-            </Link>
-
-            <Link
-              className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-sm text-[var(--cs-text-secondary)] transition hover:bg-[var(--cs-surface-warm)] focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-[var(--cs-sand)]/30"
-              href="/account/security"
-            >
-              <ShieldCheck className="size-4" />
-              Google Sign-In
             </Link>
 
             {canSwitchWorkspace ? (

@@ -14,6 +14,7 @@ export type AuthPortalErrorCode =
   | "staff_inactive"
   | "staff_unlinked"
   | "google_unverified"
+  | "google_disabled"
   | "google_failed"
   | "oauth_failed";
 
@@ -24,6 +25,8 @@ export const AUTH_PORTAL_ERROR_MESSAGES: Record<AuthPortalErrorCode, string> = {
     "This Google account is not connected to an active CradleHub staff profile.\n\nIf you already have a staff account under a different email, sign in below with your CradleHub email and password (or reset your password) and link Google from your profile.",
   google_unverified:
     "Your Google account email must be verified before signing in to CradleHub.",
+  google_disabled:
+    "Google sign-in is disabled. Please sign in with your email and password.",
   google_failed: GOOGLE_SIGN_IN_GENERIC_ERROR,
   oauth_failed:
     "Google sign-in could not be verified on the server. Please try again or sign in with your email and password.",
