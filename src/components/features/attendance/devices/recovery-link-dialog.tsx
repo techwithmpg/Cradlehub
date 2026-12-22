@@ -81,6 +81,23 @@ export function RecoveryLinkDialog({
   const requiresPreviousSelection = willReplaceDevice &&
     !activeDevices.some((device) => device.id === previousDeviceId);
 
+  function changeStaff(nextStaffId: string) {
+    setStaffId(nextStaffId);
+    const nextActiveDevices = registry.activeDevices.filter(
+      (device) => device.staffId === nextStaffId
+    );
+    const nextAtLimit = nextActiveDevices.length >= ACTIVE_ATTENDANCE_DEVICE_LIMIT;
+    if (nextAtLimit) {
+      setPreviousDeviceId("");
+      return;
+    }
+    if (revokePrevious && nextActiveDevices.length === 1) {
+      setPreviousDeviceId(nextActiveDevices[0]?.id ?? "");
+      return;
+    }
+    setPreviousDeviceId("");
+  }
+
   function changeReason(nextReason: DeviceRecoveryReason) {
     const config = RECOVERY_REASONS.find((item) => item.value === nextReason);
     setReason(nextReason);
@@ -135,17 +152,18 @@ export function RecoveryLinkDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-[min(100%-1rem,560px)] gap-0 p-0 sm:max-w-xl">
+      <DialogContent className="flex max-h-[90dvh] w-[min(100%-1rem,560px)] max-w-none flex-col gap-0 overflow-hidden p-0 sm:max-w-xl">
         {!result ? (
           <>
-            <DialogHeader className="border-b border-stone-200 p-5">
+            <DialogHeader className="shrink-0 border-b border-stone-200 p-5 pr-12">
               <DialogTitle>Connect Attendance browser</DialogTitle>
               <DialogDescription>
                 Send the staff member one secure connection request. Staff Profile is the default
                 because the raw token stays hidden.
               </DialogDescription>
             </DialogHeader>
-            <div className="grid gap-4 p-5">
+            <div className="min-h-0 flex-1 overflow-y-auto p-5">
+              <div className="grid gap-4">
               <div className="grid gap-1">
                 <label
                   htmlFor={`${idPrefix}-staff`}
@@ -156,7 +174,7 @@ export function RecoveryLinkDialog({
                 <select
                   id={`${idPrefix}-staff`}
                   value={staffId}
-                  onChange={(event) => setStaffId(event.target.value)}
+                  onChange={(event) => changeStaff(event.target.value)}
                   className="h-9 rounded-lg border border-stone-200 px-3 text-sm"
                 >
                   {registry.staffOptions.map((staff) => (
@@ -291,8 +309,9 @@ export function RecoveryLinkDialog({
                   Select the exact previous device first.
                 </div>
               ) : null}
+              </div>
             </div>
-            <DialogFooter className="p-5">
+            <DialogFooter className="mx-0 mb-0 mt-0 shrink-0 px-5 py-4">
               <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
                 Cancel
               </Button>
@@ -316,7 +335,9 @@ export function RecoveryLinkDialog({
             </DialogFooter>
           </>
         ) : (
-          <div className="grid gap-4 p-5">
+          <div className="flex min-h-0 flex-1 flex-col">
+            <div className="min-h-0 flex-1 overflow-y-auto p-5">
+              <div className="grid gap-4">
             <div className="flex items-center gap-2 text-emerald-700">
               <CheckCircle2 className="size-5" />
               <DialogTitle>
@@ -374,7 +395,9 @@ export function RecoveryLinkDialog({
                 </div>
               </>
             ) : null}
-            <DialogFooter className="-mx-5 -mb-5 p-5">
+              </div>
+            </div>
+            <DialogFooter className="mx-0 mb-0 mt-0 shrink-0 px-5 py-4">
               <Button type="button" onClick={() => onOpenChange(false)}>
                 Done
               </Button>
