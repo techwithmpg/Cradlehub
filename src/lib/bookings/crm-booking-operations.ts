@@ -58,6 +58,7 @@ export type CrmActionContext = {
 export type BookingOperationResult = {
   success: boolean;
   startedAt?: string;
+  dueAt?: string;
   alreadyStarted?: boolean;
   completedAt?: string;
   alreadyCompleted?: boolean;
@@ -2529,6 +2530,7 @@ export async function startCrmBookingService(
   return {
     success: true,
     ...(typeof payload?.started_at === "string" ? { startedAt: payload.started_at } : {}),
+    ...(typeof payload?.due_at === "string" ? { dueAt: payload.due_at } : {}),
     ...(typeof payload?.already_started === "boolean"
       ? { alreadyStarted: payload.already_started }
       : {}),

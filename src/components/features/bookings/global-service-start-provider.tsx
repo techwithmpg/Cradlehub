@@ -6,7 +6,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { toast } from "sonner";
 import { getCrmServiceStartSnapshotAction } from "@/app/(dashboard)/crm/service-start-actions";
 import { crmStartServiceAction, recordBookingFollowupAction } from "@/app/(dashboard)/crm/bookings/actions";
-import { BOOKINGS_CHANGED_EVENT, notifyBookingsChanged } from "@/lib/bookings/bookings-client-events";
+import { BOOKINGS_CHANGED_EVENT } from "@/lib/bookings/bookings-client-events";
+import { emitWorkspaceEntityDelta } from "@/lib/workspace/entity-delta-bus";
 import { serviceTransitionEventId } from "@/lib/bookings/service-transition-event";
 import type { ServiceStartReminder } from "@/lib/bookings/service-start-reminders";
 import { ServiceStartActionDialog } from "./service-start-action-dialog";
@@ -130,7 +131,19 @@ export function GlobalServiceStartProvider({ children, branchId }: { children: R
       }
       setQueue((current) => current.filter((entry) => entry.bookingId !== active.bookingId));
       setActiveId(null);
-      notifyBookingsChanged();
+      emitWorkspaceEntityDelta({
+        kind: "booking.status_patched",
+        branchId,
+        timestamp: Date.now(),
+        booking: {
+          id: active.bookingId,
+          branchId,
+          status: "in_progress",
+          bookingProgressStatus: "session_started",
+          ...(result.startedAt ? { sessionStartedAt: result.startedAt } : {}),
+          ...(result.dueAt ? { sessionDueAt: result.dueAt } : {}),
+        },
+      });
       void refresh();
     } catch {
       toast.error("Service could not be started.");
@@ -159,7 +172,18 @@ export function GlobalServiceStartProvider({ children, branchId }: { children: R
         )
       );
       setActiveId(null);
-      notifyBookingsChanged();
+      emitWorkspaceEntityDelta({
+        kind: "booking.status_patched",
+        branchId,
+        timestamp: Date.now(),
+        booking: {
+          id: active.bookingId,
+          branchId,
+          bookingProgressStatus: "not_started",
+          checkedInAt: null,
+          notArrivedMarkedAt: markedAt,
+        },
+      });
       void refresh();
     } catch {
       toast.error("Could not mark client as not arrived.");

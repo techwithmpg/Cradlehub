@@ -5,9 +5,9 @@ import { WorkspaceOnlyPresentation } from "@/components/features/cradle-live/wor
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import {
-  notifyBookingsChanged,
   SERVICE_COUNTDOWN_DUE_EVENT,
 } from "@/lib/bookings/bookings-client-events";
+import { emitWorkspaceEntityDelta } from "@/lib/workspace/entity-delta-bus";
 import { CheckCircle2 } from "lucide-react";
 import {
   Dialog,
@@ -53,17 +53,33 @@ export function GlobalServiceCompletionProvider({
         const snapshot = await getCrmPaymentReadySnapshotAction();
         if (!mounted || !snapshot.ok) return;
 
-        let hasBrandNewCompletion = false;
+        const completedPatches = new Map<string, string>();
+        for (const entry of snapshot.autoCompleted ?? []) {
+          completedPatches.set(entry.bookingId, entry.completedAt);
+        }
         for (const item of snapshot.items) {
           const nKey = notifiedKey(branchId, item.notificationId);
           if (!sessionStorage.getItem(nKey)) {
             sessionStorage.setItem(nKey, "1");
-            hasBrandNewCompletion = true;
+            if (!completedPatches.has(item.bookingId)) {
+              completedPatches.set(item.bookingId, item.completedAt);
+            }
           }
         }
 
-        if (hasBrandNewCompletion) {
-          notifyBookingsChanged();
+        for (const [bookingId, completedAt] of completedPatches) {
+          emitWorkspaceEntityDelta({
+            kind: "booking.status_patched",
+            branchId,
+            timestamp: Date.now(),
+            booking: {
+              id: bookingId,
+              branchId,
+              status: "completed",
+              bookingProgressStatus: "completed",
+              sessionCompletedAt: completedAt,
+            },
+          });
         }
 
         const eligible = snapshot.items.filter(

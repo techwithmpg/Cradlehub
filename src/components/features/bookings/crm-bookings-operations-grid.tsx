@@ -41,6 +41,7 @@ import {
 } from "@/app/(dashboard)/crm/bookings/actions";
 import { readServiceStartNotArrivedAt } from "@/lib/bookings/service-start-reminders";
 import { notifyBookingsChanged } from "@/lib/bookings/bookings-client-events";
+import { emitWorkspaceEntityDelta } from "@/lib/workspace/entity-delta-bus";
 import { BookingsModalStack, type BookingModalState } from "./bookings-modal-stack";
 import { BookingSourceSwitch } from "./booking-source-switch";
 import {
@@ -212,8 +213,24 @@ function ServiceActions({
               : {}),
           });
         setAction(null);
-        notifyBookingsChanged();
-        onRefresh?.();
+        if (action.line.branch_id) {
+          emitWorkspaceEntityDelta({
+            kind: "booking.status_patched",
+            branchId: action.line.branch_id,
+            timestamp: Date.now(),
+            booking: {
+              id: action.line.id,
+              branchId: action.line.branch_id,
+              status: "in_progress",
+              bookingProgressStatus: "session_started",
+              ...(result.startedAt ? { sessionStartedAt: result.startedAt } : {}),
+              ...(result.dueAt ? { sessionDueAt: result.dueAt } : {}),
+            },
+          });
+        } else {
+          notifyBookingsChanged();
+          onRefresh?.();
+        }
       } else {
         toast.error(result.error || "Service could not be started.");
       }
@@ -233,12 +250,28 @@ function ServiceActions({
         result: "not_arrived",
       });
       if (result.success) {
+        const markedAt = new Date().toISOString();
         toast.success("Marked as Not Arrived", {
           description: `${recipient(action.line)} — Resume from Service Actions when the client arrives.`,
         });
         setAction(null);
-        notifyBookingsChanged();
-        onRefresh?.();
+        if (action.line.branch_id) {
+          emitWorkspaceEntityDelta({
+            kind: "booking.status_patched",
+            branchId: action.line.branch_id,
+            timestamp: Date.now(),
+            booking: {
+              id: action.line.id,
+              branchId: action.line.branch_id,
+              bookingProgressStatus: "not_started",
+              checkedInAt: null,
+              notArrivedMarkedAt: markedAt,
+            },
+          });
+        } else {
+          notifyBookingsChanged();
+          onRefresh?.();
+        }
       } else {
         toast.error(result.error || "Could not mark client as not arrived.");
       }

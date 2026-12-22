@@ -38,6 +38,7 @@ import {
   crmStartServiceAction,
   crmCompleteServiceAction,
 } from "@/app/(dashboard)/crm/bookings/actions";
+import { emitWorkspaceEntityDelta } from "@/lib/workspace/entity-delta-bus";
 import { HorizontalBookingQuickEdit } from "./horizontal-booking-quick-edit";
 import { BookingSessionWorkspace } from "./booking-session-workspace";
 import { AnimatedSessionTimer } from "./animated-session-timer";
@@ -324,7 +325,22 @@ export function HorizontalBookingRow({
                 description: `Completed service for ${targetGuestName}.`,
               });
             }
-            onBookingsChanged?.();
+            if (targetLine.branch_id) {
+              emitWorkspaceEntityDelta({
+                kind: "booking.status_patched",
+                branchId: targetLine.branch_id,
+                timestamp: Date.now(),
+                booking: {
+                  id: targetLine.id,
+                  branchId: targetLine.branch_id,
+                  status: "completed",
+                  bookingProgressStatus: "completed",
+                  ...(res.completedAt ? { sessionCompletedAt: res.completedAt } : {}),
+                },
+              });
+            } else {
+              onBookingsChanged?.();
+            }
           } else {
             toast.error("Could not complete service", { description: res.error });
           }
@@ -335,7 +351,23 @@ export function HorizontalBookingRow({
             toast.success("Service started", {
               description: `Service session started for ${targetGuestName}.`,
             });
-            onBookingsChanged?.();
+            if (targetLine.branch_id) {
+              emitWorkspaceEntityDelta({
+                kind: "booking.status_patched",
+                branchId: targetLine.branch_id,
+                timestamp: Date.now(),
+                booking: {
+                  id: targetLine.id,
+                  branchId: targetLine.branch_id,
+                  status: "in_progress",
+                  bookingProgressStatus: "session_started",
+                  ...(res.startedAt ? { sessionStartedAt: res.startedAt } : {}),
+                  ...(res.dueAt ? { sessionDueAt: res.dueAt } : {}),
+                },
+              });
+            } else {
+              onBookingsChanged?.();
+            }
           } else {
             toast.error("Could not start service", { description: res.error });
           }

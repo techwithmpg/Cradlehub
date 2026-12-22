@@ -2,7 +2,7 @@
 
 import { getFrontDeskContext } from "@/lib/queries/crm-context";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { completeDueServiceSessionsNow } from "@/lib/attendance/queries";
+import { completeDueServiceSessionsDetailedNow } from "@/lib/attendance/queries";
 import { isOrderReadyForPayment } from "@/lib/bookings/service-completion-payment-ready";
 import { logError } from "@/lib/logger";
 
@@ -18,6 +18,11 @@ export type CrmPaymentReadyItem = {
   automaticallyCompleted: boolean;
 };
 
+export type CrmAutoCompletedSession = {
+  bookingId: string;
+  completedAt: string;
+};
+
 /**
  * Read-only, branch-scoped snapshot. Notifications are produced after the
  * authoritative service completion; client timers cannot mark bookings completed.
@@ -25,6 +30,7 @@ export type CrmPaymentReadyItem = {
 export async function getCrmPaymentReadySnapshotAction(): Promise<{
   ok: boolean;
   items: CrmPaymentReadyItem[];
+  autoCompleted?: CrmAutoCompletedSession[];
 }> {
   const { branchId } = await getFrontDeskContext();
   if (!branchId) return { ok: false, items: [] };
@@ -38,9 +44,16 @@ export async function getCrmPaymentReadySnapshotAction(): Promise<{
     .is("session_completed_at", null)
     .lte("session_due_at", nowIso)
     .limit(1);
+  let autoCompleted: CrmAutoCompletedSession[] = [];
   if ((dueActive?.length ?? 0) > 0) {
     try {
-      await completeDueServiceSessionsNow();
+      const completedRows = await completeDueServiceSessionsDetailedNow();
+      autoCompleted = completedRows
+        .filter((row) => row.branch_id === branchId)
+        .map((row) => ({
+          bookingId: row.booking_id,
+          completedAt: row.completed_at,
+        }));
     } catch (err) {
       logError("crm.payment_ready.auto_complete_failed", { branchId, error: err });
     }
@@ -62,7 +75,13 @@ export async function getCrmPaymentReadySnapshotAction(): Promise<{
     return alert.entity_id && metadata && typeof metadata === "object" &&
       !Array.isArray(metadata) && metadata.service_transition === "completed";
   });
-  if (completionAlerts.length === 0) return { ok: true, items: [] };
+  if (completionAlerts.length === 0) {
+    return {
+      ok: true,
+      items: [],
+      ...(autoCompleted.length > 0 ? { autoCompleted } : {}),
+    };
+  }
 
   const ids = [...new Set(completionAlerts.map((item) => item.entity_id as string))];
   const { data: bookings, error: bookingError } = await admin.from("bookings")
@@ -90,6 +109,7 @@ export async function getCrmPaymentReadySnapshotAction(): Promise<{
   }
   return {
     ok: true,
+    ...(autoCompleted.length > 0 ? { autoCompleted } : {}),
     items: completionAlerts.flatMap((alert): CrmPaymentReadyItem[] => {
       const booking = byId.get(alert.entity_id as string);
       if (!booking || !booking.session_completed_at || booking.status !== "completed") return [];

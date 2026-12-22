@@ -11,6 +11,7 @@ import { bookingGuestCount } from "@/lib/bookings/bookings-presentation";
 import { resolveBookingLifecycleState } from "@/lib/bookings/operational-booking-eligibility";
 import { isHomeServiceBooking } from "@/lib/bookings/bookings-workspace-filters";
 import { notifyBookingsChanged } from "@/lib/bookings/bookings-client-events";
+import { emitWorkspaceEntityDelta } from "@/lib/workspace/entity-delta-bus";
 import { formatTime12h } from "@/lib/utils/time-format";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { PaymentActionMenu } from "@/components/features/dashboard/payment-action-menu";
@@ -88,11 +89,27 @@ export function BookingDetailsModal({
         result: "not_arrived",
       });
       if (result.success) {
+        const markedAt = new Date().toISOString();
         toast.success("Marked as Not Arrived", {
           description: `${recipient} — Resume from Service Actions when the client arrives.`,
         });
-        notifyBookingsChanged();
-        onChanged?.();
+        if (line.branch_id) {
+          emitWorkspaceEntityDelta({
+            kind: "booking.status_patched",
+            branchId: line.branch_id,
+            timestamp: Date.now(),
+            booking: {
+              id: line.id,
+              branchId: line.branch_id,
+              bookingProgressStatus: "not_started",
+              checkedInAt: null,
+              notArrivedMarkedAt: markedAt,
+            },
+          });
+        } else {
+          notifyBookingsChanged();
+          onChanged?.();
+        }
       } else {
         toast.error(result.error || "Could not mark client as not arrived.");
       }
@@ -127,7 +144,32 @@ export function BookingDetailsModal({
             description: `Service session ${progress === "in_service" ? "completed" : "started"} for ${recipient}.`,
           });
         }
-        onChanged?.();
+        if (line.branch_id) {
+          emitWorkspaceEntityDelta({
+            kind: "booking.status_patched",
+            branchId: line.branch_id,
+            timestamp: Date.now(),
+            booking:
+              transition === "completed"
+                ? {
+                    id: line.id,
+                    branchId: line.branch_id,
+                    status: "completed",
+                    bookingProgressStatus: "completed",
+                    ...(result.completedAt ? { sessionCompletedAt: result.completedAt } : {}),
+                  }
+                : {
+                    id: line.id,
+                    branchId: line.branch_id,
+                    status: "in_progress",
+                    bookingProgressStatus: "session_started",
+                    ...(result.startedAt ? { sessionStartedAt: result.startedAt } : {}),
+                    ...(result.dueAt ? { sessionDueAt: result.dueAt } : {}),
+                  },
+          });
+        } else {
+          onChanged?.();
+        }
       } else {
         toast.error(result.error || "Service could not be updated.");
       }

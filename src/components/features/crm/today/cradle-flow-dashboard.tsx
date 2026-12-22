@@ -8,6 +8,7 @@ import {
   crmStartServiceAction,
 } from "@/app/(dashboard)/crm/bookings/actions";
 import { notifyBookingsChanged } from "@/lib/bookings/bookings-client-events";
+import { emitWorkspaceEntityDelta } from "@/lib/workspace/entity-delta-bus";
 import type { FinancialEntryMode } from "@/components/features/cash-flow/record-financial-entry-modal";
 import {
   futureCradleFlowHref,
@@ -228,14 +229,14 @@ export function CradleFlowDashboard(props: CradleFlowDashboardProps) {
 
     startAction(async () => {
       try {
-        let result: { success: boolean; error?: string };
-        if (["pending", "pending_payment", "pending_crm_confirmation"].includes(booking.status)) {
-          result = props.statusAction
+        const isPendingConfirmation = ["pending", "pending_payment", "pending_crm_confirmation"].includes(
+          booking.status
+        );
+        const result = isPendingConfirmation
+          ? props.statusAction
             ? await props.statusAction({ bookingId: booking.id, status: "confirmed" })
-            : { success: false, error: "Confirmation action is unavailable." };
-        } else {
-          result = await crmStartServiceAction({ bookingId: booking.id });
-        }
+            : { success: false, error: "Confirmation action is unavailable." }
+          : await crmStartServiceAction({ bookingId: booking.id });
         if (!result.success) {
           toast.error(operation.failure, {
             description:
@@ -246,7 +247,38 @@ export function CradleFlowDashboard(props: CradleFlowDashboardProps) {
           return;
         }
         setDialog(null);
-        notifyBookingsChanged();
+        if (booking.branch_id) {
+          const startedAt =
+            "startedAt" in result && typeof result.startedAt === "string"
+              ? result.startedAt
+              : undefined;
+          const dueAt =
+            "dueAt" in result && typeof result.dueAt === "string"
+              ? result.dueAt
+              : undefined;
+          emitWorkspaceEntityDelta({
+            kind: "booking.status_patched",
+            branchId: booking.branch_id,
+            timestamp: Date.now(),
+            booking: isPendingConfirmation
+              ? {
+                  id: booking.id,
+                  branchId: booking.branch_id,
+                  status: "confirmed",
+                  bookingProgressStatus: "confirmed",
+                }
+              : {
+                  id: booking.id,
+                  branchId: booking.branch_id,
+                  status: "in_progress",
+                  bookingProgressStatus: "session_started",
+                  ...(startedAt ? { sessionStartedAt: startedAt } : {}),
+                  ...(dueAt ? { sessionDueAt: dueAt } : {}),
+                },
+          });
+        } else {
+          notifyBookingsChanged();
+        }
         toast.success(operation.success, {
           description: operation.description,
           duration: 5000,
@@ -488,8 +520,23 @@ function CradleFlowDialogs(props: DialogProps) {
           booking={props.selected}
           open
           onOpenChange={(open) => props.setDialog(open ? "complete" : null)}
-          onCompleted={() => {
-            notifyBookingsChanged();
+          onCompleted={(completedBooking, completedAt) => {
+            if (completedBooking.branch_id) {
+              emitWorkspaceEntityDelta({
+                kind: "booking.status_patched",
+                branchId: completedBooking.branch_id,
+                timestamp: Date.now(),
+                booking: {
+                  id: completedBooking.id,
+                  branchId: completedBooking.branch_id,
+                  status: "completed",
+                  bookingProgressStatus: "completed",
+                  sessionCompletedAt: completedAt,
+                },
+              });
+            } else {
+              notifyBookingsChanged();
+            }
           }}
         />
       ) : null}

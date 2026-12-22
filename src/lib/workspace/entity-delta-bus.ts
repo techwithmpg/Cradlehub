@@ -23,6 +23,12 @@ export type BookingEntityDelta = {
   resourceName?: string | null;
   startTime?: string;
   endTime?: string;
+  checkedInAt?: string | null;
+  sessionStartedAt?: string | null;
+  sessionDueAt?: string | null;
+  sessionCompletedAt?: string | null;
+  notArrivedMarkedAt?: string | null;
+  metadata?: Record<string, unknown> | null;
   customerName?: string | null;
   customerPhone?: string | null;
   serviceName?: string | null;

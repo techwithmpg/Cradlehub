@@ -101,6 +101,26 @@ export function WorkspaceEntityDeltaBridge({
               resourceId: typeof row.resource_id === "string" ? row.resource_id : null,
               startTime: typeof row.start_time === "string" ? row.start_time : undefined,
               endTime: typeof row.end_time === "string" ? row.end_time : undefined,
+              checkedInAt:
+                row.checked_in_at === null || typeof row.checked_in_at === "string"
+                  ? row.checked_in_at
+                  : undefined,
+              sessionStartedAt:
+                row.session_started_at === null || typeof row.session_started_at === "string"
+                  ? row.session_started_at
+                  : undefined,
+              sessionDueAt:
+                row.session_due_at === null || typeof row.session_due_at === "string"
+                  ? row.session_due_at
+                  : undefined,
+              sessionCompletedAt:
+                row.session_completed_at === null || typeof row.session_completed_at === "string"
+                  ? row.session_completed_at
+                  : undefined,
+              metadata:
+                row.metadata && typeof row.metadata === "object" && !Array.isArray(row.metadata)
+                  ? (row.metadata as Record<string, unknown>)
+                  : undefined,
               deliveryType: typeof row.delivery_type === "string" ? row.delivery_type : null,
             },
           });

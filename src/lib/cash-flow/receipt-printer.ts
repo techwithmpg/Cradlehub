@@ -4,6 +4,8 @@
  * Purely client-safe with no DB mutations or side-effects on financial posting.
  */
 
+export const RECEIPT_PRINTING_ENABLED = false;
+
 /**
  * Validates whether a transaction reference is a genuine, non-fabricated authoritative UUID.
  * Strictly rejects null, undefined, stringified sentinels ("null", "undefined", "none", etc.),

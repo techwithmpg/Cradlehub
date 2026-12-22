@@ -716,7 +716,15 @@ export async function reviewAttendanceException(params: {
   if (error) throw new Error(error.message);
 }
 
-export async function completeDueServiceSessionsNow(): Promise<number> {
+export type CompletedDueServiceSessionRow = {
+  booking_id: string;
+  branch_id: string;
+  completed_at: string;
+};
+
+export async function completeDueServiceSessionsDetailedNow(): Promise<
+  CompletedDueServiceSessionRow[]
+> {
   const admin = asAttendanceDb(createAdminClient());
   const { data, error } = await admin.rpc("complete_due_service_sessions", { p_limit: 100 });
   if (error) throw new Error(error.message);
@@ -727,7 +735,19 @@ export async function completeDueServiceSessionsNow(): Promise<number> {
   } catch (pushError) {
     logError("service_transition.push_retry_failed", { pushError });
   }
-  return Array.isArray(data) ? data.length : 0;
+  if (!Array.isArray(data)) return [];
+  return data.filter(
+    (row): row is CompletedDueServiceSessionRow =>
+      Boolean(row) &&
+      typeof row.booking_id === "string" &&
+      typeof row.branch_id === "string" &&
+      typeof row.completed_at === "string",
+  );
+}
+
+export async function completeDueServiceSessionsNow(): Promise<number> {
+  const completed = await completeDueServiceSessionsDetailedNow();
+  return completed.length;
 }
 
 const ATTENDANCE_CHECKIN_SELECT =

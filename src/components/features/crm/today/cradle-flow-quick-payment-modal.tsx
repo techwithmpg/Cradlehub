@@ -25,7 +25,11 @@ import {
   type LookedUpBoutiquePickupOrder,
 } from "@/lib/boutique/boutique-actions";
 import { isQuickPaymentEligible } from "@/components/features/cash-flow/cash-flow-today-eligibility";
-import { printThermalReceipt, type PrintableReceiptData } from "@/lib/cash-flow/receipt-printer";
+import {
+  printThermalReceipt,
+  RECEIPT_PRINTING_ENABLED,
+  type PrintableReceiptData,
+} from "@/lib/cash-flow/receipt-printer";
 import {
   PAYMENT_DISCOUNTS,
   PAYMENT_DISCOUNT_KEYS,
@@ -286,6 +290,10 @@ export function CradleFlowQuickPaymentModal({
   };
 
   const scheduleAutomaticReceiptPrint = (receipt: PrintableReceiptData) => {
+    if (!RECEIPT_PRINTING_ENABLED) {
+      setPrintWarning(null);
+      return;
+    }
     // Let the confirmed ledger state paint before a browser print dialog can
     // block JavaScript. A print failure must never reclassify a committed
     // payment as an uncertain submission.
@@ -1053,28 +1061,34 @@ export function CradleFlowQuickPaymentModal({
                   <span className="ml-2 text-[#4e6b5c]">
                     (Txn: <span className="font-mono">{confirmedReceipt.transactionId}</span>)
                     {confirmedReceipt.isIdempotentReplay ? " · Idempotent Replay" : ""}
-                    {printWarning ? ` · ${printWarning}` : " · Receipt print initiated"}
+                    {printWarning
+                      ? ` · ${printWarning}`
+                      : RECEIPT_PRINTING_ENABLED
+                        ? " · Receipt print initiated"
+                        : null}
                   </span>
                 </div>
               </div>
               <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const ok = printThermalReceipt({ ...confirmedReceipt, isReprint: true });
-                    if (ok) {
-                      successfulPrintTxIdsRef.current.add(confirmedReceipt.transactionId);
-                      setPrintWarning(null);
-                    } else {
-                      setPrintWarning(
-                        "Automatic printing could not be opened. Click 'Print Again' to retry, or check browser print permissions."
-                      );
-                    }
-                  }}
-                  className="rounded-lg border border-[#14543e] bg-white px-3 py-1 font-semibold text-[#14543e] hover:bg-[#edf6f0]"
-                >
-                  Print Again
-                </button>
+                {RECEIPT_PRINTING_ENABLED ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const ok = printThermalReceipt({ ...confirmedReceipt, isReprint: true });
+                      if (ok) {
+                        successfulPrintTxIdsRef.current.add(confirmedReceipt.transactionId);
+                        setPrintWarning(null);
+                      } else {
+                        setPrintWarning(
+                          "Automatic printing could not be opened. Click 'Print Again' to retry, or check browser print permissions."
+                        );
+                      }
+                    }}
+                    className="rounded-lg border border-[#14543e] bg-white px-3 py-1 font-semibold text-[#14543e] hover:bg-[#edf6f0]"
+                  >
+                    Print Again
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   onClick={resetForNextPayment}
@@ -1444,10 +1458,12 @@ export function CradleFlowQuickPaymentModal({
                 </p>
               ) : null}
 
-              <div className="mt-3 flex items-center gap-2 rounded-lg bg-[#eaf5ee] p-2.5 text-xs text-[#14543e]">
-                <Info size={16} className="shrink-0 text-[#14543e]" />
-                <span>After you click Record Payment, the receipt will print automatically.</span>
-              </div>
+              {RECEIPT_PRINTING_ENABLED ? (
+                <div className="mt-3 flex items-center gap-2 rounded-lg bg-[#eaf5ee] p-2.5 text-xs text-[#14543e]">
+                  <Info size={16} className="shrink-0 text-[#14543e]" />
+                  <span>After you click Record Payment, the receipt will print automatically.</span>
+                </div>
+              ) : null}
 
               {/* Boutique Products & Online Pickup Attachment Section */}
               <div className="mt-3 rounded-xl border border-[#d8e6de] bg-[#f6fbf8] p-2.5 text-xs">
@@ -1829,25 +1845,27 @@ export function CradleFlowQuickPaymentModal({
                 ) : null}
               </div>
               <div className="flex w-full justify-end gap-2 sm:w-auto">
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!confirmedReceipt) return;
-                    const printed = printThermalReceipt({ ...confirmedReceipt, isReprint: true });
-                    if (!printed) {
-                      setPrintWarning(
-                        "Receipt print dialog could not be opened. Check browser print permissions and retry."
-                      );
-                    } else {
-                      successfulPrintTxIdsRef.current.add(confirmedReceipt.transactionId);
-                      setPrintWarning(null);
-                    }
-                  }}
-                  className="inline-flex items-center gap-1 rounded-lg border border-[#e9e2d8] bg-white px-4 py-2 text-xs font-semibold hover:bg-[#FAF8F5]"
-                >
-                  <Printer size={14} />
-                  Print Receipt
-                </button>
+                {RECEIPT_PRINTING_ENABLED ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!confirmedReceipt) return;
+                      const printed = printThermalReceipt({ ...confirmedReceipt, isReprint: true });
+                      if (!printed) {
+                        setPrintWarning(
+                          "Receipt print dialog could not be opened. Check browser print permissions and retry."
+                        );
+                      } else {
+                        successfulPrintTxIdsRef.current.add(confirmedReceipt.transactionId);
+                        setPrintWarning(null);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#e9e2d8] bg-white px-4 py-2 text-xs font-semibold hover:bg-[#FAF8F5]"
+                  >
+                    <Printer size={14} />
+                    Print Receipt
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   onClick={resetForNextPayment}

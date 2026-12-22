@@ -67,8 +67,37 @@ export function patchCrmTodayDataFromDelta(
     return current;
   }
 
+  const statusChanged =
+    Boolean(current.snapshot?.bookingSummary) &&
+    b.status !== undefined &&
+    b.status !== existing.status &&
+    existing.booking_date === current.snapshot?.date;
+
+  const summaryKeys = new Set(["confirmed", "in_progress", "completed", "cancelled", "no_show"]);
+  const nextBookingSummary =
+    statusChanged && current.snapshot?.bookingSummary
+      ? (() => {
+          const nextSummary = { ...current.snapshot.bookingSummary };
+          if (summaryKeys.has(existing.status)) {
+            const prevKey = existing.status as "confirmed" | "in_progress" | "completed" | "cancelled" | "no_show";
+            nextSummary[prevKey] = Math.max(0, nextSummary[prevKey] - 1);
+          } else if (isCrmPendingBookingStatus(existing.status)) {
+            nextSummary.pending = Math.max(0, nextSummary.pending - 1);
+          }
+          if (b.status && summaryKeys.has(b.status)) {
+            const newKey = b.status as "confirmed" | "in_progress" | "completed" | "cancelled" | "no_show";
+            nextSummary[newKey] += 1;
+          }
+          return nextSummary;
+        })()
+      : current.snapshot?.bookingSummary;
+
   return {
     ...current,
+    snapshot:
+      !current.snapshot || nextBookingSummary === current.snapshot.bookingSummary || !nextBookingSummary
+        ? current.snapshot
+        : { ...current.snapshot, bookingSummary: nextBookingSummary },
     queueData: current.queueData.map((row) =>
       row.id === b.id
         ? {
@@ -86,6 +115,24 @@ export function patchCrmTodayDataFromDelta(
             ...(b.amountPaid !== undefined && b.amountPaid !== null
               ? { amount_paid: b.amountPaid }
               : {}),
+            ...(b.checkedInAt !== undefined ? { checked_in_at: b.checkedInAt } : {}),
+            ...(b.sessionStartedAt !== undefined ? { session_started_at: b.sessionStartedAt } : {}),
+            ...(b.sessionDueAt !== undefined ? { session_due_at: b.sessionDueAt } : {}),
+            ...(b.sessionCompletedAt !== undefined ? { session_completed_at: b.sessionCompletedAt } : {}),
+            ...(b.metadata !== undefined
+              ? { metadata: b.metadata ?? row.metadata }
+              : b.notArrivedMarkedAt !== undefined
+                ? {
+                    metadata: {
+                      ...(row.metadata && typeof row.metadata === "object" && !Array.isArray(row.metadata)
+                        ? row.metadata
+                        : {}),
+                      crm_followup: b.notArrivedMarkedAt
+                        ? { result: "not_arrived", updated_at: b.notArrivedMarkedAt }
+                        : { result: "arrived", updated_at: new Date().toISOString() },
+                    },
+                  }
+                : {}),
             ...(b.staffId !== undefined
               ? b.staffId === null
                 ? { staff_id: null, staff_name: null }

@@ -42,6 +42,7 @@ vi.mock("@/lib/boutique/boutique-actions", () => ({
 }));
 
 vi.mock("@/lib/cash-flow/receipt-printer", () => ({
+  RECEIPT_PRINTING_ENABLED: false,
   printThermalReceipt: mocks.printReceipt,
 }));
 

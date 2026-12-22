@@ -28,6 +28,7 @@ vi.mock("@/lib/bookings/bookings-client-events", () => ({
 vi.mock("sonner", () => ({ toast: { success: mocks.toastSuccess, error: mocks.toastError } }));
 
 import { GlobalServiceStartProvider } from "@/components/features/bookings/global-service-start-provider";
+import { WORKSPACE_ENTITY_DELTA_EVENT } from "@/lib/workspace/entity-delta-bus";
 
 afterEach(() => {
   cleanup();
@@ -187,9 +188,32 @@ describe("global CRM service start queue", () => {
     expect(await screen.findByRole("heading", { name: "Resume service start" })).toBeTruthy();
     expect(screen.getByTestId("service-start-awaiting-arrival-banner")).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "Start Service Now" }));
-    await waitFor(() =>
-      expect(mocks.start).toHaveBeenCalledWith({ bookingId: "ruth-booking" })
-    );
+    const receivedDeltas: unknown[] = [];
+    const onDelta = (event: Event) => {
+      receivedDeltas.push((event as CustomEvent).detail);
+    };
+    window.addEventListener(WORKSPACE_ENTITY_DELTA_EVENT, onDelta);
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "Start Service Now" }));
+      await waitFor(() =>
+        expect(mocks.start).toHaveBeenCalledWith({ bookingId: "ruth-booking" })
+      );
+      await waitFor(() =>
+        expect(receivedDeltas).toContainEqual(
+          expect.objectContaining({
+            kind: "booking.status_patched",
+            branchId: "sm-branch",
+            booking: expect.objectContaining({
+              id: "ruth-booking",
+              status: "in_progress",
+              bookingProgressStatus: "session_started",
+            }),
+          })
+        )
+      );
+      expect(mocks.bookingsChanged).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener(WORKSPACE_ENTITY_DELTA_EVENT, onDelta);
+    }
   });
 });

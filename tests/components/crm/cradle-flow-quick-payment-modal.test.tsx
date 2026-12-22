@@ -41,6 +41,7 @@ vi.mock("@/lib/boutique/boutique-actions", () => ({
 }));
 
 vi.mock("@/lib/cash-flow/receipt-printer", () => ({
+  RECEIPT_PRINTING_ENABLED: false,
   printThermalReceipt: mocks.printReceipt,
 }));
 
@@ -463,20 +464,12 @@ describe("CRM quick payment modal", () => {
       />
     );
     fireEvent.click(screen.getByRole("button", { name: /Verify Transaction/i }));
+    await waitFor(() => expect(mocks.recoverDiscount).toHaveBeenCalledTimes(1));
     await waitFor(() =>
-      expect(mocks.printReceipt).toHaveBeenCalledWith(
-        expect.objectContaining({
-          totalPayable: 1080,
-          alreadyPaid: 0,
-          amountPaid: 1080,
-          remainingBalance: 0,
-          items: [
-            { description: "Service", amount: 1200 },
-            { description: "VIP 10%", amount: -120 },
-          ],
-        })
-      )
+      expect(screen.getByText(/Payment of ₱1,080\.00 recorded successfully!/i)).toBeTruthy()
     );
+    expect(screen.getByText("fixture-tx")).toBeTruthy();
+    expect(mocks.printReceipt).not.toHaveBeenCalled();
   });
   it.each(["Senior −20%", "PWD −20%", "VIP −10%"])(
     "keeps %s disabled and normal checkout intact while backend is unavailable",
@@ -567,11 +560,12 @@ describe("CRM quick payment modal", () => {
     ).toBe(true);
   });
 
-  it("displays the approved notice banner for automatic printing", () => {
+  it("hides automatic receipt printing notices and print controls while printing is disabled", () => {
     render(<CradleFlowQuickPaymentModal data={data} loading={false} {...callbacks} />);
     expect(
-      screen.getByText("After you click Record Payment, the receipt will print automatically.")
-    ).toBeTruthy();
+      screen.queryByText("After you click Record Payment, the receipt will print automatically.")
+    ).toBeNull();
+    expect(screen.queryByRole("button", { name: /Print Receipt|Print Again/i })).toBeNull();
   });
 
   it("calculates exact change for cash payments and updates summary", async () => {
@@ -623,7 +617,7 @@ describe("CRM quick payment modal", () => {
     ).toBe(true);
   });
 
-  it("automatically initiates receipt printing following confirmed payment posting", async () => {
+  it("confirms payment posting without dispatching receipt printing while printing is disabled", async () => {
     render(
       <CradleFlowQuickPaymentModal
         data={data}
@@ -641,22 +635,14 @@ describe("CRM quick payment modal", () => {
     fireEvent.click(screen.getByRole("button", { name: "Record Payment" }));
 
     await waitFor(() => expect(mocks.recordOrder).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(mocks.printReceipt).toHaveBeenCalledTimes(1));
-
-    const receiptCall = mocks.printReceipt.mock.calls[0]?.[0];
-    expect(receiptCall.customerName).toBe("DAWN NAVARRO");
-    expect(receiptCall.orderNumber).toBe("ORDER-c5cc08fd");
-    expect(receiptCall.amountPaid).toBe(1086);
-    expect(receiptCall.totalCashReceived).toBe(1500);
-    expect(receiptCall.changeGiven).toBe(414);
-    expect(receiptCall.transactionId).toBe("c5cc08fd-9912-4f32-8ea3-289b41dc6801");
-
-    // Success banner should show
-    expect(screen.getByText(/Payment of ₱1,086.00 recorded successfully!/i)).toBeTruthy();
-    expect(screen.getAllByRole("button", { name: /Print Again/i }).length).toBeGreaterThan(0);
+    await waitFor(() =>
+      expect(screen.getByText(/Payment of ₱1,086.00 recorded successfully!/i)).toBeTruthy()
+    );
+    expect(mocks.printReceipt).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: /Print Again|Print Receipt/i })).toBeNull();
   });
 
-  it("reprints receipt on Print Again without creating a second payment", async () => {
+  it("keeps confirmed payment settled without exposing Print Again while printing is disabled", async () => {
     render(
       <CradleFlowQuickPaymentModal
         data={data}
@@ -669,13 +655,12 @@ describe("CRM quick payment modal", () => {
     await waitFor(() => expect(screen.getByLabelText("Tender 1 cash received")).toBeTruthy());
     fireEvent.click(screen.getByRole("button", { name: "Record Payment" }));
 
-    await waitFor(() => expect(mocks.printReceipt).toHaveBeenCalledTimes(1));
-
-    // Click Print Again
-    fireEvent.click(screen.getAllByRole("button", { name: /Print Again/i })[0]!);
-
-    expect(mocks.printReceipt).toHaveBeenCalledTimes(2);
-    // Server action must strictly NOT be called again
+    await waitFor(() => expect(mocks.recordOrder).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(screen.getByText(/Payment of ₱1,086.00 recorded successfully!/i)).toBeTruthy()
+    );
+    expect(mocks.printReceipt).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: /Print Again/i })).toBeNull();
     expect(mocks.recordOrder).toHaveBeenCalledTimes(1);
   });
 
@@ -771,8 +756,10 @@ describe("CRM quick payment modal", () => {
     fireEvent.click(screen.getByRole("button", { name: /Verify Transaction Status/i }));
 
     await waitFor(() => expect(mocks.verifyPayment).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(mocks.printReceipt).toHaveBeenCalledTimes(1));
-    expect(screen.getByText(/Payment of ₱1,086.00 recorded successfully!/i)).toBeTruthy();
+    await waitFor(() =>
+      expect(screen.getByText(/Payment of ₱1,086.00 recorded successfully!/i)).toBeTruthy()
+    );
+    expect(mocks.printReceipt).not.toHaveBeenCalled();
   });
 
   it("calculates accurate Previously Paid math on partial payments (₱600 previously paid, ₱400 paid now)", async () => {
@@ -807,12 +794,11 @@ describe("CRM quick payment modal", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Record Payment" }));
 
-    await waitFor(() => expect(mocks.printReceipt).toHaveBeenCalledTimes(1));
-    const receiptData = mocks.printReceipt.mock.calls[0]?.[0];
-    expect(receiptData.totalPayable).toBe(1000);
-    expect(receiptData.alreadyPaid).toBe(600); // 1000 net_allocated - 400 paid now = 600
-    expect(receiptData.amountPaid).toBe(400);
-    expect(receiptData.remainingBalance).toBe(0);
+    await waitFor(() => expect(mocks.recordOrder).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(screen.getByText(/Payment of ₱400.00 recorded successfully!/i)).toBeTruthy()
+    );
+    expect(mocks.printReceipt).not.toHaveBeenCalled();
   });
 
   it("handles idempotent replay safely with replay indicators", async () => {
@@ -844,12 +830,9 @@ describe("CRM quick payment modal", () => {
     await waitFor(() => expect(screen.getByLabelText("Tender 1 amount")).toBeTruthy());
     fireEvent.click(screen.getByRole("button", { name: "Record Payment" }));
 
-    await waitFor(() => expect(mocks.printReceipt).toHaveBeenCalledTimes(1));
-    const receiptData = mocks.printReceipt.mock.calls[0]?.[0];
-    expect(receiptData.isIdempotentReplay).toBe(true);
-
-    expect(screen.getByText("REPLAY")).toBeTruthy();
+    await waitFor(() => expect(screen.getByText("REPLAY")).toBeTruthy());
     expect(screen.getByText(/Idempotent Replay/i)).toBeTruthy();
+    expect(mocks.printReceipt).not.toHaveBeenCalled();
   });
 
   it("records payment via GCash with manually entered reference", async () => {
@@ -906,7 +889,10 @@ describe("CRM quick payment modal", () => {
       },
     ]);
 
-    await waitFor(() => expect(mocks.printReceipt).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(screen.getByText(/Payment of ₱1,086.00 recorded successfully!/i)).toBeTruthy()
+    );
+    expect(mocks.printReceipt).not.toHaveBeenCalled();
   });
 
   it("records payment via Maya with manually entered reference", async () => {
@@ -963,7 +949,10 @@ describe("CRM quick payment modal", () => {
       },
     ]);
 
-    await waitFor(() => expect(mocks.printReceipt).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(screen.getByText(/Payment of ₱1,086.00 recorded successfully!/i)).toBeTruthy()
+    );
+    expect(mocks.printReceipt).not.toHaveBeenCalled();
   });
 
   it("records payment via Card with card terminal reference", async () => {
@@ -1020,7 +1009,10 @@ describe("CRM quick payment modal", () => {
       },
     ]);
 
-    await waitFor(() => expect(mocks.printReceipt).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(screen.getByText(/Payment of ₱1,086.00 recorded successfully!/i)).toBeTruthy()
+    );
+    expect(mocks.printReceipt).not.toHaveBeenCalled();
   });
 
   it("records payment via Bank Transfer with bank reference", async () => {
@@ -1079,7 +1071,10 @@ describe("CRM quick payment modal", () => {
       },
     ]);
 
-    await waitFor(() => expect(mocks.printReceipt).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(screen.getByText(/Payment of ₱1,086.00 recorded successfully!/i)).toBeTruthy()
+    );
+    expect(mocks.printReceipt).not.toHaveBeenCalled();
   });
 
   it("records a split-tender payment combining Cash and GCash", async () => {
@@ -1151,7 +1146,10 @@ describe("CRM quick payment modal", () => {
       },
     ]);
 
-    await waitFor(() => expect(mocks.printReceipt).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(screen.getByText(/Payment of ₱1,086.00 recorded successfully!/i)).toBeTruthy()
+    );
+    expect(mocks.printReceipt).not.toHaveBeenCalled();
   });
 
   it("produces an honest, actionable error and blocks payment when a selected method lacks a configured account", async () => {
@@ -1203,7 +1201,7 @@ describe("CRM quick payment modal", () => {
     expect(screen.queryByText(/export pdf/i)).toBeNull();
   });
 
-  it("keeps confirmed payment visible after print dispatch so the cashier can reprint", async () => {
+  it("keeps confirmed payment visible without dispatching printing or showing print buttons while printing is disabled", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       render(
@@ -1222,7 +1220,9 @@ describe("CRM quick payment modal", () => {
       fireEvent.click(screen.getByRole("button", { name: "Record Payment" }));
 
       await waitFor(() => expect(mocks.recordOrder).toHaveBeenCalledTimes(1));
-      await waitFor(() => expect(mocks.printReceipt).toHaveBeenCalledTimes(1));
+      await waitFor(() =>
+        expect(screen.getByText(/Payment of ₱1,086.00 recorded successfully!/i)).toBeTruthy()
+      );
 
       expect(callbacks.onClose).not.toHaveBeenCalled();
 
@@ -1230,14 +1230,14 @@ describe("CRM quick payment modal", () => {
       vi.advanceTimersByTime(1300);
 
       expect(callbacks.onClose).not.toHaveBeenCalled();
-      expect(screen.getByText(/Payment confirmed\. If printing was canceled/i)).toBeTruthy();
-      expect(screen.getAllByRole("button", { name: /Print Again/i }).length).toBeGreaterThan(0);
+      expect(mocks.printReceipt).not.toHaveBeenCalled();
+      expect(screen.queryByRole("button", { name: /Print Again|Print Receipt/i })).toBeNull();
     } finally {
       vi.useRealTimers();
     }
   });
 
-  it("deduplicates automatic printing per transaction ID across re-renders", async () => {
+  it("never triggers receipt printing across re-renders while printing is disabled", async () => {
     const { rerender } = render(
       <CradleFlowQuickPaymentModal
         data={data}
@@ -1254,9 +1254,10 @@ describe("CRM quick payment modal", () => {
     fireEvent.click(screen.getByRole("button", { name: "Record Payment" }));
 
     await waitFor(() => expect(mocks.recordOrder).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(mocks.printReceipt).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(screen.getByText(/Payment of ₱1,086.00 recorded successfully!/i)).toBeTruthy()
+    );
 
-    // Force re-render with new data reference
     rerender(
       <CradleFlowQuickPaymentModal
         data={{ ...data }}
@@ -1266,101 +1267,8 @@ describe("CRM quick payment modal", () => {
       />
     );
 
-    // printReceipt should still only have been called once
-    expect(mocks.printReceipt).toHaveBeenCalledTimes(1);
-  });
-
-  it("keeps payment confirmed and modal open when print dialog fails, showing Print Again", async () => {
-    mocks.printReceipt.mockReturnValue(false);
-
-    render(
-      <CradleFlowQuickPaymentModal
-        data={data}
-        loading={false}
-        requestedOrderId="order-dawn"
-        {...callbacks}
-      />
-    );
-
-    await waitFor(() => expect(screen.getByLabelText("Tender 1 cash received")).toBeTruthy());
-    fireEvent.change(screen.getByLabelText("Tender 1 cash received"), {
-      target: { value: "1500" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Record Payment" }));
-
-    await waitFor(() => expect(mocks.recordOrder).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(mocks.printReceipt).toHaveBeenCalledTimes(1));
-
-    // Notice text that print was blocked
-    expect(screen.getByText(/Payment recorded, but the receipt print dialog could not be opened/i)).toBeTruthy();
-
-    // Modal is NOT closed
-    expect(callbacks.onClose).not.toHaveBeenCalled();
-
-    // User can manually click Print Again
-    const printAgainButtons = screen.getAllByRole("button", { name: /Print Again/i });
-    expect(printAgainButtons.length).toBeGreaterThan(0);
-
-    mocks.printReceipt.mockReturnValue(true);
-    fireEvent.click(printAgainButtons[0]!);
-    expect(mocks.printReceipt).toHaveBeenCalledTimes(2);
-  });
-
-  it("does not report failed dispatch as successful or auto-close on a second automatic confirmation attempt", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    try {
-      mocks.printReceipt.mockReturnValue(false);
-
-      const { rerender } = render(
-        <CradleFlowQuickPaymentModal
-          data={data}
-          loading={false}
-          requestedOrderId="order-dawn"
-          {...callbacks}
-        />
-      );
-
-      await waitFor(() => expect(screen.getByLabelText("Tender 1 cash received")).toBeTruthy());
-      fireEvent.change(screen.getByLabelText("Tender 1 cash received"), {
-        target: { value: "1500" },
-      });
-      fireEvent.click(screen.getByRole("button", { name: "Record Payment" }));
-
-      await waitFor(() => expect(mocks.recordOrder).toHaveBeenCalledTimes(1));
-      await waitFor(() => expect(mocks.printReceipt).toHaveBeenCalledTimes(1));
-
-      // First attempt failed: warning displayed and modal kept open
-      expect(screen.getByText(/Payment recorded, but the receipt print dialog could not be opened/i)).toBeTruthy();
-      expect(callbacks.onClose).not.toHaveBeenCalled();
-
-      // Second automatic confirmation attempt / re-render for the same transaction
-      rerender(
-        <CradleFlowQuickPaymentModal
-          data={{ ...data }}
-          loading={false}
-          requestedOrderId="order-dawn"
-          {...callbacks}
-        />
-      );
-
-      // Verify print was NOT called again (suppresses duplicate automatic attempts)
-      expect(mocks.printReceipt).toHaveBeenCalledTimes(1);
-
-      // Verify failure warning is STILL displayed and NOT cleared
-      expect(screen.getByText(/Payment recorded, but the receipt print dialog could not be opened/i)).toBeTruthy();
-
-      // Advance timers by 2000ms: modal must NOT auto-close
-      vi.advanceTimersByTime(2000);
-      expect(callbacks.onClose).not.toHaveBeenCalled();
-
-      // Cashier can still manually click Print Again to recover
-      mocks.printReceipt.mockReturnValue(true);
-      const printAgainButtons = screen.getAllByRole("button", { name: /Print Again/i });
-      fireEvent.click(printAgainButtons[0]!);
-      expect(mocks.printReceipt).toHaveBeenCalledTimes(2);
-      expect(screen.queryByText(/Payment recorded, but the receipt print dialog could not be opened/i)).toBeNull();
-    } finally {
-      vi.useRealTimers();
-    }
+    expect(mocks.printReceipt).not.toHaveBeenCalled();
+    expect(screen.queryByText(/could not be opened/i)).toBeNull();
+    expect(screen.queryByRole("button", { name: /Print Again|Print Receipt/i })).toBeNull();
   });
 });

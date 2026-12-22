@@ -83,6 +83,12 @@ export function patchCrmBookingsDataFromDelta(
     driverName?: string | null;
     resourceId?: string | null;
     resourceName?: string | null;
+    checkedInAt?: string | null;
+    sessionStartedAt?: string | null;
+    sessionDueAt?: string | null;
+    sessionCompletedAt?: string | null;
+    notArrivedMarkedAt?: string | null;
+    metadata?: Record<string, unknown> | null;
   }
 ): CrmBookingsOperationalData {
   const existing = current.bookings.find((row) => row.id === b.id);
@@ -162,6 +168,19 @@ export function patchCrmBookingsDataFromDelta(
                     : { id: b.resourceId, name: b.resourceName }
                   : row.branch_resources,
               };
+      const nextMetadata =
+        b.metadata !== undefined
+          ? (b.metadata ?? row.metadata)
+          : b.notArrivedMarkedAt !== undefined
+            ? {
+                ...(row.metadata && typeof row.metadata === "object" && !Array.isArray(row.metadata)
+                  ? row.metadata
+                  : {}),
+                crm_followup: b.notArrivedMarkedAt
+                  ? { result: "not_arrived", updated_at: b.notArrivedMarkedAt }
+                  : { result: "arrived", updated_at: new Date().toISOString() },
+              }
+            : row.metadata;
       return {
         ...row,
         ...(b.bookingDate !== undefined ? { booking_date: b.bookingDate } : {}),
@@ -177,6 +196,11 @@ export function patchCrmBookingsDataFromDelta(
         ...(b.amountPaid !== undefined && b.amountPaid !== null
           ? { amount_paid: b.amountPaid }
           : {}),
+        ...(b.checkedInAt !== undefined ? { checked_in_at: b.checkedInAt } : {}),
+        ...(b.sessionStartedAt !== undefined ? { session_started_at: b.sessionStartedAt } : {}),
+        ...(b.sessionDueAt !== undefined ? { session_due_at: b.sessionDueAt } : {}),
+        ...(b.sessionCompletedAt !== undefined ? { session_completed_at: b.sessionCompletedAt } : {}),
+        ...(nextMetadata !== row.metadata ? { metadata: nextMetadata } : {}),
         ...nextStaffPatch,
         ...nextDriverPatch,
         ...nextResourcePatch,

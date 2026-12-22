@@ -157,7 +157,17 @@ export function CrmBookingsRealtimeBridge({ branchId }: { branchId: string }) {
           table: "bookings",
           filter,
         },
-        reconcile
+        (payload) => {
+          const row = (payload?.new ?? null) as Record<string, unknown> | null;
+          if (row && typeof row.id === "string") {
+            // Surgical row-level updates are applied in memory by WorkspaceEntityDeltaBridge;
+            // only nudge the optimization summary without forcing a full-table reload.
+            lastRecoveryAt = Date.now();
+            triggerOptimizationSync("booking_updated_realtime");
+            return;
+          }
+          reconcile();
+        }
       )
       .on(
         "postgres_changes",

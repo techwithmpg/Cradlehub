@@ -2,7 +2,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   getFrontDeskContext: vi.fn(async () => ({ branchId: "branch-1" })),
-  completeDueServiceSessionsNow: vi.fn(async () => 1),
+  completeDueServiceSessionsDetailedNow: vi.fn(
+    async (): Promise<Array<{ booking_id: string; branch_id: string; completed_at: string }>> => [
+      {
+        booking_id: "due-booking-1",
+        branch_id: "branch-1",
+        completed_at: "2026-12-22T06:00:00Z",
+      },
+    ]
+  ),
   dueRows: [] as Array<{ id: string }>,
   alertRows: [] as Array<Record<string, unknown>>,
   bookingRows: [] as Array<Record<string, unknown>>,
@@ -13,7 +21,7 @@ vi.mock("@/lib/queries/crm-context", () => ({
   getFrontDeskContext: mocks.getFrontDeskContext,
 }));
 vi.mock("@/lib/attendance/queries", () => ({
-  completeDueServiceSessionsNow: mocks.completeDueServiceSessionsNow,
+  completeDueServiceSessionsDetailedNow: mocks.completeDueServiceSessionsDetailedNow,
 }));
 vi.mock("@/lib/logger", () => ({ logError: vi.fn() }));
 vi.mock("@/lib/supabase/admin", () => ({
@@ -56,17 +64,20 @@ describe("getCrmPaymentReadySnapshotAction auto-completion on due sessions", () 
     mocks.bookingRows = [];
   });
 
-  it("triggers completeDueServiceSessionsNow when an active session has reached session_due_at", async () => {
+  it("triggers completeDueServiceSessionsDetailedNow when an active session has reached session_due_at", async () => {
     mocks.dueRows = [{ id: "due-booking-1" }];
     const result = await getCrmPaymentReadySnapshotAction();
     expect(result.ok).toBe(true);
-    expect(mocks.completeDueServiceSessionsNow).toHaveBeenCalledOnce();
+    expect(mocks.completeDueServiceSessionsDetailedNow).toHaveBeenCalledOnce();
+    expect(result.autoCompleted).toEqual([
+      { bookingId: "due-booking-1", completedAt: "2026-12-22T06:00:00Z" },
+    ]);
   });
 
-  it("skips completeDueServiceSessionsNow when no active session is due", async () => {
+  it("skips completeDueServiceSessionsDetailedNow when no active session is due", async () => {
     mocks.dueRows = [];
     const result = await getCrmPaymentReadySnapshotAction();
     expect(result.ok).toBe(true);
-    expect(mocks.completeDueServiceSessionsNow).not.toHaveBeenCalled();
+    expect(mocks.completeDueServiceSessionsDetailedNow).not.toHaveBeenCalled();
   });
 });

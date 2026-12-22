@@ -51,7 +51,10 @@ import {
   isPaymentMethodCompatibleWithAccount,
   type FinancialPaymentMethod,
 } from "@/lib/cash-flow/financial-contract";
-import { printThermalReceipt } from "@/lib/cash-flow/receipt-printer";
+import {
+  printThermalReceipt,
+  RECEIPT_PRINTING_ENABLED,
+} from "@/lib/cash-flow/receipt-printer";
 import {
   clearPinnedIdempotencyKey,
   resolvePinnedIdempotencyKey,
@@ -317,7 +320,7 @@ export function BoutiqueOrdersTab({
         description={`Online pickup reservations (stored from /products & ${conciergeStorageKey}) and standalone reception retail sales.`}
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            {lastReceipt ? (
+            {RECEIPT_PRINTING_ENABLED && lastReceipt ? (
               <Button
                 type="button"
                 variant="outline"
