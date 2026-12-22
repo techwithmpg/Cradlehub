@@ -37,7 +37,10 @@ import { resolveBookingLifecycleState } from "@/lib/bookings/operational-booking
 import { formatTime12h } from "@/lib/utils/time-format";
 import {
   crmStartServiceAction,
+  recordBookingFollowupAction,
 } from "@/app/(dashboard)/crm/bookings/actions";
+import { readServiceStartNotArrivedAt } from "@/lib/bookings/service-start-reminders";
+import { notifyBookingsChanged } from "@/lib/bookings/bookings-client-events";
 import { BookingsModalStack, type BookingModalState } from "./bookings-modal-stack";
 import { BookingSourceSwitch } from "./booking-source-switch";
 import {
@@ -133,16 +136,25 @@ function ServiceActions({
       ),
     [groups, businessDate]
   );
+  const isServiceActionEligible = (line: WorkspaceBookingRow) =>
+    ["upcoming", "checked_in"].includes(resolveBookingLifecycleState(line)) &&
+    line.delivery_type !== "home_service" &&
+    line.type !== "home_service";
   const due = items
     .filter(({ line }) => {
+      if (!isServiceActionEligible(line) || readServiceStartNotArrivedAt(line.metadata)) return false;
       const minutes = scheduledMinutes(line, now);
-      return ["upcoming", "checked_in"].includes(resolveBookingLifecycleState(line)) && minutes >= 0 && minutes <= 60;
+      return minutes >= 0 && minutes <= 60;
     })
     .sort((a, b) => a.line.start_time.localeCompare(b.line.start_time));
   const overdue = items.filter(({ line }) => {
+    if (!isServiceActionEligible(line) || readServiceStartNotArrivedAt(line.metadata)) return false;
     const minutes = scheduledMinutes(line, now);
-    return ["upcoming", "checked_in"].includes(resolveBookingLifecycleState(line)) && minutes < 0;
+    return minutes < 0;
   });
+  const awaitingArrival = items
+    .filter(({ line }) => isServiceActionEligible(line) && Boolean(readServiceStartNotArrivedAt(line.metadata)))
+    .sort((a, b) => a.line.start_time.localeCompare(b.line.start_time));
   const paymentDue = items
     .filter(
       ({ group, line }) =>
@@ -166,11 +178,12 @@ function ServiceActions({
   const categories = [
     { label: "Due Soon", rows: due, tone: "amber" },
     { label: "Overdue", rows: overdue, tone: "red" },
+    { label: "Awaiting Arrival", rows: awaitingArrival, tone: "amber" },
     { label: "Payment Due", rows: paymentDue, tone: "neutral" },
     { label: "Payment Review", rows: paymentReview, tone: "neutral" },
   ] as const;
   const count =
-    due.length + overdue.length + paymentDue.length + paymentReview.length;
+    due.length + overdue.length + awaitingArrival.length + paymentDue.length + paymentReview.length;
   const dialogAction: ServiceStartActionDetails | null = action
     ? {
         bookingId: action.line.id,
@@ -182,6 +195,7 @@ function ServiceActions({
         roomName: firstBookingRelation(action.line.branch_resources)?.name || "No room assigned",
         groupReference:
           action.group.lines.length > 1 ? action.group.orderNumber || action.group.displayId : null,
+        notArrivedMarkedAt: readServiceStartNotArrivedAt(action.line.metadata),
       }
     : null;
 
@@ -198,12 +212,38 @@ function ServiceActions({
               : {}),
           });
         setAction(null);
+        notifyBookingsChanged();
         onRefresh?.();
       } else {
         toast.error(result.error || "Service could not be started.");
       }
     } catch {
       toast.error("Service could not be started.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function markNotArrived() {
+    if (!action || busy) return;
+    setBusy(true);
+    try {
+      const result = await recordBookingFollowupAction({
+        bookingId: action.line.id,
+        result: "not_arrived",
+      });
+      if (result.success) {
+        toast.success("Marked as Not Arrived", {
+          description: `${recipient(action.line)} — Resume from Service Actions when the client arrives.`,
+        });
+        setAction(null);
+        notifyBookingsChanged();
+        onRefresh?.();
+      } else {
+        toast.error(result.error || "Could not mark client as not arrived.");
+      }
+    } catch {
+      toast.error("Could not mark client as not arrived.");
     } finally {
       setBusy(false);
     }
@@ -260,16 +300,19 @@ function ServiceActions({
                         ? `Due in ${minutes} min`
                         : category.label === "Overdue"
                           ? `Overdue ${Math.abs(minutes)} min`
-                          : lifecycle(line).text;
+                          : category.label === "Awaiting Arrival"
+                            ? "Awaiting arrival"
+                            : lifecycle(line).text;
                     return (
                       <li key={line.id}>
                         <button
                           type="button"
                           onClick={() => {
-                            const actionWindow =
-                              (category.label === "Due Soon" && minutes <= 2) ||
-                              (category.label === "Overdue" && minutes >= -15);
-                            if (!actionWindow) {
+                            const isStartPromptCategory =
+                              category.label === "Due Soon" ||
+                              category.label === "Overdue" ||
+                              category.label === "Awaiting Arrival";
+                            if (!isStartPromptCategory) {
                               onOpen(group, line);
                               return;
                             }
@@ -328,6 +371,7 @@ function ServiceActions({
         busy={busy}
         onClose={() => setAction(null)}
         onStart={() => void startService()}
+        onNotArrived={() => void markNotArrived()}
       />
     </>
   );

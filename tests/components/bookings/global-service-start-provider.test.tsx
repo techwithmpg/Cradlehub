@@ -104,7 +104,7 @@ describe("global CRM service start queue", () => {
     const dialog = await screen.findByRole("dialog");
     expect(screen.getByRole("heading", { name: "Start service" })).toBeTruthy();
     expect(dialog.textContent).toContain("Guest A");
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    fireEvent.click(screen.getByRole("button", { name: /Close/i }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(screen.getByRole("button", { name: /Service Actions · 1 due/ })).toBeTruthy();
 
@@ -117,5 +117,79 @@ describe("global CRM service start queue", () => {
     fireEvent.click(screen.getByRole("button", { name: /Service Actions · 1 due/ }));
     expect(await screen.findByRole("dialog")).toBeTruthy();
     expect(mocks.start).not.toHaveBeenCalled();
+  });
+
+  it("marks client as not arrived, avoids re-popping, and allows resuming via Service Actions when they arrive", async () => {
+    const now = Date.now();
+    mocks.snapshot.mockResolvedValue({
+      ok: true,
+      serverNow: new Date(now).toISOString(),
+      actions: [
+        {
+          bookingId: "ruth-booking",
+          recipientName: "RUTH",
+          serviceName: "Balinese Massage",
+          durationMinutes: 60,
+          scheduledStart: "11:00:00",
+          scheduledAtIso: new Date(now - 23 * 60_000).toISOString(),
+          therapistName: "Therapist A",
+          roomName: "Room 1",
+          groupReference: null,
+          notArrivedMarkedAt: null,
+        },
+      ],
+    });
+    mocks.followup.mockResolvedValue({ success: true });
+    mocks.start.mockResolvedValue({
+      success: true,
+      startedAt: new Date(now + 10_000).toISOString(),
+      alreadyStarted: false,
+    });
+
+    render(
+      <GlobalServiceStartProvider branchId="sm-branch">
+        <div>Today</div>
+      </GlobalServiceStartProvider>
+    );
+
+    await screen.findByRole("dialog");
+    mocks.snapshot.mockResolvedValue({
+      ok: true,
+      serverNow: new Date(now).toISOString(),
+      actions: [
+        {
+          bookingId: "ruth-booking",
+          recipientName: "RUTH",
+          serviceName: "Balinese Massage",
+          durationMinutes: 60,
+          scheduledStart: "11:00:00",
+          scheduledAtIso: new Date(now - 23 * 60_000).toISOString(),
+          therapistName: "Therapist A",
+          roomName: "Room 1",
+          groupReference: null,
+          notArrivedMarkedAt: new Date(now).toISOString(),
+        },
+      ],
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Client Has Not Arrived" }));
+    await waitFor(() =>
+      expect(mocks.followup).toHaveBeenCalledWith({
+        bookingId: "ruth-booking",
+        result: "not_arrived",
+      })
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    const pill = await screen.findByRole("button", { name: /Service Actions · 1 awaiting/ });
+    fireEvent.click(pill);
+
+    expect(await screen.findByRole("heading", { name: "Resume service start" })).toBeTruthy();
+    expect(screen.getByTestId("service-start-awaiting-arrival-banner")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Start Service Now" }));
+    await waitFor(() =>
+      expect(mocks.start).toHaveBeenCalledWith({ bookingId: "ruth-booking" })
+    );
   });
 });

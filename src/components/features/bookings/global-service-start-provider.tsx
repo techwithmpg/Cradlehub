@@ -5,7 +5,7 @@ import { WorkspaceOnlyPresentation } from "@/components/features/cradle-live/wor
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { getCrmServiceStartSnapshotAction } from "@/app/(dashboard)/crm/service-start-actions";
-import { crmStartServiceAction } from "@/app/(dashboard)/crm/bookings/actions";
+import { crmStartServiceAction, recordBookingFollowupAction } from "@/app/(dashboard)/crm/bookings/actions";
 import { BOOKINGS_CHANGED_EVENT, notifyBookingsChanged } from "@/lib/bookings/bookings-client-events";
 import { serviceTransitionEventId } from "@/lib/bookings/service-transition-event";
 import type { ServiceStartReminder } from "@/lib/bookings/service-start-reminders";
@@ -65,7 +65,9 @@ export function GlobalServiceStartProvider({ children, branchId }: { children: R
       setActiveId((current) => {
         if (current) return snapshot.actions.some((entry) => entry.bookingId === current) ? current : null;
         if (isAnotherCriticalDialogOpen() || isEditing()) return null;
-        return snapshot.actions.find((entry) => !window.sessionStorage.getItem(dismissalKey(branchId, entry)))?.bookingId ?? null;
+        return snapshot.actions.find(
+          (entry) => !entry.notArrivedMarkedAt && !window.sessionStorage.getItem(dismissalKey(branchId, entry))
+        )?.bookingId ?? null;
       });
     } catch {
       // Keep outstanding actions visible through transient connection failures.
@@ -135,16 +137,63 @@ export function GlobalServiceStartProvider({ children, branchId }: { children: R
     } finally { setBusy(false); }
   }
 
+  async function handleNotArrived() {
+    if (!active || busy) return;
+    setBusy(true);
+    try {
+      const result = await recordBookingFollowupAction({
+        bookingId: active.bookingId,
+        result: "not_arrived",
+      });
+      if (!result.success) {
+        toast.error(result.error || "Could not mark client as not arrived.");
+        return;
+      }
+      const markedAt = new Date().toISOString();
+      toast.success("Marked as Not Arrived", {
+        description: `${active.recipientName} — Resume from Service Actions when the client arrives.`,
+      });
+      setQueue((current) =>
+        current.map((entry) =>
+          entry.bookingId === active.bookingId ? { ...entry, notArrivedMarkedAt: markedAt } : entry
+        )
+      );
+      setActiveId(null);
+      notifyBookingsChanged();
+      void refresh();
+    } catch {
+      toast.error("Could not mark client as not arrived.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const dueCount = queue.filter((entry) => !entry.notArrivedMarkedAt).length;
+  const awaitingCount = queue.length - dueCount;
+  const pillLabel = dueCount > 0 && awaitingCount > 0
+    ? `Service Actions · ${dueCount} due · ${awaitingCount} awaiting`
+    : dueCount > 0
+      ? `Service Actions · ${dueCount} due`
+      : `Service Actions · ${awaitingCount} awaiting`;
+
   const contextValue = useMemo(() => ({ queue, openAction: setActiveId }), [queue]);
   return <GlobalServiceStartContext.Provider value={contextValue}>
     {children}
     <WorkspaceOnlyPresentation>
     {queue.length > 0 && !active && <button type="button" onClick={() => setActiveId(queue[0]!.bookingId)}
       className="fixed bottom-6 right-[5.25rem] z-40 inline-flex h-12 items-center rounded-full border border-amber-300 bg-amber-50 px-4 text-sm font-bold text-amber-950 shadow-lg transition hover:bg-amber-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-700 md:bottom-8 md:right-[5.75rem]">
-      Service Actions · {queue.length} due
+      {pillLabel}
     </button>}
-    <ServiceStartActionDialog action={active} dueLabel={dueLabel} busy={busy}
-      onClose={dismiss} onStart={() => void handleStart()} />
+    <ServiceStartActionDialog
+      action={active}
+      dueLabel={dueLabel}
+      busy={busy}
+      onClose={dismiss}
+      onStart={() => void handleStart()}
+      onNotArrived={() => void handleNotArrived()}
+      queueActions={queue}
+      onSelectAction={setActiveId}
+    />
     </WorkspaceOnlyPresentation>
   </GlobalServiceStartContext.Provider>;
 }

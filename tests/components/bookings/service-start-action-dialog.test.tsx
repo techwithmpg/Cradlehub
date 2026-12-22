@@ -43,6 +43,42 @@ describe("compact CRM service-start popup", () => {
     expect(start).toHaveBeenCalledOnce();
   });
 
+  it("offers Client Has Not Arrived alongside Start Service Now and shows resume state when already marked", () => {
+    const start = vi.fn();
+    const notArrived = vi.fn();
+    const { rerender } = render(
+      <ServiceStartActionDialog
+        action={action}
+        dueLabel="Service overdue by 20 minutes."
+        busy={false}
+        onClose={vi.fn()}
+        onStart={start}
+        onNotArrived={notArrived}
+      />
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Client Has Not Arrived" }));
+    expect(notArrived).toHaveBeenCalledOnce();
+    expect(start).not.toHaveBeenCalled();
+
+    rerender(
+      <ServiceStartActionDialog
+        action={{ ...action, notArrivedMarkedAt: "2026-12-22T03:05:00.000Z" }}
+        dueLabel="Service overdue by 25 minutes."
+        busy={false}
+        onClose={vi.fn()}
+        onStart={start}
+        onNotArrived={notArrived}
+      />
+    );
+
+    expect(screen.getByRole("heading", { name: "Resume service start" })).toBeTruthy();
+    expect(screen.getByTestId("service-start-awaiting-arrival-banner")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Client Has Not Arrived" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Start Service Now" }));
+    expect(start).toHaveBeenCalledOnce();
+  });
+
   it("disables all state-changing actions while a service update is running", () => {
     render(
       <ServiceStartActionDialog

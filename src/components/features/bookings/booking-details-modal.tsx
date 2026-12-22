@@ -14,7 +14,12 @@ import { notifyBookingsChanged } from "@/lib/bookings/bookings-client-events";
 import { formatTime12h } from "@/lib/utils/time-format";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { PaymentActionMenu } from "@/components/features/dashboard/payment-action-menu";
-import { crmCompleteServiceAction, crmStartServiceAction } from "@/app/(dashboard)/crm/bookings/actions";
+import {
+  crmCompleteServiceAction,
+  crmStartServiceAction,
+  recordBookingFollowupAction,
+} from "@/app/(dashboard)/crm/bookings/actions";
+import { readServiceStartNotArrivedAt } from "@/lib/bookings/service-start-reminders";
 
 const CradleFlowFinancialEntry = dynamic(
   () =>
@@ -70,8 +75,33 @@ export function BookingDetailsModal({
   const isGroup = Boolean(group && bookingGuestCount(group) > 1);
   const editGroup = line ? groupCrmBookings([line])[0] : null;
   const progress = line ? resolveBookingLifecycleState(line) : null;
+  const notArrivedMarkedAt = line ? readServiceStartNotArrivedAt(line.metadata) : null;
   const customerProfileId = customer?.id && (!attendee?.customer_id || attendee.customer_id === customer.id)
     ? customer.id : null;
+
+  async function runNotArrivedAction() {
+    if (!line || actionBusy || (progress !== "upcoming" && progress !== "checked_in") || isHomeServiceBooking(line)) return;
+    setActionBusy(true);
+    try {
+      const result = await recordBookingFollowupAction({
+        bookingId: line.id,
+        result: "not_arrived",
+      });
+      if (result.success) {
+        toast.success("Marked as Not Arrived", {
+          description: `${recipient} — Resume from Service Actions when the client arrives.`,
+        });
+        notifyBookingsChanged();
+        onChanged?.();
+      } else {
+        toast.error(result.error || "Could not mark client as not arrived.");
+      }
+    } catch {
+      toast.error("Could not mark client as not arrived.");
+    } finally {
+      setActionBusy(false);
+    }
+  }
 
   async function runLifecycleAction() {
     if (!line || actionBusy || (progress !== "upcoming" && progress !== "checked_in" && progress !== "in_service")) return;
@@ -225,6 +255,22 @@ export function BookingDetailsModal({
                 <button type="button" disabled={actionBusy} onClick={() => onAssignRoom(line)} className="min-h-9 rounded-lg border border-[var(--cs-border)] bg-white px-3 text-xs font-semibold text-[var(--cs-text)] hover:bg-[#FAF8F5] disabled:opacity-50">
                   {line.resource_id ? "Change Room" : "Assign Room"}
                 </button>
+              )}
+              {!isHomeServiceBooking(line) && (progress === "upcoming" || progress === "checked_in") && (
+                notArrivedMarkedAt ? (
+                  <span className="inline-flex min-h-9 items-center rounded-lg border border-amber-300 bg-amber-50 px-3 text-xs font-semibold text-amber-950">
+                    Awaiting Client Arrival
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={actionBusy}
+                    onClick={() => void runNotArrivedAction()}
+                    className="min-h-9 rounded-lg border border-amber-300 bg-amber-50 px-3 text-xs font-semibold text-amber-950 transition hover:bg-amber-100 disabled:opacity-50"
+                  >
+                    {actionBusy ? "Working…" : "Client Has Not Arrived"}
+                  </button>
+                )
               )}
               {(progress === "upcoming" || progress === "checked_in" || progress === "in_service") &&
                 <button type="button" disabled={actionBusy} onClick={() => void runLifecycleAction()}

@@ -25,6 +25,29 @@ describe("server-time service start reminder eligibility", () => {
     expect(isServiceStartReminderEligible(candidate, due + 16 * 60_000)).toBe(false);
   });
 
+  it("keeps not-arrived bookings resumable past 15 minutes until started or day ends", () => {
+    const waitingCandidate = {
+      ...candidate,
+      metadata: {
+        crm_followup: {
+          result: "not_arrived",
+          updated_at: "2026-11-03T06:05:00.000Z",
+        },
+      },
+    };
+    expect(isServiceStartReminderEligible(waitingCandidate, due + 45 * 60_000)).toBe(true);
+    expect(
+      isServiceStartReminderEligible(
+        { ...waitingCandidate, session_started_at: "2026-11-03T06:50:00Z" },
+        due + 55 * 60_000
+      )
+    ).toBe(false);
+    expect(
+      isServiceStartReminderEligible(waitingCandidate, Date.parse("2026-11-04T00:05:00+08:00"))
+    ).toBe(false);
+    expect(isTherapistStartPushEligible(waitingCandidate, due - 60_000)).toBe(false);
+  });
+
   it("excludes unstartable and already transitioned sessions", () => {
     for (const change of [
       { status: "cancelled" }, { status: "completed" }, { session_started_at: "2026-11-03T06:00:00Z" },

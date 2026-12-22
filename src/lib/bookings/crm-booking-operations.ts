@@ -661,6 +661,12 @@ export async function recordBookingFollowup(
   if (!isCancellation && CLOSED_BOOKING_STATUSES.has(booking.status)) {
     return { success: false, error: "This booking can no longer be updated." };
   }
+  if (
+    parsed.data.result === "not_arrived" &&
+    (booking.session_started_at || booking.booking_progress_status === "session_started")
+  ) {
+    return { success: false, error: "Service session has already started." };
+  }
 
   const actorId = ctx.me.id === DEV_BYPASS_STAFF_ID ? null : ctx.me.id;
   const cancellationReason = parsed.data.cancellationReason
@@ -670,11 +676,21 @@ export async function recordBookingFollowup(
     ? [cancellationReason, parsed.data.note?.trim()].filter(Boolean).join(". ")
     : parsed.data.note;
   const nextStatus = isCancellation ? "cancelled" : booking.status;
+  const resetArrivalForNotArrived =
+    parsed.data.result === "not_arrived" &&
+    !isHomeServiceBooking(booking) &&
+    !booking.session_started_at;
   const admin = createAdminClient();
   const { data: updatedRows, error } = await admin
     .from("bookings")
     .update({
       status: nextStatus,
+      ...(resetArrivalForNotArrived
+        ? {
+            booking_progress_status: "not_started",
+            checked_in_at: null,
+          }
+        : {}),
       metadata: withFollowupMetadata(booking.metadata, {
         result: parsed.data.result,
         note: actionNote,
@@ -2357,11 +2373,35 @@ export async function markCrmBookingArrived(
 
   const now = new Date().toISOString();
   const admin = createAdminClient();
+  const actorId = ctx.me.id === DEV_BYPASS_STAFF_ID ? null : ctx.me.id;
+  const currentMeta =
+    booking.metadata && typeof booking.metadata === "object" && !Array.isArray(booking.metadata)
+      ? (booking.metadata as Record<string, unknown>)
+      : null;
+  const currentFollowup =
+    currentMeta?.crm_followup &&
+    typeof currentMeta.crm_followup === "object" &&
+    !Array.isArray(currentMeta.crm_followup)
+      ? (currentMeta.crm_followup as Record<string, unknown>)
+      : null;
+  const nextMetadata =
+    currentFollowup?.result === "not_arrived"
+      ? ({
+          ...currentMeta,
+          crm_followup: {
+            ...currentFollowup,
+            result: "arrived",
+            updated_at: now,
+            updated_by: actorId,
+          },
+        } as Database["public"]["Tables"]["bookings"]["Update"]["metadata"])
+      : undefined;
   const { data: updatedRows, error } = await admin
     .from("bookings")
     .update({
       booking_progress_status: "checked_in",
       checked_in_at: now,
+      ...(nextMetadata ? { metadata: nextMetadata } : {}),
     })
     .eq("id", booking.id)
     .eq("branch_id", booking.branch_id)

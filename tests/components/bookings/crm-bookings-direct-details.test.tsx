@@ -3,7 +3,7 @@
  */
 
 import React from "react";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -196,5 +196,81 @@ describe("CrmBookingsOperationsGrid direct details modal", () => {
     fireEvent.click(screen.getAllByRole("button", { name: "View details for Jennel Lacsina" })[0]!);
     expect(screen.getByRole("dialog")).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Booking Details" })).toBeTruthy();
+  });
+
+  it("opens Service Start dialog for overdue bookings (>15m) from Service Actions and supports Client Has Not Arrived", async () => {
+    mocks.recordBookingFollowupAction.mockResolvedValue({ success: true });
+    const nowManila = new Date(Date.now() + 8 * 60 * 60_000);
+    const todayDate = nowManila.toISOString().slice(0, 10);
+    const overdueTime = new Date(nowManila.getTime() - 25 * 60_000).toISOString().slice(11, 19);
+    const overdueEnd = new Date(nowManila.getTime() + 35 * 60_000).toISOString().slice(11, 19);
+    const ruthRow = makeRow({
+      id: "ruth-sm-booking",
+      booking_date: todayDate,
+      start_time: overdueTime,
+      end_time: overdueEnd,
+      booking_progress_status: "checked_in",
+      customers: {
+        id: "cust-ruth",
+        full_name: "RUTH",
+        phone: "09170001122",
+        email: null,
+      },
+    });
+
+    const { rerender } = render(
+      <CrmBookingsOperationsGrid
+        bookings={[ruthRow]}
+        date={todayDate}
+        businessDate={todayDate}
+        initialQuickFilter="all"
+        services={[{ id: "svc-1", name: "Signature Deep Tissue" }]}
+        staff={[{ id: "staff-1", name: "Therapist Ana" }]}
+        rooms={[{ id: "room-1", name: "Suite 1" }]}
+        onNewBooking={vi.fn()}
+      />
+    );
+
+    const summary = screen.getByText(/Service actions \(1\)/i);
+    fireEvent.click(summary);
+    const serviceActionsPanel = screen.getByRole("complementary", { name: "Service Actions" });
+    const itemButton = within(serviceActionsPanel).getByRole("button", { name: /RUTH/i });
+    fireEvent.click(itemButton);
+
+    expect(screen.getByRole("heading", { name: "Start service" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Client Has Not Arrived" }));
+    await waitFor(() =>
+      expect(mocks.recordBookingFollowupAction).toHaveBeenCalledWith({
+        bookingId: "ruth-sm-booking",
+        result: "not_arrived",
+      })
+    );
+
+    rerender(
+      <CrmBookingsOperationsGrid
+        bookings={[
+          {
+            ...ruthRow,
+            booking_progress_status: "not_started",
+            metadata: {
+              duration_minutes: 60,
+              crm_followup: { result: "not_arrived", updated_at: new Date().toISOString() },
+            },
+          },
+        ]}
+        date={todayDate}
+        businessDate={todayDate}
+        initialQuickFilter="all"
+        services={[{ id: "svc-1", name: "Signature Deep Tissue" }]}
+        staff={[{ id: "staff-1", name: "Therapist Ana" }]}
+        rooms={[{ id: "room-1", name: "Suite 1" }]}
+        onNewBooking={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText("Awaiting Arrival")).toBeTruthy();
+    fireEvent.click(within(serviceActionsPanel).getByRole("button", { name: /RUTH/i }));
+    expect(screen.getByRole("heading", { name: "Resume service start" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Start Service Now" })).toBeTruthy();
   });
 });

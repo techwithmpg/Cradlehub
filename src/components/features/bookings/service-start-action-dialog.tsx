@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 
-import { CalendarDays, Clock3, DoorOpen, Play, UserRound } from "lucide-react";
+import { CalendarDays, Clock3, DoorOpen, Play, UserRound, UserX } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -20,13 +20,22 @@ export function ServiceStartActionDialog({
   busy,
   onClose,
   onStart,
+  onNotArrived,
+  queueActions,
+  onSelectAction,
 }: {
   action: ServiceStartActionDetails | null;
   dueLabel: string;
   busy: boolean;
   onClose: () => void;
   onStart: () => void;
+  onNotArrived?: () => void;
+  queueActions?: ServiceStartActionDetails[];
+  onSelectAction?: (bookingId: string) => void;
 }) {
+  const isNotArrived = Boolean(action?.notArrivedMarkedAt);
+  const showNotArrivedButton = Boolean(onNotArrived && action && !isNotArrived);
+
   return (
     <Dialog
       open={Boolean(action)}
@@ -48,7 +57,7 @@ export function ServiceStartActionDialog({
             </span>
             <div className="min-w-0 flex-1">
               <DialogTitle className="text-base font-bold text-neutral-950">
-                Start service
+                {isNotArrived ? "Resume service start" : "Start service"}
               </DialogTitle>
               <DialogDescription className="mt-1 text-sm text-neutral-700">
                 {dueLabel}
@@ -59,6 +68,41 @@ export function ServiceStartActionDialog({
 
         {action && (
           <>
+            {queueActions && queueActions.length > 1 && onSelectAction && (
+              <div
+                aria-label="Service actions queue"
+                className="flex items-center gap-1.5 overflow-x-auto border-b border-neutral-200 bg-neutral-50 px-4 py-2"
+              >
+                {queueActions.map((item) => {
+                  const selected = item.bookingId === action.bookingId;
+                  return (
+                    <button
+                      key={item.bookingId}
+                      type="button"
+                      disabled={busy}
+                      aria-pressed={selected}
+                      onClick={() => onSelectAction(item.bookingId)}
+                      className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold transition ${
+                        selected
+                          ? "border-emerald-700 bg-emerald-50 text-emerald-950"
+                          : "border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-100"
+                      }`}
+                    >
+                      <span className="max-w-[140px] truncate">{item.recipientName}</span>
+                      <span className="text-[10px] opacity-75">
+                        {formatTime12h(item.scheduledStart)}
+                      </span>
+                      {item.notArrivedMarkedAt ? (
+                        <span className="rounded bg-amber-100 px-1 py-0.5 text-[10px] font-bold text-amber-900">
+                          Awaiting
+                        </span>
+                      ) : null}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
             <div className="grid gap-4 border-b border-neutral-200 px-4 py-4 sm:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
               <div className="space-y-3">
                 <div className="flex min-w-0 items-center gap-3">
@@ -108,7 +152,33 @@ export function ServiceStartActionDialog({
               </div>
             </div>
 
-            <div className="grid gap-2 px-4 py-3 sm:grid-cols-1">
+            {isNotArrived && (
+              <div
+                data-testid="service-start-awaiting-arrival-banner"
+                className="flex items-center gap-2 border-b border-amber-200 bg-amber-50/80 px-4 py-2.5 text-xs font-medium text-amber-950"
+              >
+                <UserX className="size-4 shrink-0 text-amber-700" aria-hidden="true" />
+                <span>
+                  Marked as client has not arrived. Resume with{" "}
+                  <strong>Start Service Now</strong> when the client arrives.
+                </span>
+              </div>
+            )}
+
+            <div
+              className={`grid gap-2 px-4 py-3 ${showNotArrivedButton ? "sm:grid-cols-2" : "sm:grid-cols-1"}`}
+            >
+              {showNotArrivedButton && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={onNotArrived}
+                  className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-950 transition-colors hover:bg-amber-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-700 disabled:opacity-50"
+                >
+                  <UserX className="size-4 shrink-0" aria-hidden="true" />
+                  Client Has Not Arrived
+                </button>
+              )}
               <button
                 type="button"
                 disabled={busy}

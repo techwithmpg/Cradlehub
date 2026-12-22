@@ -2,7 +2,13 @@
 
 import { getFrontDeskContext } from "@/lib/queries/crm-context";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { scheduledStartMs, serviceStartReminderQueue, type ServiceStartCandidate, type ServiceStartReminder } from "@/lib/bookings/service-start-reminders";
+import {
+  readServiceStartNotArrivedAt,
+  scheduledStartMs,
+  serviceStartReminderQueue,
+  type ServiceStartCandidate,
+  type ServiceStartReminder,
+} from "@/lib/bookings/service-start-reminders";
 import { logError } from "@/lib/logger";
 
 type Relation<T> = T | T[] | null;
@@ -39,11 +45,14 @@ export async function getCrmServiceStartSnapshotAction(): Promise<{
   const pages = await Promise.all(dates.map(async (date) => {
     let query = admin.from("bookings")
       .select(`id, order_id, booking_date, start_time, status, booking_progress_status, session_started_at,
-      staff_id, resource_id, delivery_type,
+      staff_id, resource_id, delivery_type, metadata,
       customers(full_name), booking_attendees!attendee_id(display_name),
       services(name, duration_minutes), staff!staff_id(full_name), booking_orders!order_id(order_number)`)
-      .eq("branch_id", branchId).eq("booking_date", date).eq("status", "confirmed");
-    if (date === lower.date) query = query.gte("start_time", lower.time);
+      .eq("branch_id", branchId)
+      .eq("booking_date", date)
+      .eq("status", "confirmed")
+      .is("session_started_at", null)
+      .neq("delivery_type", "home_service");
     if (date === upper.date) query = query.lte("start_time", upper.time);
     return query.order("start_time").limit(500);
   }));
@@ -94,6 +103,7 @@ export async function getCrmServiceStartSnapshotAction(): Promise<{
       roomName: row.resource_id ? roomNames.get(row.resource_id) || "Assigned room" : "No room assigned",
       groupReference: row.order_id && groupOrders.has(row.order_id)
         ? first(row.booking_orders)?.order_number || row.order_id : null,
+      notArrivedMarkedAt: readServiceStartNotArrivedAt(row.metadata),
     })),
   };
 }

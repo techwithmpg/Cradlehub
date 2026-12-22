@@ -8,6 +8,7 @@ export type ServiceStartCandidate = {
   staff_id?: string | null;
   resource_id?: string | null;
   delivery_type?: string | null;
+  metadata?: Record<string, unknown> | null;
 };
 
 export type ServiceStartReminder = {
@@ -20,11 +21,24 @@ export type ServiceStartReminder = {
   therapistName: string;
   roomName: string;
   groupReference?: string | null;
+  notArrivedMarkedAt?: string | null;
 };
 
 const MANILA_OFFSET = "+08:00";
 const REMINDER_LEAD_MS = 2 * 60_000;
 const REMINDER_LATE_MS = 15 * 60_000;
+
+/** Returns the ISO timestamp when an unstarted booking was marked "not_arrived", or null. */
+export function readServiceStartNotArrivedAt(metadata: unknown): string | null {
+  if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) return null;
+  const followup = (metadata as Record<string, unknown>).crm_followup;
+  if (!followup || typeof followup !== "object" || Array.isArray(followup)) return null;
+  const entry = followup as Record<string, unknown>;
+  if (entry.result !== "not_arrived") return null;
+  return typeof entry.updated_at === "string" && entry.updated_at.trim()
+    ? entry.updated_at.trim()
+    : "marked";
+}
 
 export function scheduledStartMs(candidate: Pick<ServiceStartCandidate, "booking_date" | "start_time">): number {
   const time = candidate.start_time.slice(0, 8);
@@ -39,7 +53,13 @@ export function isServiceStartReminderEligible(candidate: ServiceStartCandidate,
   const progress = candidate.booking_progress_status;
   if (progress && !["confirmed", "not_started", "checked_in", "arrived"].includes(progress)) return false;
   const start = scheduledStartMs(candidate);
-  return Number.isFinite(start) && serverNowMs >= start - REMINDER_LEAD_MS && serverNowMs <= start + REMINDER_LATE_MS;
+  if (!Number.isFinite(start) || serverNowMs < start - REMINDER_LEAD_MS) return false;
+  const notArrivedAt = readServiceStartNotArrivedAt(candidate.metadata);
+  if (notArrivedAt) {
+    const dayEndMs = Date.parse(`${candidate.booking_date}T23:59:59${MANILA_OFFSET}`);
+    return Number.isFinite(dayEndMs) && serverNowMs <= dayEndMs;
+  }
+  return serverNowMs <= start + REMINDER_LATE_MS;
 }
 
 export function serviceStartReminderQueue<T extends ServiceStartCandidate>(candidates: T[], serverNowMs: number): T[] {
@@ -49,6 +69,7 @@ export function serviceStartReminderQueue<T extends ServiceStartCandidate>(candi
 
 /** Scheduled phone reminders are sent only before start; late CRM dialogs remain in-app. */
 export function isTherapistStartPushEligible(candidate: ServiceStartCandidate, serverNowMs: number): boolean {
+  if (readServiceStartNotArrivedAt(candidate.metadata)) return false;
   const start = scheduledStartMs(candidate);
   return isServiceStartReminderEligible(candidate, serverNowMs)
     && Number.isFinite(start)
