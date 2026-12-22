@@ -4,7 +4,10 @@ import { WorkspaceOnlyPresentation } from "@/components/features/cradle-live/wor
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { notifyBookingsChanged } from "@/lib/bookings/bookings-client-events";
+import {
+  notifyBookingsChanged,
+  SERVICE_COUNTDOWN_DUE_EVENT,
+} from "@/lib/bookings/bookings-client-events";
 import { CheckCircle2 } from "lucide-react";
 import {
   Dialog,
@@ -89,12 +92,17 @@ export function GlobalServiceCompletionProvider({
     const onVisible = () => {
       if (!document.hidden) void refresh(false);
     };
+    const onCountdownDue = () => {
+      if (!document.hidden) void refresh(true);
+    };
     document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener(SERVICE_COUNTDOWN_DUE_EVENT, onCountdownDue);
     return () => {
       mounted = false;
       window.clearTimeout(initial);
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener(SERVICE_COUNTDOWN_DUE_EVENT, onCountdownDue);
     };
   }, [branchId]);
 

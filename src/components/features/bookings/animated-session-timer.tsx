@@ -5,10 +5,12 @@ import {
   getSessionTimerDisplay,
   type SessionTimerInput,
 } from "@/lib/bookings/animated-session-timer";
+import { notifyServiceCountdownDue } from "@/lib/bookings/bookings-client-events";
 import styles from "./animated-session-timer.module.css";
 
 export function AnimatedSessionTimer({ session }: { session: SessionTimerInput }) {
   const root = useRef<HTMLDivElement>(null);
+  const lastDueKeyRef = useRef<string | null>(null);
   const [clock, setClock] = useState<{ now: number; paused: boolean } | null>(null);
   const ticking = getSessionTimerDisplay(session, 0).active;
   useEffect(() => {
@@ -44,6 +46,14 @@ export function AnimatedSessionTimer({ session }: { session: SessionTimerInput }
     session,
     clock?.now ?? (Date.parse(session.session_started_at ?? "") || 0)
   );
+  useEffect(() => {
+    if (!clock || !display.active) return;
+    if (display.phase !== "overtime" && display.phase !== "grace") return;
+    const dueKey = `${session.session_started_at ?? ""}:${session.session_due_at ?? ""}`;
+    if (lastDueKeyRef.current === dueKey) return;
+    lastDueKeyRef.current = dueKey;
+    notifyServiceCountdownDue();
+  }, [clock, display.active, display.phase, session.session_started_at, session.session_due_at]);
   const value =
     display.phase === "completed"
       ? "Done"

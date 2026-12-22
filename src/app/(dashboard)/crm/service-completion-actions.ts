@@ -2,6 +2,7 @@
 
 import { getFrontDeskContext } from "@/lib/queries/crm-context";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { completeDueServiceSessionsNow } from "@/lib/attendance/queries";
 import { isOrderReadyForPayment } from "@/lib/bookings/service-completion-payment-ready";
 import { logError } from "@/lib/logger";
 
@@ -28,6 +29,22 @@ export async function getCrmPaymentReadySnapshotAction(): Promise<{
   const { branchId } = await getFrontDeskContext();
   if (!branchId) return { ok: false, items: [] };
   const admin = createAdminClient();
+  const nowIso = new Date().toISOString();
+  const { data: dueActive } = await admin
+    .from("bookings")
+    .select("id")
+    .eq("branch_id", branchId)
+    .eq("status", "in_progress")
+    .is("session_completed_at", null)
+    .lte("session_due_at", nowIso)
+    .limit(1);
+  if ((dueActive?.length ?? 0) > 0) {
+    try {
+      await completeDueServiceSessionsNow();
+    } catch (err) {
+      logError("crm.payment_ready.auto_complete_failed", { branchId, error: err });
+    }
+  }
   const since = new Date(Date.now() - 24 * 60 * 60_000).toISOString();
   const { data: alerts, error } = await admin.from("workspace_notifications")
     .select("id, entity_id, metadata, created_at")

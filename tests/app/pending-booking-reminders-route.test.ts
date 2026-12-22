@@ -1,11 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-const mocks = vi.hoisted(() => ({ run: vi.fn(), logError: vi.fn(), rpc: vi.fn() }));
+const mocks = vi.hoisted(() => ({ run: vi.fn(), drainPush: vi.fn(), logError: vi.fn(), rpc: vi.fn() }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ rpc: mocks.rpc }) }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/notifications/pending-booking-push", () => ({
   runPendingBookingPushReminders: mocks.run,
+}));
+vi.mock("@/lib/notifications/push/service-transition-outbox", () => ({
+  drainServiceTransitionPushOutbox: mocks.drainPush,
 }));
 vi.mock("@/lib/logger", () => ({ logError: mocks.logError }));
 
@@ -20,6 +23,7 @@ function request(token?: string) {
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.rpc.mockResolvedValue({ data: [], error: null });
+  mocks.drainPush.mockResolvedValue({ claimed: 0, completed: 0, pending: 0 });
   vi.stubEnv("CRON_SECRET", "test-secret");
   vi.stubEnv("CRADLEHUB_PENDING_BOOKING_ALERTS_ENABLED", "true");
   mocks.run.mockResolvedValue({
@@ -43,12 +47,14 @@ describe("Web P1 protected pending-booking reminder route", () => {
     expect(mocks.rpc).not.toHaveBeenCalled();
   });
 
-  it("keeps reminders disabled while retaining authorized session completion", async () => {
+  it("keeps reminders disabled while retaining authorized session completion and immediate push drain", async () => {
     vi.stubEnv("CRADLEHUB_PENDING_BOOKING_ALERTS_ENABLED", "");
+    mocks.rpc.mockResolvedValueOnce({ data: [{ booking_id: "b-1" }], error: null });
     const response = await GET(request("test-secret"));
     expect(response.status).toBe(200);
     expect((await response.json()).reminders).toBe("disabled");
     expect(mocks.rpc).toHaveBeenCalledWith("complete_due_service_sessions", { p_limit: 100 });
+    expect(mocks.drainPush).toHaveBeenCalledWith({ limit: 20 });
     expect(mocks.run).not.toHaveBeenCalled();
   });
 

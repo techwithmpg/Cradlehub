@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { runPendingBookingPushReminders } from "@/lib/notifications/pending-booking-push";
+import { drainServiceTransitionPushOutbox } from "@/lib/notifications/push/service-transition-outbox";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { logError } from "@/lib/logger";
 
@@ -23,6 +24,11 @@ export async function GET(request: NextRequest) {
       logError("crm.auto_complete_due_sessions_failed", { error });
     } else {
       autoCompletedCount = Array.isArray(data) ? data.length : 0;
+      if (autoCompletedCount > 0) {
+        await drainServiceTransitionPushOutbox({ limit: 20 }).catch((pushError) => {
+          logError("service_transition.push_retry_failed", { pushError });
+        });
+      }
     }
   } catch (err) {
     autoCompleteError = err instanceof Error ? err.message : "Unknown error";
