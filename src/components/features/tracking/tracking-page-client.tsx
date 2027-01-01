@@ -39,6 +39,8 @@ function minutesAgo(isoTs: string): number {
 }
 
 const POLL_INTERVAL_MS = 30_000;
+/** Before the driver leaves, or while they are parked, positions do not change. */
+const IDLE_POLL_INTERVAL_MS = 60_000;
 
 export function TrackingPageClient({
   token,
@@ -79,12 +81,21 @@ export function TrackingPageClient({
     }
   }, [token, isRefreshing]);
 
-  // Auto-refresh every 30s while not terminal
+  // Drivers report every 30 seconds while travelling, so checking faster finds
+  // nothing new. A phone in a pocket stops checking until the page is shown again.
+  const isTravelling = liveProgressStatus === "travel_started";
   useEffect(() => {
     if (isCompleted) return;
-    const interval = setInterval(refresh, POLL_INTERVAL_MS);
-    return () => clearInterval(interval);
-  }, [isCompleted, refresh]);
+    const check = () => {
+      if (document.visibilityState === "visible") void refresh();
+    };
+    const interval = setInterval(check, isTravelling ? POLL_INTERVAL_MS : IDLE_POLL_INTERVAL_MS);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [isCompleted, isTravelling, refresh]);
 
   return (
     <>

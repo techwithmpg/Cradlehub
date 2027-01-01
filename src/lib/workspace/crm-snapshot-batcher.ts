@@ -2,6 +2,11 @@ import type { getCrmServiceStartSnapshotAction } from "@/app/(dashboard)/crm/ser
 import type { getCrmPaymentReadySnapshotAction } from "@/app/(dashboard)/crm/service-completion-actions";
 import type { PendingCrmBookingSnapshot } from "@/lib/notifications/pending-booking-policy";
 import { getCrmSnapshotsAction } from "@/app/(dashboard)/crm/snapshot-actions";
+import { isCrmLive, onCrmLiveConnection } from "@/lib/realtime/crm-live-connection";
+import {
+  WORKSPACE_ENTITY_DELTA_EVENT,
+  type WorkspaceEntityDelta,
+} from "@/lib/workspace/entity-delta-bus";
 
 export type CrmSnapshotResults = {
   serviceStart: Awaited<ReturnType<typeof getCrmServiceStartSnapshotAction>>;
@@ -10,7 +15,6 @@ export type CrmSnapshotResults = {
 };
 export type CrmSnapshotPart = keyof CrmSnapshotResults;
 
-export const CRM_POLL_MS = 30_000;
 /** Long enough to join checks started by the same event; too short to notice. */
 const BATCH_WINDOW_MS = 25;
 
@@ -42,26 +46,82 @@ export async function requestCrmSnapshot<Part extends CrmSnapshotPart>(
   return result as CrmSnapshotResults[Part];
 }
 
-const subscribers = new Map<symbol, { everyTicks: number; run: () => void }>();
-let timer: ReturnType<typeof setInterval> | null = null;
-let ticks = 0;
+/** How often to check anyway: rarely while events arrive, more often when they cannot. */
+export const CRM_SAFETY_MS = 5 * 60_000;
+export const CRM_OFFLINE_MS = 30_000;
+const TICK_MS = 5_000;
+/** A booking often changes several rows at once; wait for the last of them. */
+const EVENT_JOIN_MS = 1_500;
 
-/** One shared 30-second timer, so that checks fall due together and can be joined. */
-export function subscribeToCrmPoll(run: () => void, everyTicks = 1): () => void {
-  const id = Symbol("crm-poll");
-  subscribers.set(id, { everyTicks, run });
-  timer ??= setInterval(() => {
-    ticks += 1;
-    for (const subscriber of [...subscribers.values()]) {
-      if (ticks % subscriber.everyTicks === 0) subscriber.run();
-    }
-  }, CRM_POLL_MS);
+type Watcher = { run: () => void; lastRunAt: number; wakeAt: number | null };
+export type CrmCheck = {
+  /** Checks again after this many milliseconds, when the next service falls due. */
+  wakeIn: (ms: number | null | undefined) => void;
+  stop: () => void;
+};
+
+const watchers = new Set<Watcher>();
+let stopWatching: (() => void) | null = null;
+
+function runWatchers(due: (watcher: Watcher, now: number) => boolean): void {
+  // A hidden tab would skip its checks anyway; each one runs again when shown.
+  if (document.visibilityState === "hidden") return;
+  const now = Date.now();
+  for (const watcher of [...watchers]) {
+    if (!due(watcher, now)) continue;
+    watcher.lastRunAt = now;
+    watcher.wakeAt = null;
+    watcher.run();
+  }
+}
+
+function startWatching(): () => void {
+  let joinTimer: ReturnType<typeof setTimeout> | null = null;
+  const everyone = () => true;
+  const onEvent = () => {
+    joinTimer ??= setTimeout(() => {
+      joinTimer = null;
+      runWatchers(everyone);
+    }, EVENT_JOIN_MS);
+  };
+  const onDelta = (event: Event) => {
+    const delta = (event as CustomEvent<WorkspaceEntityDelta>).detail;
+    if (delta?.kind === "booking.upserted" || delta?.kind === "booking.status_patched") onEvent();
+  };
+  // Compares clocks only; it does not contact the server.
+  const ticker = setInterval(() => {
+    const limit = isCrmLive() ? CRM_SAFETY_MS : CRM_OFFLINE_MS;
+    runWatchers(
+      ({ wakeAt, lastRunAt }, now) => (wakeAt !== null && now >= wakeAt) || now - lastRunAt >= limit
+    );
+  }, TICK_MS);
+  window.addEventListener(WORKSPACE_ENTITY_DELTA_EVENT, onDelta);
+  const stopListening = onCrmLiveConnection((connected) => {
+    if (connected) onEvent(); // Catch up on anything missed before the connection.
+  });
   return () => {
-    subscribers.delete(id);
-    if (subscribers.size === 0 && timer) {
-      clearInterval(timer);
-      timer = null;
-      ticks = 0;
-    }
+    if (joinTimer) clearTimeout(joinTimer);
+    clearInterval(ticker);
+    window.removeEventListener(WORKSPACE_ENTITY_DELTA_EVENT, onDelta);
+    stopListening();
+  };
+}
+
+/** Runs a check when bookings change, when something falls due, and as a safety net. */
+export function watchCrmCheck(run: () => void): CrmCheck {
+  const watcher: Watcher = { run, lastRunAt: Date.now(), wakeAt: null };
+  watchers.add(watcher);
+  stopWatching ??= startWatching();
+  return {
+    wakeIn: (ms) => {
+      watcher.wakeAt =
+        typeof ms === "number" && Number.isFinite(ms) ? Date.now() + Math.max(0, ms) : null;
+    },
+    stop: () => {
+      watchers.delete(watcher);
+      if (watchers.size > 0) return;
+      stopWatching?.();
+      stopWatching = null;
+    },
   };
 }

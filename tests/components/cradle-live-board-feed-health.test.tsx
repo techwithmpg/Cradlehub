@@ -37,7 +37,7 @@ describe('Cradle Live feed health', () => {
     expect(document.body.textContent).not.toContain('No unresolved issues from connected feeds');
   });
 
-  it('keeps a slow refresh in flight across successive polls', async () => {
+  it('keeps a slow refresh in flight across successive safety refreshes', async () => {
     vi.useFakeTimers();
     const firstRequest = Promise.withResolvers<void>();
     const initial = unavailableFeed();
@@ -56,7 +56,7 @@ describe('Cradle Live feed health', () => {
     expect(router.refresh).toHaveBeenCalledTimes(1);
 
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(45_000);
+      await vi.advanceTimersByTimeAsync(130_000);
     });
     expect(router.refresh).toHaveBeenCalledTimes(1);
 
@@ -64,7 +64,7 @@ describe('Cradle Live feed health', () => {
       firstRequest.resolve();
     });
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(15_000);
+      await vi.advanceTimersByTimeAsync(35_000);
     });
     expect(router.refresh).toHaveBeenCalledTimes(2);
   });

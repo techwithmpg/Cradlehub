@@ -6,6 +6,7 @@ import { Expand, MonitorUp, RefreshCw, Radio } from "lucide-react";
 import { BOOKINGS_CHANGED_EVENT } from "@/lib/bookings/bookings-client-events";
 import { OPTIMIZATION_CHANGED_EVENT } from "@/lib/optimization/client-events";
 import { createClient } from "@/lib/supabase/client";
+import { startLiveRefresh, type LiveRefresh } from "@/lib/realtime/live-refresh";
 import type { LiveBoardData } from "@/lib/cradle-live/types";
 import type { OperationalEvent } from "@/lib/notifications/operational-event-contract";
 import { People, Rooms, Treatments, Alerts, Finance, Lifecycle } from "./board-panels";
@@ -57,6 +58,7 @@ export function CradleLiveBoard({
   const [isRefreshing, startRefresh] = useTransition();
   const pending = useRef<number | null>(null);
   const queued = useRef(false);
+  const live = useRef<LiveRefresh | null>(null);
   const fixture = initial.scenario === "fixture";
   const refresh = useCallback(() => {
     if (fixture || document.hidden || !navigator.onLine) return;
@@ -87,59 +89,59 @@ export function CradleLiveBoard({
     const next = window.setTimeout(refresh, 0);
     return () => window.clearTimeout(next);
   }, [isRefreshing, refresh]);
+  // Events drive the board. The safety refresh stays under the 150-second limit
+  // after which the board calls its own data stale.
+  useEffect(() => {
+    if (fixture) return;
+    const session = startLiveRefresh({ refresh });
+    live.current = session;
+    window.addEventListener(BOOKINGS_CHANGED_EVENT, session.changed);
+    window.addEventListener(OPTIMIZATION_CHANGED_EVENT, session.changed);
+    return () => {
+      window.removeEventListener(BOOKINGS_CHANGED_EVENT, session.changed);
+      window.removeEventListener(OPTIMIZATION_CHANGED_EVENT, session.changed);
+      session.stop();
+      live.current = null;
+    };
+  }, [refresh, fixture]);
   useEffect(() => {
     const onFull = () => setExpanded(Boolean(document.fullscreenElement));
     const onNet = () => {
       setOnline(navigator.onLine);
-      if (navigator.onLine) refresh();
+      if (navigator.onLine) live.current?.refreshNow();
     };
     const onVisible = () => {
       if (!document.hidden) {
         if (!fixture) setNow(Date.now() + serverOffsetRef.current);
-        refresh();
       }
     };
     const initialNetwork = window.setTimeout(() => setOnline(navigator.onLine), 0);
     const tick = window.setInterval(() => {
       if (!document.hidden && !fixture) setNow(Date.now() + serverOffsetRef.current);
     }, 1000);
-    const poll = window.setInterval(() => {
-      if (pending.current === null) refresh();
-    }, 15000);
     document.addEventListener("fullscreenchange", onFull);
     document.addEventListener("visibilitychange", onVisible);
-    window.addEventListener(BOOKINGS_CHANGED_EVENT, refresh);
-    window.addEventListener(OPTIMIZATION_CHANGED_EVENT, refresh);
     window.addEventListener("online", onNet);
     window.addEventListener("offline", onNet);
     return () => {
       clearTimeout(initialNetwork);
       clearInterval(tick);
-      clearInterval(poll);
       if (pending.current !== null) {
         clearTimeout(pending.current);
         pending.current = null;
       }
       document.removeEventListener("fullscreenchange", onFull);
       document.removeEventListener("visibilitychange", onVisible);
-      window.removeEventListener(BOOKINGS_CHANGED_EVENT, refresh);
-      window.removeEventListener(OPTIMIZATION_CHANGED_EVENT, refresh);
       window.removeEventListener("online", onNet);
       window.removeEventListener("offline", onNet);
     };
-  }, [refresh, fixture]);
+  }, [fixture]);
   useEffect(() => {
     if (fixture || !initial.branchId) return;
     if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) return;
     let disposed = false;
-    let debounce: number | null = null;
     const queueRefresh = () => {
-      if (disposed) return;
-      if (debounce !== null) window.clearTimeout(debounce);
-      debounce = window.setTimeout(() => {
-        debounce = null;
-        if (!disposed) refresh();
-      }, 300);
+      if (!disposed) live.current?.changed();
     };
     const supabase = createClient();
     const filter = `branch_id=eq.${initial.branchId}`;
@@ -171,16 +173,14 @@ export function CradleLiveBoard({
         queueRefresh
       )
       .subscribe((status) => {
-        if (!disposed && (status === "CHANNEL_ERROR" || status === "TIMED_OUT")) {
-          queueRefresh();
-        }
+        if (!disposed) live.current?.setConnected(status === "SUBSCRIBED");
       });
     return () => {
       disposed = true;
-      if (debounce !== null) window.clearTimeout(debounce);
+      live.current?.setConnected(false);
       void supabase.removeChannel(channel);
     };
-  }, [fixture, initial.branchId, refresh]);
+  }, [fixture, initial.branchId]);
 
   useEffect(() => {
     if (typeof window === "undefined" || typeof BroadcastChannel === "undefined") return;

@@ -60,7 +60,12 @@ vi.mock("@/lib/supabase/admin", () => ({
         fn === "revise_crm_booking_atomic"
       )
         return mocks.adminRpc(fn, args);
-      return { range: async () => mocks.adminRpc(fn, args) };
+      const query = {
+        in: () => query,
+        order: () => query,
+        range: async () => mocks.adminRpc(fn, args),
+      };
+      return query;
     },
   }),
 }));

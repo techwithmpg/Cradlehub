@@ -22,17 +22,10 @@ import type {
 } from "@/app/api/crm/temporal-sync/route";
 import type { RetainedModuleId } from "@/components/features/dashboard/workspace-retention-policy";
 
-const CORE_CRM_ROUTES = [
-  "/crm/today",
-  "/crm/bookings",
-  "/crm/schedule",
-  "/crm/cash-flow",
-  "/crm/attendance",
-  "/crm/dispatch",
-  "/crm/customers",
-  "/crm/boutique",
-  "/crm/live-operations",
-] as const;
+// The pages opened most. Each one costs dozens of database reads to preload, so the
+// others load when the pointer or keyboard focus reaches their sidebar link. Their
+// data is warmed separately below.
+const CORE_CRM_ROUTES = ["/crm/today", "/crm/bookings", "/crm/schedule"] as const;
 
 type WarmModuleName =
   | "bookings"
@@ -332,7 +325,7 @@ export function CrmWorkspaceWarmup({
     if (!isSaveDataEnabled()) {
       CORE_CRM_ROUTES.filter((route) => route !== pathname).forEach((route, index) => {
         if (prefetchedRef.current.has(route)) return;
-        const delayMs = index < 4 ? 120 + index * 140 : 900 + (index - 4) * 260;
+        const delayMs = 120 + index * 140;
         timers.push(
           window.setTimeout(() => {
             if (disposed || prefetchedRef.current.has(route)) return;

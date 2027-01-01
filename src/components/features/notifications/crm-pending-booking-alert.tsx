@@ -11,12 +11,14 @@ import {
   type PendingCrmBookingSnapshot,
 } from "@/lib/notifications/pending-booking-policy";
 import {
-  CRM_POLL_MS,
+  CRM_SAFETY_MS,
   requestCrmSnapshot,
-  subscribeToCrmPoll,
+  watchCrmCheck,
 } from "@/lib/workspace/crm-snapshot-batcher";
 
-const MAX_REUSE_MS = CRM_POLL_MS + 5_000;
+/** Booking changes arrive as events, so the last answer holds until the next check. */
+const MAX_REUSE_MS = CRM_SAFETY_MS + 30_000;
+const REPEAT_TICK_MS = 30_000;
 
 function isSafeToPresent() {
   if (document.visibilityState !== "visible") return false;
@@ -157,19 +159,19 @@ export function CrmPendingBookingAlert({ branchId, userId }: { branchId: string;
   useEffect(() => {
     active.current = true;
     const initial = window.setTimeout(() => void reconcile(), 0);
-    const stopPolling = subscribeToCrmPoll(() => void reconcile());
+    const watching = watchCrmCheck(() => void reconcile());
     const onVisible = () => {
       if (document.visibilityState === "visible") void reconcile();
     };
-    // A reminder held back while typing is shown from the latest check, so that
-    // leaving a form field does not cost a server request. Old checks are ignored.
-    const onEditEnd = () => {
-      window.setTimeout(() => {
-        const last = latest.current;
-        if (!active.current || !last || Date.now() - last.receivedAt > MAX_REUSE_MS) return;
-        present(last.snapshot).catch(() => undefined);
-      }, 0);
+    // Repeats, and reminders held back while typing, are shown from the latest
+    // check without asking the server again. Old checks are ignored.
+    const presentLatest = () => {
+      const last = latest.current;
+      if (!active.current || !last || Date.now() - last.receivedAt > MAX_REUSE_MS) return;
+      present(last.snapshot).catch(() => undefined);
     };
+    const repeat = window.setInterval(presentLatest, REPEAT_TICK_MS);
+    const onEditEnd = () => void window.setTimeout(presentLatest, 0);
     document.addEventListener("visibilitychange", onVisible);
     document.addEventListener("focusout", onEditEnd);
     window.addEventListener("focus", onVisible);
@@ -177,7 +179,8 @@ export function CrmPendingBookingAlert({ branchId, userId }: { branchId: string;
     return () => {
       active.current = false;
       window.clearTimeout(initial);
-      stopPolling();
+      watching.stop();
+      window.clearInterval(repeat);
       document.removeEventListener("visibilitychange", onVisible);
       document.removeEventListener("focusout", onEditEnd);
       window.removeEventListener("focus", onVisible);

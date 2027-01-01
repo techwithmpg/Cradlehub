@@ -6,6 +6,9 @@ export default defineConfig({
   worker: defineWorker({
     name: "cradlehub",
     entrypoint: "./src/cloudflare/worker.ts",
+    // Keeps the app's own warnings and errors. Per-request logs stay off because
+    // some addresses contain private links, such as /track/<token>.
+    observability: { logs: { enabled: true, invocationLogs: false }, redactQueryString: true },
     compatibilityDate: "2026-12-17",
     assets: {
       htmlHandling: "none",

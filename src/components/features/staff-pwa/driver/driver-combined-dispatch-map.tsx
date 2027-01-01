@@ -15,6 +15,7 @@ import { updateBookingProgressAction } from "@/app/(dashboard)/staff-portal/acti
 import { recordAssignedDriverLiveLocationAction } from "@/app/(dashboard)/staff/driver/map/live-location-action";
 import { getNextDriverAction } from "@/lib/staff-pwa/driver-ui-model";
 import { invalidateStaffSafeMemory } from "@/components/features/staff-pwa/safe-memory";
+import { startLiveRefresh } from "@/lib/realtime/live-refresh";
 import { createClient } from "@/lib/supabase/client";
 import {
   calculateDriverCombinedRouteAction,
@@ -25,7 +26,6 @@ import {
 import { DriverScreenAwakeToggle } from "./driver-screen-awake-toggle";
 
 const MAPS_KEY = process.env.NEXT_PUBLIC_GOOGLE_MAPS_BROWSER_KEY ?? "";
-const POLL_MS = 20000;
 const RECALC_MS = 90000;
 const MIN_RECALC_METERS = 500;
 type Location = { lat: number; lng: number };
@@ -122,16 +122,11 @@ export function DriverCombinedDispatchMap({
   }, []);
 
   useEffect(() => {
-    const onVisible = () => {
-      if (document.visibilityState === "visible") void refresh();
-    };
-    const onPush = () => {
-      void refresh();
-    };
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") void refresh();
-    }, POLL_MS);
-    document.addEventListener("visibilitychange", onVisible);
+    // A trip taken away from this driver may send no event, because the booking is
+    // then no longer theirs to see. So the safety refresh stays at one minute.
+    const live = startLiveRefresh({ refresh: () => void refresh(), connectedEveryMs: 60_000 });
+    const onVisible = live.changed;
+    const onPush = live.refreshNow;
     window.addEventListener("online", onVisible);
     window.addEventListener("focus", onVisible);
     window.addEventListener("CRADLEHUB_DRIVER_DISPATCH_UPDATE", onPush);
@@ -152,18 +147,19 @@ export function DriverCombinedDispatchMap({
             filter: "delivery_type=eq.home_service",
           },
           () => {
-            if (!disposed) void refresh();
+            if (!disposed) live.changed();
           }
         )
-        .subscribe();
+        .subscribe((status) => {
+          if (!disposed) live.setConnected(status === "SUBSCRIBED");
+        });
     } catch {
       // Environment without browser Supabase config falls back to polling + push events.
     }
 
     return () => {
       disposed = true;
-      window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", onVisible);
+      live.stop();
       window.removeEventListener("online", onVisible);
       window.removeEventListener("focus", onVisible);
       window.removeEventListener("CRADLEHUB_DRIVER_DISPATCH_UPDATE", onPush);

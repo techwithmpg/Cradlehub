@@ -17,12 +17,29 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import type { CrmPaymentReadyItem } from "@/app/(dashboard)/crm/service-completion-actions";
-import { requestCrmSnapshot, subscribeToCrmPoll } from "@/lib/workspace/crm-snapshot-batcher";
+import {
+  CRM_OFFLINE_MS,
+  requestCrmSnapshot,
+  watchCrmCheck,
+} from "@/lib/workspace/crm-snapshot-batcher";
 
-/** Every second shared 30-second tick: once a minute. */
-const POLL_EVERY_TICKS = 2;
 const MIN_FOCUS_INTERVAL_MS = 45_000;
 const INITIAL_DELAY_MS = 8_000;
+const PRESENT_RETRY_MS = 30_000;
+
+function canInterrupt(): boolean {
+  const editing =
+    document.activeElement instanceof HTMLInputElement ||
+    document.activeElement instanceof HTMLTextAreaElement;
+  return (
+    !document.hidden &&
+    !editing &&
+    !document.querySelector(
+      '[role="dialog"][data-open], [role="dialog"][data-state="open"], [role="alertdialog"][data-open], [role="alertdialog"][data-state="open"]'
+    )
+  );
+}
+
 const seenKey = (branchId: string, id: string) => `crm-payment-ready-dismissed:${branchId}:${id}`;
 const notifiedKey = (branchId: string, id: string) => `crm-payment-ready-notified:${branchId}:${id}`;
 
@@ -51,6 +68,7 @@ export function GlobalServiceCompletionProvider({
       try {
         const snapshot = await requestCrmSnapshot("paymentReady");
         if (!mounted || !snapshot.ok) return;
+        watching.wakeIn(snapshot.nextCheckInMs);
 
         const completedPatches = new Map<string, string>();
         for (const entry of snapshot.autoCompleted ?? []) {
@@ -85,25 +103,18 @@ export function GlobalServiceCompletionProvider({
           (item) => !sessionStorage.getItem(seenKey(branchId, item.notificationId))
         );
         setItems(eligible);
-        const editing =
-          document.activeElement instanceof HTMLInputElement ||
-          document.activeElement instanceof HTMLTextAreaElement;
-        const anotherModal = Boolean(
-          document.querySelector(
-            '[role="dialog"][data-open], [role="dialog"][data-state="open"], [role="alertdialog"][data-open], [role="alertdialog"][data-state="open"]'
-          )
-        );
-        if (eligible.length && !editing && !anotherModal) setShow(true);
+        if (eligible.length && canInterrupt()) setShow(true);
         if (!eligible.length) setShow(false);
       } catch {
         // Preserve queued state during transient connectivity failures.
+        watching.wakeIn(CRM_OFFLINE_MS);
       } finally {
         inFlight.current = false;
       }
     }
 
     const initial = window.setTimeout(() => void refresh(true), INITIAL_DELAY_MS);
-    const stopPolling = subscribeToCrmPoll(() => void refresh(true), POLL_EVERY_TICKS);
+    const watching = watchCrmCheck(() => void refresh(true));
     const onVisible = () => {
       if (!document.hidden) void refresh(false);
     };
@@ -115,11 +126,20 @@ export function GlobalServiceCompletionProvider({
     return () => {
       mounted = false;
       window.clearTimeout(initial);
-      stopPolling();
+      watching.stop();
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener(SERVICE_COUNTDOWN_DUE_EVENT, onCountdownDue);
     };
   }, [branchId]);
+
+  // A payment that became ready while staff were busy appears once they are free.
+  useEffect(() => {
+    if (show || items.length === 0) return;
+    const timer = window.setInterval(() => {
+      if (canInterrupt()) setShow(true);
+    }, PRESENT_RETRY_MS);
+    return () => window.clearInterval(timer);
+  }, [items.length, show]);
 
   const active = items[0] ?? null;
   function dismiss() {

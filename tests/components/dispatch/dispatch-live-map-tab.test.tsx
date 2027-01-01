@@ -38,15 +38,15 @@ const mocks = vi.hoisted(() => {
   const toastFn = vi.fn();
   const getCrmDriverRouteAction = vi.fn();
 
-  let statusHandler: ChannelStatusHandler | null = null;
+  const statusHandlers = new Set<ChannelStatusHandler>();
   let snapshotInsertHandler: PostgresInsertHandler | null = null;
   const channel = {
-    on: vi.fn((_type: string, _filter: unknown, handler: PostgresInsertHandler) => {
-      snapshotInsertHandler = handler;
+    on: vi.fn((type: string, _filter: unknown, handler: PostgresInsertHandler) => {
+      if (type === "postgres_changes") snapshotInsertHandler = handler;
       return channel;
     }),
     subscribe: vi.fn((cb: ChannelStatusHandler) => {
-      statusHandler = cb;
+      statusHandlers.add(cb);
       cb("SUBSCRIBED");
       return channel;
     }),
@@ -61,12 +61,12 @@ const mocks = vi.hoisted(() => {
     getCrmDriverRouteAction,
     channel,
     removeChannel: vi.fn(),
-    triggerStatus: (status: string) => statusHandler?.(status),
+    triggerStatus: (status: string) => statusHandlers.forEach((handler) => handler(status)),
     triggerSnapshotInsert: (row: unknown) => snapshotInsertHandler?.({ new: row }),
     resetRealtime: () => {
       mapConstructors.mockClear();
       fitBoundsSpy.mockClear();
-      statusHandler = null;
+      statusHandlers.clear();
       snapshotInsertHandler = null;
       markers.length = 0;
       polylines.length = 0;
@@ -425,7 +425,7 @@ describe("Redesigned Map-First CRM Live Map UI & Interactions", () => {
     // Replayed identical arrived state after reconnect does not repeat toast
     act(() => mocks.triggerStatus("CHANNEL_ERROR"));
     act(() => mocks.triggerStatus("SUBSCRIBED"));
-    expect(onRefresh).toHaveBeenCalled();
+    await waitFor(() => expect(onRefresh).toHaveBeenCalled(), { timeout: 3_000 });
 
     rerender(
       <DispatchLiveMapTab

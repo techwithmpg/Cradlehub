@@ -6,6 +6,7 @@ import { emitWorkspaceEntityDelta } from "@/lib/workspace/entity-delta-bus";
 import { emitWorkspaceDomainEvent } from "./workspace-domain-events";
 import { getWorkspaceBusinessDate } from "./workspace-swr-cache";
 import { writeTemporalSyncState } from "@/lib/workspace/crm-temporal-db";
+import { setCrmLiveConnection } from "@/lib/realtime/crm-live-connection";
 
 /**
  * Single multiplexed Supabase Realtime listener per branch.
@@ -237,6 +238,7 @@ export function WorkspaceEntityDeltaBridge({
         }
       )
       .subscribe((status) => {
+        setCrmLiveConnection(status === "SUBSCRIBED");
         if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
           emitWorkspaceDomainEvent({
             name: "booking.status_changed",
@@ -247,6 +249,7 @@ export function WorkspaceEntityDeltaBridge({
       });
 
     return () => {
+      setCrmLiveConnection(false);
       void supabase.removeChannel(channel);
     };
   }, [branchId, scopeKey]);

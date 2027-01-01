@@ -62,7 +62,9 @@ export function LiveOpsPage({
   }, []);
 
   useEffect(() => {
-    const interval = setInterval(refresh, POLL_INTERVAL_MS);
+    const interval = setInterval(() => {
+      if (document.visibilityState === "visible") void refresh();
+    }, POLL_INTERVAL_MS);
     return () => clearInterval(interval);
   }, [refresh]);
 

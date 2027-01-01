@@ -165,7 +165,7 @@ export const People = memo(function People({ data }: { data: LiveBoardData }) {
             <Empty>{staff ? "No therapists in this view" : "Roster unavailable"}</Empty>
           )}
         </div>
-        <Link className={s.foot} href="/crm/bookings">
+        <Link prefetch={false} className={s.foot} href="/crm/bookings">
           Check eligibility for a booking ↗
         </Link>
       </Panel>
@@ -178,7 +178,7 @@ export const People = memo(function People({ data }: { data: LiveBoardData }) {
             ["Not in", staff?.filter((p) => p.presence === "not_checked_in").length],
             ["Review", staff?.filter((p) => p.presence === "needs_review").length],
           ].map(([name, n]) => (
-            <Link key={name} href="/crm/attendance">
+            <Link prefetch={false} key={name} href="/crm/attendance">
               <b>{n ?? "—"}</b>
               <small>{name}</small>
             </Link>
@@ -457,7 +457,7 @@ export const Finance = memo(function Finance({ data }: { data: LiveBoardData }) 
           ["Outstanding", money(data.outstanding), "Today's booking balances"],
           ["Expenses", money(data.expenses?.amount), "Posted operational expenses"],
         ].map(([title, value, note]) => (
-          <Link key={title} href="/crm/cash-flow">
+          <Link prefetch={false} key={title} href="/crm/cash-flow">
             <small>{title}</small>
             <strong>{value}</strong>
             <small>{note}</small>

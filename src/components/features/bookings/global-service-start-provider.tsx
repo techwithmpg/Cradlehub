@@ -4,13 +4,20 @@ import { WorkspaceOnlyPresentation } from "@/components/features/cradle-live/wor
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { requestCrmSnapshot, subscribeToCrmPoll } from "@/lib/workspace/crm-snapshot-batcher";
+import {
+  CRM_OFFLINE_MS,
+  requestCrmSnapshot,
+  watchCrmCheck,
+  type CrmCheck,
+} from "@/lib/workspace/crm-snapshot-batcher";
 import { crmStartServiceAction, recordBookingFollowupAction } from "@/app/(dashboard)/crm/bookings/actions";
 import { BOOKINGS_CHANGED_EVENT } from "@/lib/bookings/bookings-client-events";
 import { emitWorkspaceEntityDelta } from "@/lib/workspace/entity-delta-bus";
 import { serviceTransitionEventId } from "@/lib/bookings/service-transition-event";
 import type { ServiceStartReminder } from "@/lib/bookings/service-start-reminders";
 import { ServiceStartActionDialog } from "./service-start-action-dialog";
+
+const PRESENT_RETRY_MS = 10_000;
 
 type GlobalServiceStartContextValue = {
   queue: ServiceStartReminder[];
@@ -40,6 +47,14 @@ function dismissalKey(branchId: string, action: ServiceStartReminder): string {
   return `service-start-dismissed:${branchId}:${action.bookingId}:${action.scheduledAtIso}`;
 }
 
+/** Null while staff are typing or another dialog is open, so as not to interrupt. */
+function nextActionToShow(branchId: string, actions: ServiceStartReminder[]): string | null {
+  if (document.hidden || isAnotherCriticalDialogOpen() || isEditing()) return null;
+  return actions.find(
+    (entry) => !entry.notArrivedMarkedAt && !window.sessionStorage.getItem(dismissalKey(branchId, entry))
+  )?.bookingId ?? null;
+}
+
 function formatStartedAt(timestamp: string | undefined): string | null {
   if (!timestamp || !Number.isFinite(Date.parse(timestamp))) return null;
   return new Intl.DateTimeFormat("en-PH", { timeZone: "Asia/Manila", hour: "numeric", minute: "2-digit" })
@@ -52,6 +67,7 @@ export function GlobalServiceStartProvider({ children, branchId }: { children: R
   const [busy, setBusy] = useState(false);
   const [clock, setClock] = useState({ now: 0, offset: 0 });
   const inFlight = useRef(false);
+  const check = useRef<CrmCheck | null>(null);
 
   const refresh = useCallback(async () => {
     if (inFlight.current || document.hidden) return;
@@ -61,16 +77,15 @@ export function GlobalServiceStartProvider({ children, branchId }: { children: R
       if (!snapshot.ok) return;
       const offset = Date.parse(snapshot.serverNow) - Date.now();
       setClock({ now: Date.now(), offset });
+      check.current?.wakeIn(snapshot.nextCheckInMs);
       setQueue(snapshot.actions);
       setActiveId((current) => {
         if (current) return snapshot.actions.some((entry) => entry.bookingId === current) ? current : null;
-        if (isAnotherCriticalDialogOpen() || isEditing()) return null;
-        return snapshot.actions.find(
-          (entry) => !entry.notArrivedMarkedAt && !window.sessionStorage.getItem(dismissalKey(branchId, entry))
-        )?.bookingId ?? null;
+        return nextActionToShow(branchId, snapshot.actions);
       });
     } catch {
       // Keep outstanding actions visible through transient connection failures.
+      check.current?.wakeIn(CRM_OFFLINE_MS);
     } finally {
       inFlight.current = false;
     }
@@ -78,14 +93,16 @@ export function GlobalServiceStartProvider({ children, branchId }: { children: R
 
   useEffect(() => {
     const initial = window.setTimeout(() => void refresh(), 0);
-    const stopPolling = subscribeToCrmPoll(() => void refresh());
+    const watching = watchCrmCheck(() => void refresh());
+    check.current = watching;
     const onVisible = () => { if (!document.hidden) void refresh(); };
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("focus", onVisible);
     window.addEventListener(BOOKINGS_CHANGED_EVENT, onVisible);
     return () => {
       window.clearTimeout(initial);
-      stopPolling();
+      watching.stop();
+      check.current = null;
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("focus", onVisible);
       window.removeEventListener(BOOKINGS_CHANGED_EVENT, onVisible);
@@ -97,6 +114,16 @@ export function GlobalServiceStartProvider({ children, branchId }: { children: R
     const timer = window.setInterval(() => setClock((current) => ({ ...current, now: Date.now() })), 1000);
     return () => window.clearInterval(timer);
   }, [activeId]);
+
+  // An action that fell due while staff were typing appears once they stop.
+  useEffect(() => {
+    if (activeId || queue.length === 0) return;
+    const timer = window.setInterval(
+      () => setActiveId((current) => current ?? nextActionToShow(branchId, queue)),
+      PRESENT_RETRY_MS
+    );
+    return () => window.clearInterval(timer);
+  }, [activeId, branchId, queue]);
 
   const active = useMemo(() => queue.find((entry) => entry.bookingId === activeId) ?? null, [queue, activeId]);
   const dueMinutes = active

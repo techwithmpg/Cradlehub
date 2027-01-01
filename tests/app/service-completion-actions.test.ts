@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
       },
     ]
   ),
-  dueRows: [] as Array<{ id: string }>,
+  dueRows: [] as Array<{ id: string; session_due_at: string }>,
   alertRows: [] as Array<Record<string, unknown>>,
   bookingRows: [] as Array<Record<string, unknown>>,
 }));
@@ -31,7 +31,8 @@ vi.mock("@/lib/supabase/admin", () => ({
         const selectChain = {
           eq: () => selectChain,
           is: () => selectChain,
-          lte: () => ({
+          not: () => selectChain,
+          order: () => ({
             limit: async () => ({ data: mocks.dueRows, error: null }),
           }),
           in: async () => ({ data: mocks.bookingRows, error: null }),
@@ -65,13 +66,23 @@ describe("getCrmPaymentReadySnapshotAction auto-completion on due sessions", () 
   });
 
   it("triggers completeDueServiceSessionsDetailedNow when an active session has reached session_due_at", async () => {
-    mocks.dueRows = [{ id: "due-booking-1" }];
+    mocks.dueRows = [{ id: "due-booking-1", session_due_at: new Date(Date.now() - 1_000).toISOString() }];
     const result = await getCrmPaymentReadySnapshotAction();
     expect(result.ok).toBe(true);
     expect(mocks.completeDueServiceSessionsDetailedNow).toHaveBeenCalledOnce();
     expect(result.autoCompleted).toEqual([
       { bookingId: "due-booking-1", completedAt: "2026-12-22T06:00:00Z" },
     ]);
+  });
+
+  it("says when the next running service ends, without completing it early", async () => {
+    mocks.dueRows = [
+      { id: "running-1", session_due_at: new Date(Date.now() + 10 * 60_000).toISOString() },
+    ];
+    const result = await getCrmPaymentReadySnapshotAction();
+    expect(mocks.completeDueServiceSessionsDetailedNow).not.toHaveBeenCalled();
+    expect(result.nextCheckInMs).toBeGreaterThan(9 * 60_000);
+    expect(result.nextCheckInMs).toBeLessThanOrEqual(10 * 60_000);
   });
 
   it("skips completeDueServiceSessionsDetailedNow when no active session is due", async () => {

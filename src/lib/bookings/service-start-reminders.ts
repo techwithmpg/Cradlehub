@@ -25,7 +25,7 @@ export type ServiceStartReminder = {
 };
 
 const MANILA_OFFSET = "+08:00";
-const REMINDER_LEAD_MS = 2 * 60_000;
+export const REMINDER_LEAD_MS = 2 * 60_000;
 const REMINDER_LATE_MS = 15 * 60_000;
 
 /** Returns the ISO timestamp when an unstarted booking was marked "not_arrived", or null. */

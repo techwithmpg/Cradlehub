@@ -1,6 +1,7 @@
 import "server-only";
 
 import { createClient } from "@supabase/supabase-js";
+import { sharedReadFetch } from "@/lib/supabase/shared-reads";
 import type { Database } from "@/types/supabase";
 
 /**
@@ -16,6 +17,7 @@ export function createAdminClient() {
         autoRefreshToken: false,
         persistSession: false,
       },
+      global: { fetch: sharedReadFetch },
     }
   );
 }

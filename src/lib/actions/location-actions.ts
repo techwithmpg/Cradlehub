@@ -1,5 +1,6 @@
 "use server";
 
+import { announceDriverMovement } from "@/lib/realtime/broadcast-driver-movement";
 import { createClient } from "@/lib/supabase/server";
 import { isDevAuthBypassEnabled } from "@/lib/dev-bypass";
 import { logError } from "@/lib/logger";
@@ -109,6 +110,8 @@ export async function recordStaffLocationSnapshotAction(rawInput: unknown): Prom
   if (insertErr) {
     return { ok: false, message: insertErr.message };
   }
+
+  announceDriverMovement(booking.branch_id ?? branchId);
 
   revalidatePath("/driver");
   revalidatePath("/manager/control");

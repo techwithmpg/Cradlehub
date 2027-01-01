@@ -1,4 +1,5 @@
 import { createAdminClient } from "@/lib/supabase/admin";
+import { withSharedReads } from "@/lib/supabase/shared-reads";
 import type { AvailabilitySlot, StaffTier } from "@/types";
 import { GroupTherapistAllocationError, SlotUnavailableError } from "@/types/errors";
 import { assignStaffToWindows } from "@/lib/bookings/group-arrangement";
@@ -581,6 +582,44 @@ async function fetchAvailableSlotsFromRpc(
   return (data ?? []) as AvailabilitySlot[];
 }
 
+/**
+ * Loads the slots of many staff members with one query instead of one per person.
+ * The server returns a limited number of rows at a time (1,000 by default), so
+ * the exact total is requested and any remaining rows are fetched in order.
+ */
+async function fetchAvailableSlotsForStaff(
+  supabase: AdminClient,
+  rpcArgs: { p_branch_id: string; p_service_id: string; p_date: string },
+  staffIds: string[]
+): Promise<AvailabilitySlot[]> {
+  if (staffIds.length === 0) return [];
+
+  const rows: AvailabilitySlot[] = [];
+  let total = 0;
+  do {
+    const { data, error, count } = await supabase
+      .rpc("get_available_slots", rpcArgs, { count: "exact" })
+      .in("staff_id", staffIds)
+      .order("staff_id")
+      .order("slot_time")
+      .range(rows.length, rows.length + AVAILABILITY_RPC_ROW_LIMIT - 1);
+    if (error) throw new Error(`Availability query failed: ${error.message}`);
+
+    const page = (data ?? []) as AvailabilitySlot[];
+    rows.push(...page);
+    total = count ?? rows.length;
+    // Never return a partial day: a missing therapist would look fully booked.
+    if (page.length === 0 && rows.length < total) {
+      throw new Error("Availability query failed: incomplete result");
+    }
+  } while (rows.length < total);
+
+  // Keep the caller's staff order, which the per-person queries used to give.
+  const byStaff = new Map<string, AvailabilitySlot[]>(staffIds.map((id) => [id, []]));
+  for (const row of rows) byStaff.get(row.staff_id)?.push(row);
+  return [...byStaff.values()].flat();
+}
+
 function serviceCapabilitySets(rows: StaffServiceRow[]) {
   const staffIdsByService = new Map<string, Set<string>>();
   const serviceIdsByStaff = new Map<string, Set<string>>();
@@ -740,16 +779,7 @@ export async function getAvailableSlots(params: {
       .filter((member) => canActAsBookingServiceProvider(member, true))
       .map((member) => member.id);
 
-    const slotGroups = await Promise.all(
-      candidateStaffIds.map((staffId) =>
-        fetchAvailableSlotsFromRpc(supabase, {
-          ...rpcArgs,
-          p_staff_id: staffId,
-        })
-      )
-    );
-
-    slots = slotGroups.flat();
+    slots = await fetchAvailableSlotsForStaff(supabase, rpcArgs, candidateStaffIds);
   }
 
   if (params.excludeBookingId) {
@@ -1308,18 +1338,20 @@ export async function getAvailableSlotsForOrder(params: {
   }
 
   // Multi-attendee order: get candidate slots for each attendee concurrently
-  const attendeeSlots = await Promise.all(
-    attendees.map((attendee) =>
-      getAvailableSlotsMulti({
-        branchId,
-        serviceIds: attendee.serviceIds,
-        date,
-        deliveryMode,
-        requireStaffServiceAssignment: params.requireStaffServiceAssignment,
-        allowStaffTypeFallbackAlongsideAssignments:
-          params.allowStaffTypeFallbackAlongsideAssignments,
-        selectedDurationMinutes: attendee.selectedDurationMinutes,
-      })
+  const attendeeSlots = await withSharedReads(() =>
+    Promise.all(
+      attendees.map((attendee) =>
+        getAvailableSlotsMulti({
+          branchId,
+          serviceIds: attendee.serviceIds,
+          date,
+          deliveryMode,
+          requireStaffServiceAssignment: params.requireStaffServiceAssignment,
+          allowStaffTypeFallbackAlongsideAssignments:
+            params.allowStaffTypeFallbackAlongsideAssignments,
+          selectedDurationMinutes: attendee.selectedDurationMinutes,
+        })
+      )
     )
   );
 
@@ -1390,7 +1422,14 @@ export function filterGroupBookingCandidatesByAttendance<T extends { staff_id: s
  * Assigns distinct therapists to each attendee concurrently at startTime.
  * Prioritizes seniority and ensures no therapist is double-booked across attendees.
  */
-export async function assignTherapistsForOrder(params: {
+export function assignTherapistsForOrder(
+  params: AssignTherapistsForOrderParams
+): Promise<Array<{ attendeeId?: string; staffId: string }>> {
+  // Choosing therapists only reads; the booking write that follows is outside.
+  return withSharedReads(() => assignTherapistsForOrderFromReads(params));
+}
+
+type AssignTherapistsForOrderParams = {
   branchId: string;
   attendees: Array<{
     id?: string;
@@ -1408,7 +1447,11 @@ export async function assignTherapistsForOrder(params: {
   crmBookingMode?: "walkin" | "phone" | "standard_future" | "home_service";
   travelBufferMins?: number;
   allowPastStartTime?: boolean;
-}): Promise<Array<{ attendeeId?: string; staffId: string }>> {
+};
+
+async function assignTherapistsForOrderFromReads(
+  params: AssignTherapistsForOrderParams
+): Promise<Array<{ attendeeId?: string; staffId: string }>> {
   const { branchId, attendees, date, startTime, deliveryMode, preferredStaffId } = params;
 
   if (attendees.length === 0) throw new SlotUnavailableError();

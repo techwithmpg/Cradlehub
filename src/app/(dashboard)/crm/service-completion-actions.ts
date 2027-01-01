@@ -9,6 +9,8 @@ import { logError } from "@/lib/logger";
 type Relation<T> = T | T[] | null;
 const first = <T,>(value: Relation<T>) => Array.isArray(value) ? value[0] ?? null : value;
 
+const RETRY_MS = 60_000;
+
 export type CrmPaymentReadyItem = {
   notificationId: string;
   bookingId: string;
@@ -31,21 +33,29 @@ export async function getCrmPaymentReadySnapshotAction(): Promise<{
   ok: boolean;
   items: CrmPaymentReadyItem[];
   autoCompleted?: CrmAutoCompletedSession[];
+  /** When the next running service reaches its end time. */
+  nextCheckInMs?: number | null;
 }> {
   const { branchId } = await getFrontDeskContext();
   if (!branchId) return { ok: false, items: [] };
   const admin = createAdminClient();
-  const nowIso = new Date().toISOString();
-  const { data: dueActive } = await admin
+  const nowMs = Date.now();
+  const { data: endingSoonest } = await admin
     .from("bookings")
-    .select("id")
+    .select("id, session_due_at")
     .eq("branch_id", branchId)
     .eq("status", "in_progress")
     .is("session_completed_at", null)
-    .lte("session_due_at", nowIso)
+    .not("session_due_at", "is", null)
+    .order("session_due_at")
     .limit(1);
+  const earliest = endingSoonest?.[0];
+  const dueInMs = earliest?.session_due_at ? Date.parse(earliest.session_due_at) - nowMs : null;
+  const isDue = dueInMs !== null && dueInMs <= 0;
+  // After completing one, look again soon for the next, or to retry a failure.
+  const nextCheckInMs = isDue ? RETRY_MS : dueInMs;
   let autoCompleted: CrmAutoCompletedSession[] = [];
-  if ((dueActive?.length ?? 0) > 0) {
+  if (isDue) {
     try {
       const completedRows = await completeDueServiceSessionsDetailedNow();
       autoCompleted = completedRows
@@ -79,6 +89,7 @@ export async function getCrmPaymentReadySnapshotAction(): Promise<{
     return {
       ok: true,
       items: [],
+      nextCheckInMs,
       ...(autoCompleted.length > 0 ? { autoCompleted } : {}),
     };
   }
@@ -109,6 +120,7 @@ export async function getCrmPaymentReadySnapshotAction(): Promise<{
   }
   return {
     ok: true,
+    nextCheckInMs,
     ...(autoCompleted.length > 0 ? { autoCompleted } : {}),
     items: completionAlerts.flatMap((alert): CrmPaymentReadyItem[] => {
       const booking = byId.get(alert.entity_id as string);

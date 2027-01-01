@@ -7,6 +7,7 @@ import { publishCrmDriverArrivalNotification } from "@/lib/notifications/driver-
 import { createNotificationOnce } from "@/lib/notifications/create";
 import { processDriverNativePush } from "@/lib/driver/native-push";
 import { scheduleBranchOptimizationReevaluation } from "@/lib/optimization/auto-reevaluate";
+import { announceDriverMovement } from "@/lib/realtime/broadcast-driver-movement";
 import { journeySchema, driverEventSchema, type DriverJourney } from "./journey";
 import { buildDriverTripPlans } from "./trip-plans";
 export class DriverApiError extends Error {
@@ -276,6 +277,7 @@ export async function applyDriverEvent(raw: unknown) {
       "invalid_journey_reply",
       "No successful journey update was confirmed."
     );
+  announceDriverMovement(staff.branch_id);
   if (event.data.action === "start" && staff.branch_id) {
     const legLabel =
       parsed.data.leg === "pickup"

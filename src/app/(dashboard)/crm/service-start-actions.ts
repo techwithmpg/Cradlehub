@@ -3,6 +3,7 @@
 import { getFrontDeskContext } from "@/lib/queries/crm-context";
 import { createAdminClient } from "@/lib/supabase/admin";
 import {
+  REMINDER_LEAD_MS,
   readServiceStartNotArrivedAt,
   scheduledStartMs,
   serviceStartReminderQueue,
@@ -34,6 +35,8 @@ export async function getCrmServiceStartSnapshotAction(): Promise<{
   ok: boolean;
   serverNow: string;
   actions: ServiceStartReminder[];
+  /** When the next reminder falls due, so that the page need not keep asking. */
+  nextCheckInMs?: number | null;
 }> {
   const now = new Date();
   const serverNow = now.toISOString();
@@ -56,6 +59,20 @@ export async function getCrmServiceStartSnapshotAction(): Promise<{
     if (date === upper.date) query = query.lte("start_time", upper.time);
     return query.order("start_time").limit(500);
   }));
+  const { data: upcoming } = await admin
+    .from("bookings")
+    .select("booking_date, start_time")
+    .eq("branch_id", branchId)
+    .eq("booking_date", upper.date)
+    .eq("status", "confirmed")
+    .is("session_started_at", null)
+    .neq("delivery_type", "home_service")
+    .gt("start_time", upper.time)
+    .order("start_time")
+    .limit(1);
+  const nextCheckInMs = upcoming?.[0]
+    ? Math.max(0, scheduledStartMs(upcoming[0]) - REMINDER_LEAD_MS - now.getTime())
+    : null;
   const failure = pages.find((page) => page.error);
   if (failure?.error) {
     logError("crm.service_start_snapshot_failed", { branchId, error: failure.error });
@@ -91,6 +108,7 @@ export async function getCrmServiceStartSnapshotAction(): Promise<{
   return {
     ok: true,
     serverNow,
+    nextCheckInMs,
     actions: due.map((row): ServiceStartReminder => ({
       bookingId: row.id,
       recipientName: first(row.booking_attendees)?.display_name?.trim()

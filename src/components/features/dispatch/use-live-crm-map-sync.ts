@@ -5,6 +5,8 @@ import { toast } from "sonner";
 import { BOOKINGS_CHANGED_EVENT } from "@/lib/bookings/bookings-client-events";
 import { getCrmDriverRouteAction } from "@/lib/actions/dispatch-live-map-actions";
 import { createClient } from "@/lib/supabase/client";
+import { startLiveRefresh } from "@/lib/realtime/live-refresh";
+import { crmOpsChannel, DRIVER_MOVED_EVENT } from "@/lib/realtime/driver-movement";
 import { useWorkspaceEntityDelta } from "@/lib/workspace/entity-delta-bus";
 import {
   ArrivalDeduplicationStore,
@@ -35,7 +37,6 @@ import {
 } from "@/lib/dispatch/route-eta";
 import type { DispatchData } from "@/lib/queries/dispatch-queries";
 
-const MAP_POLL_INTERVAL_MS = 15_000;
 const FRESHNESS_TICK_MS = 15_000;
 
 function isSafeToastMoment(): boolean {
@@ -378,13 +379,14 @@ export function useLiveCrmMapSync(input: {
     }
   );
 
-  // Realtime booking invalidations + live background GPS poll + Supabase snapshot realtime
+  // Bookings, driver movement and trip stages arrive as events; a safety refresh
+  // runs only now and then, and more often while the live connection is down.
   useEffect(() => {
-    const refreshIfVisible = () => {
-      if (document.visibilityState === "visible") {
-        void Promise.resolve(refreshRef.current?.()).catch(() => {});
-      }
-    };
+    const live = startLiveRefresh({
+      refresh: () => void Promise.resolve(refreshRef.current?.()).catch(() => {}),
+      disconnectedEveryMs: 15_000,
+    });
+    const refreshIfVisible = live.changed;
 
     const handleBookingsChanged = () => refreshIfVisible();
     const handleOnline = () => {
@@ -398,17 +400,31 @@ export function useLiveCrmMapSync(input: {
     window.addEventListener(BOOKINGS_CHANGED_EVENT, handleBookingsChanged);
     window.addEventListener("online", handleOnline);
     window.addEventListener("offline", handleOffline);
-    document.addEventListener("visibilitychange", refreshIfVisible);
-    const pollId = window.setInterval(refreshIfVisible, MAP_POLL_INTERVAL_MS);
 
     let disposed = false;
-    let hadDisconnect = false;
     let supabaseClient: ReturnType<typeof createClient> | null = null;
     let channel: ReturnType<ReturnType<typeof createClient>["channel"]> | null = null;
+    let movement: ReturnType<ReturnType<typeof createClient>["channel"]> | null = null;
+    // Both channels must be up before the map can rely on events.
+    const joined = { bookingsAndGps: false, movement: false };
+    const reportConnection = (joinedNow: boolean) => {
+      if (!joinedNow) live.setConnected(false);
+      else if (joined.bookingsAndGps && joined.movement) live.setConnected(true);
+    };
 
     if (resolvedBranchId && resolvedBranchId !== "default-branch") {
       try {
         supabaseClient = createClient();
+        movement = supabaseClient
+          .channel(crmOpsChannel(resolvedBranchId))
+          .on("broadcast", { event: DRIVER_MOVED_EVENT }, () => {
+            if (!disposed) live.changed();
+          })
+          .subscribe((status) => {
+            if (disposed) return;
+            joined.movement = status === "SUBSCRIBED";
+            reportConnection(status === "SUBSCRIBED");
+          });
         channel = supabaseClient
           .channel(`crm-live-map-gps:${resolvedBranchId}`)
           .on(
@@ -476,23 +492,20 @@ export function useLiveCrmMapSync(input: {
           )
           .subscribe((status) => {
             if (disposed) return;
+            joined.bookingsAndGps = status === "SUBSCRIBED";
+            reportConnection(status === "SUBSCRIBED");
             if (status === "SUBSCRIBED") {
               setConnectionState("connected");
-              if (hadDisconnect) {
-                hadDisconnect = false;
-                refreshIfVisible();
-              }
             } else if (
               status === "CHANNEL_ERROR" ||
               status === "TIMED_OUT" ||
               status === "CLOSED"
             ) {
-              hadDisconnect = true;
               setConnectionState("reconnecting");
             }
           });
       } catch {
-        // Environment without browser Supabase config falls back gracefully to visible polling
+        // Environment without browser Supabase config falls back to the safety refresh
       }
     }
 
@@ -501,11 +514,9 @@ export function useLiveCrmMapSync(input: {
       window.removeEventListener(BOOKINGS_CHANGED_EVENT, handleBookingsChanged);
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
-      document.removeEventListener("visibilitychange", refreshIfVisible);
-      window.clearInterval(pollId);
-      if (supabaseClient && channel) {
-        void supabaseClient.removeChannel(channel);
-      }
+      live.stop();
+      if (supabaseClient && channel) void supabaseClient.removeChannel(channel);
+      if (supabaseClient && movement) void supabaseClient.removeChannel(movement);
     };
   }, [resolvedBranchId]);
 

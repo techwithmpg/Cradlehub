@@ -419,6 +419,8 @@ function SidebarContent({
       >
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           <Link
+            // Visible links are preloaded again after every refresh of the page.
+            prefetch={false}
             href={
               pathWorkspaceKey === "crm"
                 ? "/crm/today"

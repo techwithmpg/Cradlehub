@@ -60,7 +60,10 @@ export function useHandoverCandidates(
     const onRefresh = () => {
       void load();
     };
-    const interval = window.setInterval(onRefresh, 60_000);
+    const interval = window.setInterval(() => {
+      // Changes arrive as events below; this only covers a lost one.
+      if (document.visibilityState === "visible") onRefresh();
+    }, 5 * 60_000);
     window.addEventListener("focus", onRefresh);
     window.addEventListener(BOOKINGS_CHANGED_EVENT, onRefresh);
     const channel =
