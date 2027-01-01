@@ -216,6 +216,7 @@ export function AssignmentRecommendationPanel({
                 assignLabel="Assign Therapist"
                 isAssigned={currentTherapistId === topTherapist.staffId}
                 topSuggestedId={topTherapist.staffId}
+                allowUnavailable
               />
             </div>
           )}
@@ -239,6 +240,7 @@ export function AssignmentRecommendationPanel({
                   assignLabel="Assign"
                   isAssigned={currentTherapistId === candidate.staffId}
                   topSuggestedId={topTherapist?.staffId}
+                  allowUnavailable
                 />
               ))}
             </div>

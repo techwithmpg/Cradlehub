@@ -7,6 +7,7 @@
  * Follows the retained workspace operational contract established in PERF-1A/PERF-2.
  */
 
+import { bookingDeltaNeedsRefetch } from "@/lib/workspace/booking-delta-refetch";
 import { useCallback, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { BookingsWorkspace, type BookingWorkspaceTab } from "./bookings-workspace";
@@ -301,16 +302,17 @@ export function CrmBookingsView({
       let needsRevalidate = false;
       patchData((current) => {
         const next = patchCrmBookingsDataFromDelta(current, delta.booking);
-        if (next === current && delta.booking.driverId && !delta.booking.driverName) {
-          const existing = current.bookings.find((row) => row.id === delta.booking.id);
-          if (existing && delta.booking.driverId !== existing.driver_id) {
-            needsRevalidate = true;
-          }
+        if (next === current && delta.kind === "booking.status_patched") {
+          needsRevalidate = bookingDeltaNeedsRefetch(
+            current.bookings.find((row) => row.id === delta.booking.id),
+            delta.booking,
+            date
+          );
         }
         return next;
       });
       if (needsRevalidate) {
-        void revalidate().catch(() => {});
+        generation.store?.invalidate("crm-bookings");
       }
     } else if (delta.kind === "financial.payment_recorded") {
       // CrmBookingsOperationalData rows use parent order_payment_status/order_total_amount,

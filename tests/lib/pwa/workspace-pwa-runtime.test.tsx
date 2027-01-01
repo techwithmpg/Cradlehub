@@ -103,3 +103,23 @@ describe("WorkspacePwaRuntime", () => {
     expect(waitingPostMessage).toHaveBeenCalledWith({ type: "CRADLEHUB_SKIP_WAITING" });
   });
 });
+
+describe("manifest placement", () => {
+  const inHead = () =>
+    [...document.head.querySelectorAll('link[rel="manifest"]')].map((link) => link.getAttribute("href"));
+
+  it("puts the open workspace's manifest in the head, and removes it when the workspace closes", () => {
+    vi.stubGlobal("matchMedia", vi.fn().mockReturnValue({ matches: false }));
+    const streamed = document.createElement("link");
+    streamed.rel = "manifest";
+    streamed.href = "/manifest-crm.webmanifest";
+    document.body.appendChild(streamed);
+    const view = render(<WorkspacePwaRuntime workspace="crm" />);
+    expect(inHead()).toEqual(["/manifest-crm.webmanifest"]);
+    view.unmount();
+    expect(inHead()).toEqual([]);
+    vi.unstubAllGlobals();
+    cleanup();
+    document.body.innerHTML = "";
+  });
+});

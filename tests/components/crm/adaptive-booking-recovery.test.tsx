@@ -59,13 +59,12 @@ describe("CRM durable intake and recovery",()=>{
     expect(mocks.create).not.toHaveBeenCalled();
     unmount();
   });
-  it("saves intake before resource allocation and rejects repeated simultaneous submit clicks",async()=>{
+  it("saves intake first, then books once even when nobody is available",async()=>{
     const {result,unmount}=renderHook(()=>useBookingModalState(props));
     await act(async()=>{await Promise.all([result.current.submit(),result.current.submit()]);});
     expect(mocks.save).toHaveBeenCalledTimes(1);
     expect(mocks.save.mock.calls[0]![0].input).toMatchObject({fullName:"Synthetic Customer",startTime:"10:07:00",serviceIds:[service]});
-    expect(mocks.create).not.toHaveBeenCalled();
-    expect(result.current.pendingSaveMessage).toContain("Request saved");
+    expect(mocks.create).toHaveBeenCalledTimes(1);
     unmount();
   });
   it("retains the request UUID and expected revision after an interrupted save",async()=>{

@@ -251,6 +251,7 @@ export async function GET(req: NextRequest) {
         staleSet.add("crm-work-queue");
         staleSet.add("crm-bookings");
         staleSet.add("crm-schedule");
+        staleSet.add("crm-customers");
         if (bookings.some((b) => b.delivery_type === "home_service")) {
           staleSet.add("crm-dispatch");
         }

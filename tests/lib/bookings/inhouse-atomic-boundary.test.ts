@@ -636,22 +636,38 @@ describe("in-house server to atomic database boundary", () => {
     expect(rpc).not.toHaveBeenCalled();
   });
 
-  it("fails before persistence when concurrent rooms are insufficient", async () => {
+  it("saves the group without rooms when concurrent rooms are insufficient", async () => {
+    rpc.mockImplementationOnce(async (_name: string, args: { p_service_lines: unknown[]; p_attendees: unknown[] }) => ({
+      data: {
+        order_id: "order-1", order_number: "ORD-1", idempotency_status: "created",
+        service_line_ids: args.p_service_lines.map((_, index) => `line-${index}`),
+        attendee_ids: args.p_attendees.map((_, index) => `att-${index}`),
+      },
+      error: null,
+    }));
     vi.mocked(allocateResourcesForAttendees).mockResolvedValueOnce(null);
     expect(await executeInhouseBookingCreation(group, operator)).toMatchObject({
-      ok: false,
-      code: "RESOURCE_UNAVAILABLE",
+      ok: true,
+      warning: expect.stringContaining("not enough free rooms"),
     });
-    expect(rpc).not.toHaveBeenCalled();
+    expect(rpc).toHaveBeenCalled();
   });
 
-  it("fails before persistence when distinct qualified therapists cannot be assigned", async () => {
+  it("saves the group when distinct qualified therapists cannot be assigned", async () => {
+    rpc.mockImplementationOnce(async (_name: string, args: { p_service_lines: unknown[]; p_attendees: unknown[] }) => ({
+      data: {
+        order_id: "order-1", order_number: "ORD-1", idempotency_status: "created",
+        service_line_ids: args.p_service_lines.map((_, index) => `line-${index}`),
+        attendee_ids: args.p_attendees.map((_, index) => `att-${index}`),
+      },
+      error: null,
+    }));
     vi.mocked(assignTherapistsForOrder).mockRejectedValueOnce(new SlotUnavailableError());
     expect(await executeInhouseBookingCreation(group, operator)).toMatchObject({
-      ok: false,
-      code: "SLOT_UNAVAILABLE",
+      ok: true,
+      warning: expect.stringContaining("is assigned to more than one guest"),
     });
-    expect(rpc).not.toHaveBeenCalled();
+    expect(rpc).toHaveBeenCalled();
   });
 
   it("uses one atomic call for a paid group and surfaces payment rejection", async () => {

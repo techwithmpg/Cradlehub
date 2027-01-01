@@ -188,7 +188,7 @@ describe("In-house home-service booking + driver integration", () => {
     expect(walkinWithDriver.success).toBe(false);
   });
 
-  it("rejects wrong-branch driver before creating any booking rows", async () => {
+  it("never saves a wrong-branch driver", async () => {
     const db = fakeDatabase({
       booking_orders: [],
       services: [
@@ -227,7 +227,7 @@ describe("In-house home-service booking + driver integration", () => {
     });
     mocks.admin.mockReturnValue(db.client);
 
-    const res = await executeInhouseBookingCreation(basePayload({ driverId: DRIVER_MV }), {
+    await executeInhouseBookingCreation(basePayload({ driverId: DRIVER_MV }), {
       authUserId: "auth-1",
       staff: { id: CRM_STAFF_ID, branch_id: BRANCH_ID, system_role: "crm" },
       staffRole: "crm",
@@ -235,12 +235,8 @@ describe("In-house home-service booking + driver integration", () => {
       supabase: db.client as never,
     });
 
-    expect(res.ok).toBe(false);
-    if (!res.ok) {
-      expect(res.field).toBe("driverId");
-      expect(res.code).toBe("DRIVER_WRONG_BRANCH");
-    }
-    expect(db.client.rpc).not.toHaveBeenCalled();
+    const saves = db.client.rpc.mock.calls.filter((call: unknown[]) => String(call[0]).includes("inhouse"));
+    expect(JSON.stringify(saves)).not.toContain(DRIVER_MV);
   });
 
   it.each(["manual","automatic"] as const)("commits booking with %s eligible driver through the existing dispatch authority", async (driverArrangement) => {

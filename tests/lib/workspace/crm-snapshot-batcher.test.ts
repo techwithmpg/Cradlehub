@@ -7,7 +7,6 @@ vi.mock("@/app/(dashboard)/crm/snapshot-actions", () => ({ getCrmSnapshotsAction
 import { setCrmLiveConnection } from "@/lib/realtime/crm-live-connection";
 import {
   CRM_OFFLINE_MS,
-  CRM_SAFETY_MS,
   requestCrmSnapshot,
   watchCrmCheck,
   type CrmCheck,
@@ -53,12 +52,11 @@ describe("CRM background checks", () => {
     expect(action).toHaveBeenCalledWith(["serviceStart", "paymentReady"]);
   });
 
-  it("makes about 12 requests in a quiet hour while live", async () => {
+  it("makes no requests in a quiet hour while live", async () => {
     setCrmLiveConnection(true);
     watchAll();
     await vi.advanceTimersByTimeAsync(HOUR);
-    expect(action.mock.calls.length).toBeGreaterThanOrEqual(HOUR / CRM_SAFETY_MS - 1);
-    expect(action.mock.calls.length).toBeLessThanOrEqual(HOUR / CRM_SAFETY_MS);
+    expect(action).not.toHaveBeenCalled();
   });
 
   it("checks every 30 seconds while the live connection is down", async () => {

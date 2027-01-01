@@ -1,5 +1,11 @@
 # Decision Log
 
+## CRM open booking intake — 2027-01-01
+
+| ID | Status | Execution and verification boundary |
+| --- | --- | --- |
+| CRM-INTAKE-001 | OWNER DECISION / LOCAL CHECKS PASS / DATABASE UPDATE NOT APPLIED | The owner decided that CRM must be able to take in any booking and edit it later even when it contradicts system rules, and that the optimizer reports the conflict instead of the system refusing the booking. Applies to CRM only; public booking keeps its availability rules. Supersedes earlier CRM rules that refused a booking for therapist, schedule, room, hours, driver or advance-limit reasons. |
+
 ## Cross-module request and booking-quote consolidation — 2026-12-19
 
 | ID | Status | Execution and verification boundary |

@@ -147,7 +147,7 @@ describe("GET /api/crm/temporal-sync", () => {
     const body = await res.json();
     expect(body.mode).toBe("delta");
     expect(body.changes.bookings).toHaveLength(1);
-    expect(body.staleModules).toEqual(["crm-work-queue", "crm-bookings", "crm-schedule"]);
+    expect(body.staleModules).toEqual(["crm-work-queue", "crm-bookings", "crm-schedule", "crm-customers"]);
   });
 
   it("bootstraps requested CRM modules concurrently when ?bootstrap=1", async () => {

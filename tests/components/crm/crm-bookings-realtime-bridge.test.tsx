@@ -220,7 +220,7 @@ describe("CrmBookingsRealtimeBridge", () => {
     expect(onBookingChange).toHaveBeenCalledTimes(2);
   });
 
-  it("throttles focus recovery without throttling realtime writes", () => {
+  it("reloads nothing on focus while connected, and still passes on realtime writes", () => {
     render(<CrmBookingsRealtimeBridge branchId="branch-a" />);
 
     act(() => {
@@ -236,14 +236,14 @@ describe("CrmBookingsRealtimeBridge", () => {
       vi.advanceTimersByTime(200);
     });
 
-    expect(onBookingChange).toHaveBeenCalledTimes(1);
+    expect(onBookingChange).not.toHaveBeenCalled();
 
     act(() => {
       getHandler("bookings", "UPDATE")();
       vi.advanceTimersByTime(200);
     });
 
-    expect(onBookingChange).toHaveBeenCalledTimes(2);
+    expect(onBookingChange).toHaveBeenCalledTimes(1);
   });
 
   it("routes operational broadcasts to optimization reconciliation", () => {

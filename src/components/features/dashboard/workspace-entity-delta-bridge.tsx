@@ -4,8 +4,6 @@ import { useEffect } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { emitWorkspaceEntityDelta } from "@/lib/workspace/entity-delta-bus";
 import { emitWorkspaceDomainEvent } from "./workspace-domain-events";
-import { getWorkspaceBusinessDate } from "./workspace-swr-cache";
-import { writeTemporalSyncState } from "@/lib/workspace/crm-temporal-db";
 import { setCrmLiveConnection } from "@/lib/realtime/crm-live-connection";
 
 /**
@@ -16,10 +14,8 @@ import { setCrmLiveConnection } from "@/lib/realtime/crm-live-connection";
  */
 export function WorkspaceEntityDeltaBridge({
   branchId,
-  scopeKey,
 }: {
   branchId: string;
-  scopeKey?: string;
 }) {
   useEffect(() => {
     if (!branchId) return;
@@ -29,18 +25,6 @@ export function WorkspaceEntityDeltaBridge({
     } catch {
       return;
     }
-
-    const touchTemporalCursor = () => {
-      if (!scopeKey) return;
-      const nowIso = new Date().toISOString();
-      void writeTemporalSyncState({
-        scopeKey,
-        branchId,
-        businessDate: getWorkspaceBusinessDate(),
-        cursorIso: nowIso,
-        lastDeltaSyncAtMs: Date.now(),
-      });
-    };
 
     const channel = supabase
       .channel(`cradlehub-entity-delta:${branchId}`)
@@ -73,7 +57,6 @@ export function WorkspaceEntityDeltaBridge({
         (payload) => {
           const row = (payload.new ?? null) as Record<string, unknown> | null;
           if (!row || typeof row.id !== "string") return;
-          touchTemporalCursor();
 
           emitWorkspaceEntityDelta({
             kind: payload.eventType === "INSERT" ? "booking.upserted" : "booking.status_patched",
@@ -252,7 +235,7 @@ export function WorkspaceEntityDeltaBridge({
       setCrmLiveConnection(false);
       void supabase.removeChannel(channel);
     };
-  }, [branchId, scopeKey]);
+  }, [branchId]);
 
   return null;
 }

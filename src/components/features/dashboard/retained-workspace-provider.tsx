@@ -54,6 +54,10 @@ import {
   type WorkspaceDomainEvent,
 } from "./workspace-domain-events";
 import type { OwnerEventScope } from "@/lib/owner/operational-scope";
+import {
+  WORKSPACE_ENTITY_DELTA_EVENT,
+  type WorkspaceEntityDelta,
+} from "@/lib/workspace/entity-delta-bus";
 import { WorkspaceModuleFirstLoadSkeleton } from "./workspace-module-skeleton";
 import { WorkspaceEntityDeltaBridge } from "./workspace-entity-delta-bridge";
 
@@ -278,7 +282,7 @@ function ScopedRetainedWorkspace({
     const activeEntry = registryRef.current.entries.find(
       (entry) => entry.key === registryRef.current.activeKey
     );
-    generations.markClean(moduleId);
+    // Not marked clean: this page may come from the router cache and predate a change.
     dispatch({
       type: "activate-server",
       key: moduleKey,
@@ -289,7 +293,7 @@ function ScopedRetainedWorkspace({
       at: Date.now(),
       previousScrollTop: activeEntry?.scrollTop ?? workspaceScrollTop(),
     });
-  }, [branchId, descriptor, generations, moduleKey, role]);
+  }, [branchId, descriptor, moduleKey, role]);
 
   const activeModuleRegistered = Boolean(
     moduleKey && registry.entries.some((entry) => entry.key === moduleKey)
@@ -475,6 +479,29 @@ function ScopedRetainedWorkspace({
     };
   }, [workspace, branchId, role, generations, ownerEventScope]);
 
+  // A booking changed on any computer. The open screen patches itself; hidden screens
+  // are only marked, so they reload once when opened. Schedule cannot patch.
+  useEffect(() => {
+    let scheduleTimer: number | null = null;
+    const onDelta = (event: Event) => {
+      const delta = (event as CustomEvent<WorkspaceEntityDelta>).detail;
+      if (delta?.kind !== "booking.status_patched" && delta?.kind !== "booking.upserted") return;
+      if (workspace !== "crm" || delta.branchId !== branchId) return;
+      const affected = affectedModulesForBookingChange(workspace);
+      generations.invalidateMany(affected.filter((id) => !generations.getSnapshot(id).isActive));
+      if (!generations.getSnapshot("crm-schedule").isActive || scheduleTimer !== null) return;
+      scheduleTimer = window.setTimeout(() => {
+        scheduleTimer = null;
+        generations.invalidate("crm-schedule");
+      }, 400);
+    };
+    window.addEventListener(WORKSPACE_ENTITY_DELTA_EVENT, onDelta);
+    return () => {
+      if (scheduleTimer !== null) window.clearTimeout(scheduleTimer);
+      window.removeEventListener(WORKSPACE_ENTITY_DELTA_EVENT, onDelta);
+    };
+  }, [branchId, generations, workspace]);
+
   useEffect(() => {
     const warnForUnsavedWork = (event: BeforeUnloadEvent) => {
       if (!registryRef.current.entries.some((entry) => entry.hasUnsavedChanges)) return;
@@ -558,7 +585,7 @@ function ScopedRetainedWorkspace({
     <WorkspaceSWRScopeContext.Provider value={scopeKey}>
       <WorkspaceGenerationContext.Provider value={generations}>
         <RetainedWorkspaceRegistrationContext.Provider value={registration}>
-          <WorkspaceEntityDeltaBridge branchId={branchId} scopeKey={scopeKey} />
+          <WorkspaceEntityDeltaBridge branchId={branchId} />
           {warmupSlot}
           {registry.entries.map((entry) => {
             const active = entry.key === activeKey;

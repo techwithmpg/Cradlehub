@@ -491,7 +491,7 @@ describe("CRM Multi-Guest Booking Save Lifecycle", () => {
     }
   );
 
-  it("fails with SLOT_UNAVAILABLE when distinct qualified therapists cannot cover all guests", async () => {
+  it("saves the group when distinct therapists cannot cover all guests", async () => {
     vi.mocked(assignTherapistsForOrder).mockRejectedValueOnce(new SlotUnavailableError());
 
     const input = {
@@ -513,15 +513,13 @@ describe("CRM Multi-Guest Booking Save Lifecycle", () => {
 
     const result = await executeInhouseBookingCreation(input, operator);
     expect(result).toMatchObject({
-      ok: false,
-      code: "SLOT_UNAVAILABLE",
-      message:
-        "No scheduled therapist is available at this time. Try another time or check staff schedules.",
+      ok: true,
+      warning: expect.stringContaining("is assigned to more than one guest"),
     });
-    expect(rpc).not.toHaveBeenCalled();
+    expect(rpc).toHaveBeenCalledOnce();
   });
 
-  it("fails with RESOURCE_UNAVAILABLE when rooms cannot accommodate all guests concurrently", async () => {
+  it("saves the group without rooms when rooms cannot accommodate all guests", async () => {
     vi.mocked(allocateResourcesForAttendees).mockResolvedValueOnce(null);
 
     const input = {
@@ -543,11 +541,10 @@ describe("CRM Multi-Guest Booking Save Lifecycle", () => {
 
     const result = await executeInhouseBookingCreation(input, operator);
     expect(result).toMatchObject({
-      ok: false,
-      code: "RESOURCE_UNAVAILABLE",
-      message: "Not enough rooms are available for all guests.",
+      ok: true,
+      warning: expect.stringContaining("not enough free rooms"),
     });
-    expect(rpc).not.toHaveBeenCalled();
+    expect(rpc).toHaveBeenCalledOnce();
   });
 
   it("returns existing group order upon identical retry (idempotency replay)", async () => {
@@ -845,7 +842,7 @@ describe("CRM Multi-Guest Booking Save Lifecycle", () => {
     });
   });
 
-  it("returns SLOT_UNAVAILABLE when therapist assignment fails due to insufficient staff", async () => {
+  it("saves different services for a group that has too few therapists", async () => {
     vi.mocked(assignTherapistsForOrder).mockRejectedValueOnce(new SlotUnavailableError());
 
     const input = {
@@ -867,12 +864,10 @@ describe("CRM Multi-Guest Booking Save Lifecycle", () => {
 
     const result = await executeInhouseBookingCreation(input, operator);
     expect(result).toMatchObject({
-      ok: false,
-      code: "SLOT_UNAVAILABLE",
-      message:
-        "No scheduled therapist is available at this time. Try another time or check staff schedules.",
+      ok: true,
+      warning: expect.stringContaining("is assigned to more than one guest"),
     });
-    expect(rpc).not.toHaveBeenCalled();
+    expect(rpc).toHaveBeenCalledOnce();
   });
 
   it("rolls back and returns BOOKING_ATOMIC_PERSISTENCE_FAILED when the atomic RPC fails", async () => {

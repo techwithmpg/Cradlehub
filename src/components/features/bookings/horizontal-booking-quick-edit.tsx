@@ -317,6 +317,7 @@ export function HorizontalBookingQuickEdit({
 
     startSaveTransition(async () => {
       const completedSteps: string[] = [];
+      let reviewNote: string | undefined;
 
       try {
         const currentBaseline = savedBaselineRef.current;
@@ -361,6 +362,7 @@ export function HorizontalBookingQuickEdit({
             return;
           }
 
+          reviewNote = rescheduleRes.warning;
           if (dateChanged || timeChanged) completedSteps.push("Schedule");
           if (staffChanged) completedSteps.push("Therapist");
           if (roomChanged) completedSteps.push("Room");
@@ -410,7 +412,7 @@ export function HorizontalBookingQuickEdit({
         }
 
         toast.success("Booking updated", {
-          description: "Changes have been saved successfully.",
+          description: reviewNote ?? "Changes have been saved successfully.",
         });
         onSaved();
       } catch (err) {
@@ -644,12 +646,10 @@ export function HorizontalBookingQuickEdit({
                 <>
                   {recommendedStaff.map((st) => {
                     const isCurrent = st.staffId === initialStaffId;
-                    const isUnavailable = st.status === "unavailable" && !isCurrent;
                     return (
                       <option
                         key={st.staffId}
                         value={st.staffId}
-                        disabled={isUnavailable}
                       >
                         {st.displayName}{" "}
                         {isCurrent
@@ -657,7 +657,7 @@ export function HorizontalBookingQuickEdit({
                           : st.status === "recommended"
                             ? "(Recommended)"
                             : st.status === "unavailable"
-                              ? "(Unavailable)"
+                              ? `(${st.warnings?.[0] ?? "Not free at this time"})`
                               : ""}
                       </option>
                     );
@@ -709,7 +709,6 @@ export function HorizontalBookingQuickEdit({
                     <option
                       key={res.id}
                       value={res.id}
-                      disabled={!res.isAvailable && !res.isCurrent}
                     >
                       {res.name}{" "}
                       {res.isCurrent
@@ -728,7 +727,7 @@ export function HorizontalBookingQuickEdit({
                     const compatible = physical && Boolean(initialServiceId) &&
                       (res.eligibleServiceIds?.includes(initialServiceId) ?? true);
                     return (
-                      <option key={res.id} value={res.id} disabled={!current && !compatible}>
+                      <option key={res.id} value={res.id} disabled={!current && !physical}>
                         {res.name} {current ? "(Current)" : !physical ? "(Not a treatment space)" : !compatible ? "(Not configured for this service)" : ""}
                       </option>
                     );

@@ -60,10 +60,6 @@ export function useHandoverCandidates(
     const onRefresh = () => {
       void load();
     };
-    const interval = window.setInterval(() => {
-      // Changes arrive as events below; this only covers a lost one.
-      if (document.visibilityState === "visible") onRefresh();
-    }, 5 * 60_000);
     window.addEventListener("focus", onRefresh);
     window.addEventListener(BOOKINGS_CHANGED_EVENT, onRefresh);
     const channel =
@@ -81,13 +77,19 @@ export function useHandoverCandidates(
       ]) {
         channel.on("postgres_changes", { event: "*", schema: "public", table }, onRefresh);
       }
+      let dropped = false;
       channel.subscribe((status) => {
-        if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") onRefresh();
+        if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+          dropped = true;
+          onRefresh();
+        } else if (status === "SUBSCRIBED" && dropped) {
+          dropped = false; // Catch up on changes missed while disconnected.
+          onRefresh();
+        }
       });
     }
     return () => {
       active = false;
-      window.clearInterval(interval);
       window.removeEventListener("focus", onRefresh);
       window.removeEventListener(BOOKINGS_CHANGED_EVENT, onRefresh);
       if (channel) void supabase.removeChannel(channel);

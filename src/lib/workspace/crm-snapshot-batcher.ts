@@ -46,8 +46,7 @@ export async function requestCrmSnapshot<Part extends CrmSnapshotPart>(
   return result as CrmSnapshotResults[Part];
 }
 
-/** How often to check anyway: rarely while events arrive, more often when they cannot. */
-export const CRM_SAFETY_MS = 5 * 60_000;
+/** Used only while the live connection is down and no event can arrive. */
 export const CRM_OFFLINE_MS = 30_000;
 const TICK_MS = 5_000;
 /** A booking often changes several rows at once; wait for the last of them. */
@@ -90,7 +89,7 @@ function startWatching(): () => void {
   };
   // Compares clocks only; it does not contact the server.
   const ticker = setInterval(() => {
-    const limit = isCrmLive() ? CRM_SAFETY_MS : CRM_OFFLINE_MS;
+    const limit = isCrmLive() ? Infinity : CRM_OFFLINE_MS;
     runWatchers(
       ({ wakeAt, lastRunAt }, now) => (wakeAt !== null && now >= wakeAt) || now - lastRunAt >= limit
     );
@@ -107,7 +106,7 @@ function startWatching(): () => void {
   };
 }
 
-/** Runs a check when bookings change, when something falls due, and as a safety net. */
+/** Runs a check when bookings change or something falls due. */
 export function watchCrmCheck(run: () => void): CrmCheck {
   const watcher: Watcher = { run, lastRunAt: Date.now(), wakeAt: null };
   watchers.add(watcher);

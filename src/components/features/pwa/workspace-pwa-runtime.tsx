@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import { createPortal } from "react-dom";
 import { Download } from "lucide-react";
 import { toast } from "sonner";
+import { placeManifestInHead } from "@/lib/pwa/manifest-link";
 import {
   WORKSPACE_PWA_CONFIG,
   type DesktopPwaWorkspace,
@@ -166,6 +167,7 @@ export function WorkspacePwaRuntime({
     };
   }, [cfg.swPath, cfg.swScope, promptForUpdate]);
 
+  // Listens before the manifest is placed, so the install offer cannot be missed.
   useEffect(() => {
     if (typeof window === "undefined") return;
 
@@ -188,6 +190,8 @@ export function WorkspacePwaRuntime({
       window.removeEventListener("appinstalled", handleAppInstalled);
     };
   }, [cfg.shortName]);
+
+  useEffect(() => placeManifestInHead(cfg.manifestPath), [cfg.manifestPath]);
 
   const handleInstall = async () => {
     if (!deferredPrompt || installing) return;

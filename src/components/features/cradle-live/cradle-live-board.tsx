@@ -48,6 +48,7 @@ export function CradleLiveBoard({
     [windowError, setWindowError] = useState<string | null>(null);
   const [online, setOnline] = useState(true),
     [timeoutAt, setTimeoutAt] = useState(0);
+  const [eventsLost, setEventsLost] = useState(false);
   const [routeEvents, setRouteEvents] = useState<OperationalEvent[]>([]);
   const handleRouteSignal = useCallback((event: OperationalEvent) => {
     setRouteEvents((prev) => {
@@ -89,11 +90,10 @@ export function CradleLiveBoard({
     const next = window.setTimeout(refresh, 0);
     return () => window.clearTimeout(next);
   }, [isRefreshing, refresh]);
-  // Events drive the board. The safety refresh stays under the 150-second limit
-  // after which the board calls its own data stale.
+  // Only events refresh the board: a change, a restored connection, or the tab shown again.
   useEffect(() => {
     if (fixture) return;
-    const session = startLiveRefresh({ refresh });
+    const session = startLiveRefresh({ refresh, disconnectedEveryMs: Infinity });
     live.current = session;
     window.addEventListener(BOOKINGS_CHANGED_EVENT, session.changed);
     window.addEventListener(OPTIMIZATION_CHANGED_EVENT, session.changed);
@@ -104,6 +104,20 @@ export function CradleLiveBoard({
       live.current = null;
     };
   }, [refresh, fixture]);
+  // A treatment running out of time changes no data, so the board wakes once for it.
+  useEffect(() => {
+    if (fixture) return;
+    const from = Date.parse(initial.refreshedAt);
+    const nextDue = Math.min(
+      ...(initial.bookings ?? []).flatMap((booking) => {
+        const due = booking.stage === "in_service" ? Date.parse(booking.dueAt ?? "") : NaN;
+        return due > from ? [due] : [];
+      })
+    );
+    if (!Number.isFinite(nextDue)) return;
+    const wake = window.setTimeout(() => live.current?.changed(), nextDue - from + 1_000);
+    return () => window.clearTimeout(wake);
+  }, [initial.bookings, initial.refreshedAt, fixture]);
   useEffect(() => {
     const onFull = () => setExpanded(Boolean(document.fullscreenElement));
     const onNet = () => {
@@ -173,7 +187,9 @@ export function CradleLiveBoard({
         queueRefresh
       )
       .subscribe((status) => {
-        if (!disposed) live.current?.setConnected(status === "SUBSCRIBED");
+        if (disposed) return;
+        live.current?.setConnected(status === "SUBSCRIBED");
+        setEventsLost(status !== "SUBSCRIBED");
       });
     return () => {
       disposed = true;
@@ -225,7 +241,7 @@ export function CradleLiveBoard({
   const stale =
     !online ||
     timeoutAt > snapshot ||
-    now - snapshot > 150000 ||
+    eventsLost ||
     initial.errors.length > 0 ||
     initial.issues === null;
   async function toggleFullScreen() {

@@ -88,7 +88,14 @@ export type ExactCrmProviderAvailability = {
   reasonCode: ExactCrmProviderReasonCode;
   statusLabel: string;
   warning: string | null;
+  /** Open intake only: why this booking would contradict a rule, or null. */
+  intakeIssue?: CrmIntakeIssue | null;
 };
+
+export type CrmIntakeIssue = "off_schedule" | "not_trained" | "busy";
+
+/** Lower is a better automatic choice: a free therapist always beats a busy one. */
+const INTAKE_RANK: Record<CrmIntakeIssue, number> = { off_schedule: 2, not_trained: 3, busy: 4 };
 
 export type ExactCrmBookingTimeResult = {
   available: boolean;
@@ -378,6 +385,11 @@ export async function resolveExactCrmBookingTime(params: {
   travelBufferMins?: number;
   allowPastStartTime?: boolean;
   includeDebug?: boolean;
+  /**
+   * CRM intake takes any booking. Every therapist at the branch is offered, and a
+   * contradicted rule becomes a warning for the front desk and the optimizer.
+   */
+  openIntake?: boolean;
 }): Promise<ExactCrmBookingTimeResult> {
   const parsedTime = parseBookingTime(params.startTime);
   if (!parsedTime.ok) {
@@ -669,7 +681,12 @@ export async function resolveExactCrmBookingTime(params: {
   }
 
   const providers = branchStaff
-    .filter((staff) => capableStaffIds.has(staff.id))
+    .filter(
+      (staff) =>
+        capableStaffIds.has(staff.id) ||
+        (params.openIntake &&
+          canActAsBookingServiceProvider(staff, explicitServiceIdsByStaff.has(staff.id)))
+    )
     .map<ExactCrmProviderAvailability>((staff) => {
       const borrowedEntry = borrowedByStaffId.get(staff.id);
       const resolvedSchedule = borrowedEntry
@@ -691,13 +708,16 @@ export async function resolveExactCrmBookingTime(params: {
         : null;
       const scheduledAtTime = scheduleMatch !== null;
       const overrideBlocked = resolvedSchedule.isDayOff || resolvedSchedule.status === "conflict";
-      const conflict = scheduleMatch
-        ? findOperationalConflict({
-            requestedStartMinutes: scheduleMatch.operationalStartMinutes,
-            requestedEndMinutes: scheduleMatch.operationalEndMinutes,
-            bookings: bookingsByStaff.get(staff.id) ?? [],
-          })
-        : null;
+      const conflict =
+        scheduleMatch || params.openIntake
+          ? findOperationalConflict({
+              requestedStartMinutes:
+                scheduleMatch?.operationalStartMinutes ?? canonicalOperationalStartMinutes,
+              requestedEndMinutes:
+                scheduleMatch?.operationalEndMinutes ?? canonicalOperationalEndMinutes,
+              bookings: bookingsByStaff.get(staff.id) ?? [],
+            })
+          : null;
       const dateBoundaryUnsupported = Boolean(
         scheduleMatch?.serviceCrossesDateBoundary || scheduleMatch?.operationalCrossesDateBoundary
       );
@@ -794,6 +814,24 @@ export async function resolveExactCrmBookingTime(params: {
         }
       }
 
+      let intakeIssue: CrmIntakeIssue | null = null;
+      if (params.openIntake) {
+        const name = staff.nickname?.trim() || staff.full_name;
+        if (conflict) {
+          intakeIssue = "busy";
+          reasonCode = "booking_conflict";
+          statusLabel = `Busy until ${conflict.nextAvailableAt}`;
+          warning = `${name} already has a booking at this time.`;
+        } else if (!capableStaffIds.has(staff.id)) {
+          intakeIssue = "not_trained";
+          statusLabel = "Not listed for this service";
+          warning = `${name} is not listed for this service.`;
+        } else if (overrideBlocked || !scheduledAtTime) {
+          intakeIssue = "off_schedule";
+          warning = `${name} is not scheduled at ${parsedTime.value.displayTime}.`;
+        }
+      }
+
       return {
         staffId: staff.id,
         fullName: staff.full_name,
@@ -803,8 +841,9 @@ export async function resolveExactCrmBookingTime(params: {
         scheduledForDay,
         scheduledAtTime,
         availableAtTime,
-        selectable,
-        recommended: useAttendancePreference && checkedIn && selectable,
+        ...(params.openIntake ? { intakeIssue } : {}),
+        selectable: params.openIntake ? canonicalServiceEndMinutes < 24 * 60 : selectable,
+        recommended: useAttendancePreference && checkedIn && selectable && !intakeIssue,
         scheduleStartTime: scheduleMatch?.window.startTime ?? null,
         scheduleEndTime: scheduleMatch?.window.endTime ?? null,
         serviceEndTime: scheduleMatch ? formatCanonicalTime(scheduleMatch.serviceEndMinutes) : null,
@@ -840,8 +879,16 @@ export async function resolveExactCrmBookingTime(params: {
     .sort((left, right) => {
       const leftStaff = branchStaff.find((staff) => staff.id === left.staffId);
       const rightStaff = branchStaff.find((staff) => staff.id === right.staffId);
-      const leftRank = left.recommended ? 0 : left.selectable ? 1 : 2;
-      const rightRank = right.recommended ? 0 : right.selectable ? 1 : 2;
+      const rank = (provider: ExactCrmProviderAvailability) =>
+        provider.recommended
+          ? 0
+          : provider.intakeIssue
+            ? INTAKE_RANK[provider.intakeIssue]
+            : provider.selectable
+              ? 1
+              : 2;
+      const leftRank = rank(left);
+      const rightRank = rank(right);
 
       const leftWorkload = activeBookingCountByStaff.get(left.staffId) ?? 0;
       const rightWorkload = activeBookingCountByStaff.get(right.staffId) ?? 0;
@@ -896,7 +943,9 @@ export async function resolveExactCrmBookingTime(params: {
 
   const reasonCode: ExactCrmBookingTimeResult["reasonCode"] = available
     ? null
-    : !selectedScopeHasServiceCapability
+    : params.openIntake && canonicalServiceEndMinutes >= 24 * 60
+      ? "date_boundary_unsupported"
+      : !selectedScopeHasServiceCapability
       ? "missing_service_capability"
       : outsideHoursReason
         ? outsideHoursReason

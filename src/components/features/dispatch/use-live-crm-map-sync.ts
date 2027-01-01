@@ -379,8 +379,8 @@ export function useLiveCrmMapSync(input: {
     }
   );
 
-  // Bookings, driver movement and trip stages arrive as events; a safety refresh
-  // runs only now and then, and more often while the live connection is down.
+  // Bookings, driver movement and trip stages arrive as events. The map checks by
+  // itself only while the live connection is down.
   useEffect(() => {
     const live = startLiveRefresh({
       refresh: () => void Promise.resolve(refreshRef.current?.()).catch(() => {}),

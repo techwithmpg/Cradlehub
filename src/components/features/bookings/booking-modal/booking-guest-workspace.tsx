@@ -985,7 +985,6 @@ export function BookingGuestWorkspace({ state }: BookingGuestWorkspaceProps) {
                     <option
                       key={driver.staffId}
                       value={driver.staffId}
-                      disabled={driver.status === "unavailable"}
                     >
                       {driver.displayName} ·{" "}
                       {driver.status === "unavailable"
@@ -1003,8 +1002,7 @@ export function BookingGuestWorkspace({ state }: BookingGuestWorkspaceProps) {
                   <p className="mt-1 text-[11px] font-medium text-amber-800">{driverFetchError}</p>
                 ) : selectedDriverUnavailable ? (
                   <p className="mt-1 text-[11px] font-medium text-red-700">
-                    Selected driver is unavailable at this time. Choose another driver or assign
-                    later.
+                    This driver is not free at this time. The booking will save without a driver.
                   </p>
                 ) : null}
               </div>

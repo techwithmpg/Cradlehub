@@ -5,6 +5,7 @@ import {
   evaluateUnifiedOperationsFallback,
   solveOnsiteFallback,
 } from "./fallback-evaluator";
+import { findOffShiftAssignments } from "./assignment-conflicts";
 import { loadUnifiedOperationalSnapshot } from "./snapshot-loader";
 import {
   onsiteSolveRequestSchema,
@@ -116,6 +117,20 @@ export async function solveOnsiteWithEngine(
 }
 
 export async function evaluateUnifiedOperationsWithEngine(
+  request: UnifiedEvaluateRequest,
+  options?: { timeoutMs?: number }
+): Promise<UnifiedEvaluationResult> {
+  const result = await evaluateWithSolver(request, options);
+  return {
+    ...result,
+    conflicts_and_opportunities: [
+      ...result.conflicts_and_opportunities,
+      ...findOffShiftAssignments(request),
+    ],
+  };
+}
+
+async function evaluateWithSolver(
   request: UnifiedEvaluateRequest,
   options?: { timeoutMs?: number }
 ): Promise<UnifiedEvaluationResult> {

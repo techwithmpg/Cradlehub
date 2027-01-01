@@ -220,7 +220,7 @@ describe("Quick Booking payment intent", () => {
     expect(mocks.createBooking).not.toHaveBeenCalled();
   });
 
-  it("still blocks a Phone / Future slot rejected by exact availability", async () => {
+  it("saves a Phone / Future booking at a time availability reports as unavailable", async () => {
     mocks.fetch.mockImplementation(async (url: string) => {
       if (url === "/api/booking/crm-availability")
         return { ok: true, json: async () => ({ available: false, message: "Selected time is unavailable." }) };
@@ -229,10 +229,7 @@ describe("Quick Booking payment intent", () => {
     renderMode("walkin");
     fireEvent.click(modeButton("Phone / Future"));
     fireEvent.click(screen.getByRole("button", { name: /^(Confirm booking|Confirm \d+ guest\(s\)|Save Booking)$/i }));
-    await waitFor(() =>
-      expect(screen.getAllByText("Selected time is unavailable.").length).toBeGreaterThan(0)
-    );
-    expect(mocks.createBooking).not.toHaveBeenCalled();
+    await waitFor(() => expect(mocks.createBooking).toHaveBeenCalledOnce());
   });
 
   it("requires an explicit tender after payment is marked received and retains the atomic submit path", async () => {

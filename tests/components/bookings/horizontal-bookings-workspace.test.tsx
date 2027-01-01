@@ -462,7 +462,7 @@ describe("Horizontal Bookings Workspace & Quick Edit Integration", () => {
     expect(mocks.rescheduleBookingAction).not.toHaveBeenCalled();
   });
 
-  it("enforces therapist/room conflict prevention and service-change financial protections in Quick Edit", async () => {
+  it("labels busy therapists and rooms but lets CRM choose them, and keeps service-change financial protections in Quick Edit", async () => {
     const booking = makeBooking();
 
     render(
@@ -487,16 +487,16 @@ describe("Horizontal Bookings Workspace & Quick Edit Integration", () => {
       expect(mocks.getRoomAssignmentOptionsAction).toHaveBeenCalled();
     });
 
-    // Occupied room (room-2) and unavailable therapist (staff-2) are disabled
+    // Occupied room (room-2) and unavailable therapist (staff-2) are labelled, not blocked
     const occupiedRoomOption = (await screen.findByRole("option", {
       name: /Suite 2 \(Occupied\)/i,
     })) as HTMLOptionElement;
-    expect(occupiedRoomOption.disabled).toBe(true);
+    expect(occupiedRoomOption.disabled).toBe(false);
 
     const unavailableTherapistOption = (await screen.findByRole("option", {
-      name: /Therapist Bea \(Unavailable\)/i,
+      name: /Therapist Bea \(Not free at this time\)/i,
     })) as HTMLOptionElement;
-    expect(unavailableTherapistOption.disabled).toBe(true);
+    expect(unavailableTherapistOption.disabled).toBe(false);
 
     // Selecting a different service triggers Commercial Protection warning and disables Save Changes
     const serviceSelect = screen.getAllByRole("combobox", { name: /Service/i }).at(-1)!;

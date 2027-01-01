@@ -191,6 +191,7 @@ export async function POST(request: NextRequest) {
         deliveryType: parsed.data.deliveryType,
         allowPastStartTime: Boolean(parsed.data.allowPastStartTime),
         includeDebug: Boolean(parsed.data.includeDebug && canSeeDebug),
+        openIntake: true,
       }),
       needsAlternativeSlots
         ? getAvailableSlotsMulti({
@@ -217,21 +218,22 @@ export async function POST(request: NextRequest) {
       }).catch(() => ({ roomSummary: null, alternatives: [] })),
     ]);
 
-    const roomBlocked =
+    // Full rooms never stop CRM intake: the booking is saved and the room arranged later.
+    const roomsFull =
       parsed.data.deliveryType === "in_spa" &&
       Boolean(unifiedInsight.roomSummary?.enforced) &&
       (unifiedInsight.roomSummary?.availableRooms ?? 0) <= 0;
 
     return NextResponse.json({
       ...exactAvailability,
-      ...(roomBlocked && exactAvailability.available
+      ...(roomsFull
         ? {
-            available: false,
-            reasonCode: "blocked_by_room",
-            message:
-              (unifiedInsight.roomSummary?.activeTurnoverCount ?? 0) > 0
-                ? `No rooms or beds are available at this exact time (${unifiedInsight.roomSummary?.activeTurnoverCount} room(s) awaiting/undergoing cleaning turnover).`
-                : "All configured spa rooms or beds are occupied at this exact time.",
+            warning: [
+              exactAvailability.warning,
+              "All rooms are taken at this time. You can still save and arrange a room later.",
+            ]
+              .filter(Boolean)
+              .join(" "),
           }
         : {}),
       slots,

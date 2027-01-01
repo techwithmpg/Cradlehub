@@ -26,6 +26,8 @@ type Props = {
   assignLabel?: string;
   isAssigned?: boolean;
   topSuggestedId?: string;
+  /** CRM may assign anyone; the optimizer reports the conflict. */
+  allowUnavailable?: boolean;
 };
 
 export function AssignmentRecommendationCard({
@@ -34,6 +36,7 @@ export function AssignmentRecommendationCard({
   assignLabel = "Assign",
   isAssigned = false,
   topSuggestedId,
+  allowUnavailable = false,
 }: Props) {
   const [selectedReason, setSelectedReason] = useState("");
   const [showReason, setShowReason] = useState(false);
@@ -47,7 +50,8 @@ export function AssignmentRecommendationCard({
     topSuggestedId !== undefined &&
     candidate.staffId !== topSuggestedId &&
     candidate.status !== "unavailable";
-  const canAssign = candidate.status !== "unavailable" && !isAssigned && !submitting;
+  const canAssign =
+    (allowUnavailable || candidate.status !== "unavailable") && !isAssigned && !submitting;
 
   const handleAssign = async () => {
     if (!canAssign || submittingRef.current) return;
@@ -201,7 +205,9 @@ export function AssignmentRecommendationCard({
               {isAssigned
                 ? "Assigned"
                 : candidate.status === "unavailable"
-                  ? "Unavailable"
+                  ? allowUnavailable
+                    ? "Assign anyway"
+                    : "Unavailable"
                   : assignLabel}
             </button>
           )}

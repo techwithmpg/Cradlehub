@@ -4,8 +4,10 @@
  * - changed(): something happened. Bursts are joined into one refresh.
  * - setConnected(): whether the live connection is up. After it was lost, one
  *   refresh catches up on whatever was missed.
- * - A safety refresh still runs, rarely while connected and more often while not,
- *   so that a lost event or dropped connection cannot leave a screen wrong.
+ * - While connected, nothing runs on a timer: events alone refresh the screen. A
+ *   screen with a change that sends no event can ask for one with connectedEveryMs.
+ * - While the connection is down no event can arrive, so a screen checks by itself
+ *   until it is back. Infinity turns that off too.
  *
  * Hidden tabs do nothing; they catch up when shown again.
  */
@@ -28,7 +30,7 @@ const TICK_MS = 5_000;
 
 export function startLiveRefresh({
   refresh,
-  connectedEveryMs = 120_000,
+  connectedEveryMs = Infinity,
   disconnectedEveryMs = 30_000,
   joinMs = 800,
   maxJoinMs = 3_000,
@@ -76,7 +78,7 @@ export function startLiveRefresh({
 
   const onVisibility = () => {
     if (isHidden()) return;
-    if (missedWhileHidden || Date.now() - lastRefreshAt >= disconnectedEveryMs) refreshNow();
+    if (missedWhileHidden || !connected) refreshNow();
   };
   if (typeof document !== "undefined") {
     document.addEventListener("visibilitychange", onVisibility);

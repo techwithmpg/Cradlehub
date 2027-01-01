@@ -44,7 +44,7 @@ export function CradleFlowTherapistDialog({
         setError(result.error ?? "Could not assign therapist.");
         return;
       }
-      toast.success("Therapist assigned.");
+      toast.success("Therapist assigned.", { description: result.warning });
       onAssigned();
       onOpenChange(false);
     } catch (failure) {

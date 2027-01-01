@@ -1,4 +1,5 @@
 import "server-only";
+import { isBookingConflict, saveDespiteConflict } from "@/lib/bookings/despite-conflict";
 import { serviceStartError } from "./service-start-errors";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/supabase";
@@ -71,6 +72,8 @@ export type BookingOperationResult = {
   releaseAt?: string;
   turnoverSyncStatus?: "synced" | "failed" | "skipped";
   turnoverWarning?: string;
+  /** Saved, but something about it contradicts a rule. */
+  warning?: string;
 };
 
 export const DEV_BYPASS_STAFF_ID = "00000000-0000-0000-0000-000000000000";
@@ -798,6 +801,49 @@ export async function recordBookingFollowup(
   return { success: true };
 }
 
+/** Says why a therapist does not fit a booking, or null. It never stops the change. */
+async function describeTherapistConflict(
+  ctx: CrmActionContext,
+  booking: CrmBookingActionRow,
+  staffId: string,
+  changes: NonNullable<Parameters<typeof buildRecommendationContext>[1]>
+): Promise<string | null> {
+  const context = await buildRecommendationContext(booking.id, changes, {
+    supabase: ctx.supabase,
+    branchId: ctx.allowOwnerCrossBranch === false ? (ctx.me.branch_id ?? undefined) : undefined,
+  }).catch(() => null);
+  if (!context) return null;
+  const candidate = scoreTherapistCandidates(context).find((item) => item.staffId === staffId);
+  if (!candidate) return "The therapist is not listed for this service.";
+  return candidate.status === "unavailable"
+    ? (candidate.warnings[0] ?? "The therapist is not free at this time.")
+    : null;
+}
+
+/** Replaces the booking's open "needs checking" alert with the current state. */
+async function reportBookingReview(
+  booking: CrmBookingActionRow,
+  date: string,
+  startTime: string,
+  notes: string[]
+): Promise<void> {
+  await resolveNotificationsForEntity("booking", booking.id, "crm", "staff_availability_conflict");
+  if (notes.length === 0) return;
+  await createNotification({
+    branchId: booking.branch_id,
+    targetWorkspace: "crm",
+    type: "staff_availability_conflict",
+    title: "Booking saved, needs checking",
+    body: `${date} at ${startTime.slice(0, 5)}: ${notes.join(" ")}`,
+    entityType: "booking",
+    entityId: booking.id,
+    actionHref: `/crm/bookings?bookingId=${encodeURIComponent(booking.id)}`,
+    priority: "high",
+    requiresAction: true,
+    dedupeKey: `booking:${booking.id}:intake_review`,
+  });
+}
+
 export async function rescheduleBooking(
   ctx: CrmActionContext,
   rawInput: unknown
@@ -968,29 +1014,12 @@ export async function rescheduleBooking(
     }
   }
 
+  // CRM may move a booking anywhere. A contradicted rule is reported, never enforced;
+  // the optimizer re-checks both dates after the save.
+  const reviewNotes: string[] = [];
   if (scheduleChanged || staffChanged) {
-    const recommendationContext = await buildRecommendationContext(
-      booking.id,
-      {
-        booking_date: nextDate,
-        start_time: nextStartTime,
-        end_time: nextEndTime,
-      },
-      {
-        supabase: ctx.supabase,
-        throwOnError: ctx.allowOwnerCrossBranch === false,
-        branchId: ctx.allowOwnerCrossBranch === false ? ctx.me.branch_id : undefined,
-      }
-    );
-    if (!recommendationContext) {
-      return { success: false, error: "Could not verify staff availability for the new time." };
-    }
-
-    const scoredCandidates = scoreTherapistCandidates(recommendationContext);
-
     if (staffChanged && targetStaffId) {
-      const admin = createAdminClient();
-      const { data: staffData, error: staffError } = await admin
+      const { data: staffData, error: staffError } = await createAdminClient()
         .from("staff")
         .select("id, branch_id, full_name, is_active")
         .eq("id", targetStaffId)
@@ -1004,33 +1033,19 @@ export async function rescheduleBooking(
       ) {
         return { success: false, error: "Selected therapist is not available for this branch." };
       }
-
-      const candidate = scoredCandidates.find((c) => c.staffId === targetStaffId);
-      if (!candidate) {
-        return { success: false, error: "Selected therapist is not qualified for this service." };
-      }
-      if (candidate.status === "unavailable") {
-        return {
-          success: false,
-          error: candidate.warnings[0] ?? "Selected therapist is not available at this time.",
-        };
-      }
-    } else if (booking.staff_id) {
-      const currentTherapist = scoredCandidates.find(
-        (candidate) => candidate.staffId === booking.staff_id
-      );
-      if (!currentTherapist || currentTherapist.status === "unavailable") {
-        return {
-          success: false,
-          error:
-            currentTherapist?.warnings[0] ?? "Assigned therapist is not available at the new time.",
-        };
-      }
-    } else if (!scoredCandidates.some((candidate) => candidate.status !== "unavailable")) {
-      return { success: false, error: "No therapist is available at the new time." };
+    }
+    if (targetStaffId) {
+      const note = await describeTherapistConflict(ctx, booking, targetStaffId, {
+        booking_date: nextDate,
+        start_time: nextStartTime,
+        end_time: nextEndTime,
+      });
+      if (note) reviewNotes.push(note);
     }
   }
 
+  // Undefined keeps the room as it is; null saves the booking without one.
+  let nextResourceId: string | null | undefined = roomChanged ? targetResourceId : undefined;
   if (targetResourceId && !isHomeServiceBooking(booking) && (scheduleChanged || roomChanged)) {
     const admin = createAdminClient();
     const { data: resource, error: resourceError } = await admin
@@ -1051,11 +1066,7 @@ export async function rescheduleBooking(
       booking.service_id,
     ]);
     if (!isEligibleTreatmentResource(resource, eligibility)) {
-      return {
-        success: false,
-        error:
-          "The assigned room is not configured for this service. Choose an eligible room before saving the schedule change.",
-      };
+      reviewNotes.push("The room is not set up for this service.");
     }
 
     const resourceAvailable = await isResourceAvailable(
@@ -1069,12 +1080,8 @@ export async function rescheduleBooking(
       { throwOnError: ctx.allowOwnerCrossBranch === false }
     );
     if (!resourceAvailable) {
-      return {
-        success: false,
-        error: roomChanged
-          ? "The selected room is not available at this time."
-          : "The assigned room is not available at the new time.",
-      };
+      nextResourceId = null;
+      reviewNotes.push("The room is taken at this time, so no room is assigned yet.");
     }
   }
 
@@ -1234,7 +1241,6 @@ export async function rescheduleBooking(
     }
   }
 
-  const admin = createAdminClient();
   const updatePayload: Database["public"]["Tables"]["bookings"]["Update"] = {
     booking_date: nextDate,
     start_time: nextStartTime,
@@ -1242,21 +1248,13 @@ export async function rescheduleBooking(
     ...(staffChanged && targetStaffId
       ? { staff_id: targetStaffId, therapist_selection_source: "front_desk_selected" }
       : {}),
-    ...(roomChanged ? { resource_id: targetResourceId } : {}),
+    ...(nextResourceId !== undefined ? { resource_id: nextResourceId } : {}),
     metadata: updatedMetadata as Database["public"]["Tables"]["bookings"]["Update"]["metadata"],
   };
 
-  const { data: updatedRows, error } = await (
-    admin as unknown as {
-      rpc: (
-        name: string,
-        args: Record<string, unknown>
-      ) => Promise<{
-        data: { booking_id: string } | null;
-        error: { code?: string; message?: string } | null;
-      }>;
-    }
-  ).rpc("revise_crm_booking_atomic", {
+  const { data: updatedRows, error } = await saveDespiteConflict<{ booking_id: string }>(
+    "revise_crm_booking_atomic",
+    {
     p_actor_auth_user_id: ctx.authUserId,
     p_booking_id: booking.id,
     p_expected: {
@@ -1296,6 +1294,8 @@ export async function rescheduleBooking(
   }
 
   // The booking update and audit event were committed together by the revision RPC.
+
+  await reportBookingReview(booking, nextDate, nextStartTime, reviewNotes);
 
   const notifyStaff = shouldNotifyBookingStaff(booking);
   if (staffChanged) {
@@ -1406,7 +1406,7 @@ export async function rescheduleBooking(
       actorStaffId: actorId,
     });
   }
-  return { success: true };
+  return { success: true, ...(reviewNotes.length ? { warning: reviewNotes.join(" ") } : {}) };
 }
 
 export async function assignBookingTherapist(
@@ -1465,28 +1465,7 @@ export async function assignBookingTherapist(
     return { success: false, error: "Selected therapist is not available for this branch." };
   }
 
-  const recommendationContext = await buildRecommendationContext(
-    booking.id,
-    {},
-    {
-      supabase: ctx.supabase,
-      throwOnError: ctx.allowOwnerCrossBranch === false,
-      branchId: ctx.allowOwnerCrossBranch === false ? ctx.me.branch_id : undefined,
-    }
-  );
-  if (!recommendationContext) {
-    return { success: false, error: "Could not verify staff availability for this booking." };
-  }
-  const candidate = scoreTherapistCandidates(recommendationContext).find(
-    (item) => item.staffId === parsed.data.staffId
-  );
-  if (!candidate) {
-    return { success: false, error: "Selected therapist is not qualified for this service." };
-  }
-  if (candidate.status === "unavailable") {
-    const reason = candidate.warnings[0] ?? "Selected therapist is not available at this time.";
-    return { success: false, error: reason };
-  }
+  const reviewNote = await describeTherapistConflict(ctx, booking, parsed.data.staffId, {});
 
   const previousStaffId = booking.staff_id ?? null;
   const previousStaffName = firstRelation(booking.staff)?.full_name ?? "Unassigned";
@@ -1528,16 +1507,56 @@ export async function assignBookingTherapist(
         })
       : assignmentMetadata;
 
-  const { data: updatedRows, error } = await admin
+  const assignment = {
+    staff_id: parsed.data.staffId,
+    therapist_selection_source: "front_desk_selected",
+    metadata: nextMetadata as Database["public"]["Tables"]["bookings"]["Update"]["metadata"],
+  };
+  const direct = await admin
     .from("bookings")
-    .update({
-      staff_id: parsed.data.staffId,
-      therapist_selection_source: "front_desk_selected",
-      metadata: nextMetadata as Database["public"]["Tables"]["bookings"]["Update"]["metadata"],
-    })
+    .update(assignment)
     .eq("id", booking.id)
     .eq("branch_id", booking.branch_id)
     .select("id, branch_id, booking_date, start_time, delivery_type, type, staff_id");
+  let updatedRows = direct.data;
+  let error: { code?: string; message?: string } | null = direct.error;
+  if (isBookingConflict(error)) {
+    // A deliberate double booking goes through the audited revision function.
+    const revised = await saveDespiteConflict<{ booking_id: string }>(
+      "revise_crm_booking_atomic",
+      {
+        p_actor_auth_user_id: ctx.authUserId,
+        p_booking_id: booking.id,
+        p_expected: {
+          booking_date: booking.booking_date,
+          start_time: booking.start_time,
+          end_time: booking.end_time,
+          staff_id: booking.staff_id ?? null,
+          resource_id: booking.resource_id,
+          status: booking.status,
+          booking_progress_status: booking.booking_progress_status,
+          metadata: booking.metadata,
+          driver_id: booking.driver_id ?? null,
+          payment_status: booking.payment_status,
+        },
+        p_patch: assignment,
+      }
+    );
+    error = revised.error;
+    if (!error && revised.data?.booking_id) {
+      updatedRows = [
+        {
+          id: booking.id,
+          branch_id: booking.branch_id,
+          booking_date: booking.booking_date,
+          start_time: booking.start_time,
+          delivery_type: booking.delivery_type ?? "in_spa",
+          type: booking.type ?? "walkin",
+          staff_id: parsed.data.staffId,
+        },
+      ];
+    }
+  }
 
   if (error)
     return {
@@ -1568,6 +1587,13 @@ export async function assignBookingTherapist(
     result: "staff_reassigned",
     toStatus: booking.status,
   });
+
+  await reportBookingReview(
+    booking,
+    booking.booking_date,
+    booking.start_time,
+    reviewNote ? [reviewNote] : []
+  );
 
   // Notify newly assigned therapist
   if (parsed.data.staffId !== previousStaffId && shouldNotifyBookingStaff(booking)) {
@@ -1630,7 +1656,7 @@ export async function assignBookingTherapist(
     reason: "therapist_assigned",
     actorStaffId: actorId,
   });
-  return { success: true };
+  return { success: true, ...(reviewNote ? { warning: reviewNote } : {}) };
 }
 
 export async function updateBookingNotes(
@@ -2127,16 +2153,10 @@ export async function confirmCrmBooking(
 
   if (booking.order_id && booking.type === "online") {
     const admin = createAdminClient();
-    const atomicAdmin = admin as unknown as {
-      rpc: (
-        name: "confirm_online_booking_order_atomic",
-        args: { p_booking_id: string; p_branch_id: string }
-      ) => Promise<{
-        data: { ok: boolean; changed_ids: string[] } | null;
-        error: { message: string; details?: string | null } | null;
-      }>;
-    };
-    const { data, error } = await atomicAdmin.rpc("confirm_online_booking_order_atomic", {
+    const { data, error, overrodeConflict } = await saveDespiteConflict<{
+      ok: boolean;
+      changed_ids: string[];
+    }>("confirm_online_booking_order_atomic", {
       p_booking_id: booking.id,
       p_branch_id: booking.branch_id,
     });
@@ -2151,6 +2171,11 @@ export async function confirmCrmBooking(
         success: false,
         error: onlineConfirmationErrorMessage(error),
       };
+    }
+    if (overrodeConflict) {
+      await reportBookingReview(booking, booking.booking_date, booking.start_time, [
+        "Confirmed although the therapist or room is not free. Check the assignment.",
+      ]);
     }
     for (const id of data.changed_ids) {
       await annotateLatestBookingEvent({

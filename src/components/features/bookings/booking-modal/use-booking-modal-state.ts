@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { rescheduleBookingAction } from "@/app/(dashboard)/crm/bookings/actions";
@@ -346,7 +346,6 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
     revision: props.pendingRequest?.revision ?? 0,
   });
   const [pendingSaveMessage, setPendingSaveMessage] = useState("");
-  const [slotChecking, setSlotChecking] = useState(false);
 
   const submissionKey = useRef<{ fingerprint: string; key: string } | null>(null);
   const [unresolvedSubmission, setUnresolvedSubmission] =
@@ -1845,22 +1844,6 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
   }
 
   const currentDraftFingerprint = JSON.stringify(buildBookingInputDraft());
-  const availabilityDraftFingerprint = JSON.stringify([
-    currentDraftFingerprint,
-    guestSelectedStaffIds,
-    rescheduleBookingId,
-    rescheduleOrderId,
-    loadingCustomerIdentity,
-  ]);
-
-  const committedAvailabilityDraft = useRef<string | null>(null);
-  useLayoutEffect(() => {
-    committedAvailabilityDraft.current = availabilityDraftFingerprint;
-    return () => {
-      committedAvailabilityDraft.current = null;
-    };
-  }, [availabilityDraftFingerprint]);
-
   const isDraftModifiedSinceSubmission = Boolean(
     unresolvedSubmission && unresolvedSubmission.fingerprint !== currentDraftFingerprint
   );
@@ -1991,7 +1974,7 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
   }
 
   async function submitOnce() {
-    if (isSaving || slotChecking || loadingCustomerIdentity || isDraftModifiedSinceSubmission) {
+    if (isSaving || loadingCustomerIdentity || isDraftModifiedSinceSubmission) {
       mutationInFlight.current = false;
       return;
     }
@@ -2040,127 +2023,6 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
         );
         return;
       }
-    }
-
-    if (!allowPastStartTime && !groupBooking) {
-      setSlotChecking(true);
-      let availability: CrmAvailabilityResponse;
-      try {
-        availability = await fetchCrmAvailability(date, time, staffId || null);
-      } catch {
-        setSlotChecking(false);
-        const message = "Unable to check CRM availability. Choose another time or try again.";
-        setFieldErrors((current) => ({ ...current, time: message }));
-        setFormError(message);
-        setFormDiagnostic({
-          title: "Availability check failed",
-          message,
-          field: "time",
-          correctiveAction: "Check your network connection and select another time or try again.",
-          retrySafety: "safe",
-        });
-        return;
-      }
-      setSlotChecking(false);
-      if (!availability.available) {
-        const message = availability.message ?? NO_SCHEDULED_THERAPIST_MESSAGE;
-        setFieldErrors((current) => ({ ...current, time: message }));
-        setFormError(message);
-        setFormDiagnostic({
-          title: "Time slot unavailable",
-          message,
-          field: "time",
-          correctiveAction: "Choose another available time or select a different therapist.",
-          retrySafety: "safe",
-        });
-        return;
-      }
-    } else if (!allowPastStartTime && groupBooking) {
-      setSlotChecking(true);
-      try {
-        const guestResults = await Promise.all(
-          confirmationGuests.map(async (attendee) => {
-            const idx=attendeeDrafts.findIndex((guest)=>guest.id===attendee.id);
-            const attendeeStaffId =
-              idx === 0 ? staffId || undefined : guestSelectedStaffIds[attendee.id] || undefined;
-            const res = await requestCrmAvailability({
-              branchId,
-              serviceIds: attendee.serviceIds,
-              serviceLines: attendee.serviceIds.map((serviceId) => ({
-                serviceId,
-                requestedDurationMinutes:
-                  lineQuotes[`${attendee.id}:${serviceId}`]?.selectedDurationMinutes ??
-                  savedLineRequests[`${attendee.id}:${serviceId}`]?.requestedDurationMinutes,
-                expectedQuoteVersion:
-                  lineQuotes[`${attendee.id}:${serviceId}`]?.quoteVersion ??
-                  savedLineRequests[`${attendee.id}:${serviceId}`]?.expectedQuoteVersion ??
-                  services.find((service) => service.id === serviceId)?.quoteVersion,
-              })),
-              date,
-              time: guestStartTimes[attendee.id] || time,
-              staffId: attendeeStaffId,
-              excludeBookingId: rescheduleBookingId || undefined,
-              bookingMode: mode,
-              deliveryType: isHomeService ? "home_service" : "in_spa",
-              allowPastStartTime: !isReschedule && allowPastStartTime,
-            });
-            return { attendee, idx, res };
-          })
-        );
-        const unavailableGuest = guestResults.find((item) => !item.res.available);
-        if (unavailableGuest) {
-          const guestLabel =
-            unavailableGuest.attendee.name?.trim() ||
-            (unavailableGuest.idx === 0 ? "Organizer" : `Guest ${unavailableGuest.idx + 1}`);
-          const message =
-            unavailableGuest.res.message ??
-            `${guestLabel}'s selected services are not available at this time.`;
-          setFieldErrors((current) => ({ ...current, time: message }));
-          setFormError(message);
-          setFormDiagnostic({
-            title: "Group slot unavailable",
-            message,
-            field: "time",
-            guestIndex: unavailableGuest.idx,
-            guestName: guestLabel,
-            correctiveAction: "Choose another time or adjust services for each guest.",
-            retrySafety: "safe",
-          });
-          setSlotChecking(false);
-          return;
-        }
-      } catch {
-        setSlotChecking(false);
-        const message = "Unable to check group CRM availability. Choose another time or try again.";
-        setFieldErrors((current) => ({ ...current, time: message }));
-        setFormError(message);
-        setFormDiagnostic({
-          title: "Availability check failed",
-          message,
-          field: "time",
-          correctiveAction: "Check your network connection and try again.",
-          retrySafety: "safe",
-        });
-        return;
-      }
-      setSlotChecking(false);
-    }
-
-    // Abort if form closed or draft changed during async availability check
-    if (committedAvailabilityDraft.current === null) return;
-    if (committedAvailabilityDraft.current !== availabilityDraftFingerprint) {
-      const message =
-        "Booking details changed while checking availability. Review your changes and press Save again.";
-      setFormError(message);
-      setFormDiagnostic({
-        title: "Booking details changed",
-        message,
-        field: "general",
-        correctiveAction:
-          "Review the updated booking details and press Save to check availability again.",
-        retrySafety: "safe",
-      });
-      return;
     }
 
     setIsSaving(true);
@@ -2254,15 +2116,6 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
       }
 
       if (pendingDriverRetry) return;
-
-      if (isHomeService && driverId && selectedDriverUnavailable) {
-        const conflictMsg =
-          selectedDriverRec?.warnings[0] ??
-          "Selected driver has a schedule or transport conflict for this time. Choose another driver or Assign later.";
-        setFieldErrors((current) => ({ ...current, driverId: conflictMsg }));
-        setFormError(conflictMsg);
-        return;
-      }
 
       const bookingInput = buildBookingInputDraft();
       const fingerprint = currentDraftFingerprint;
@@ -2690,7 +2543,6 @@ export function useBookingModalState(props: CrmBookingWorkspaceProps) {
     formError,
     formDiagnostic,
     isSaving,
-    slotChecking,
     unresolvedSubmission,
     isDraftModifiedSinceSubmission,
     pendingDriverRetry,

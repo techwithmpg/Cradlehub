@@ -271,7 +271,7 @@ describe("OPS01 Pass 1 Modal, Sync & Settlement Regression Suite", () => {
 
   afterEach(cleanup);
 
-  it("OPS01-D03: useWorkspaceGeneration.patchData does NOT markClean when updater returns current unchanged", () => {
+  it("OPS01-D03: patchData never cancels a refresh that another change still needs", () => {
     const store = createWorkspaceGenerationStore();
     store.setActive("crm-bookings");
 
@@ -315,8 +315,7 @@ describe("OPS01 Pass 1 Modal, Sync & Settlement Regression Suite", () => {
     expect(store.getSnapshot("crm-bookings").isDirty).toBe(true);
 
     fireEvent.click(screen.getByRole("button", { name: "Mutating Patch" }));
-    expect(markCleanSpy).toHaveBeenCalledWith("crm-bookings");
-    expect(store.getSnapshot("crm-bookings").isDirty).toBe(false);
+    expect(markCleanSpy).not.toHaveBeenCalled();
   });
 
   it("OPS01-D04: order-backed bookings in CradleFlowCheckoutDialog and BookingDetailsModal route to Cash Flow financial entry without calling paymentAction", async () => {
@@ -771,6 +770,12 @@ describe("OPS01 Pass 1 Modal, Sync & Settlement Regression Suite", () => {
     const dateInput = screen.getByDisplayValue("2099-12-20") as HTMLInputElement;
     fireEvent.change(dateInput, { target: { value: "2099-12-21" } });
 
+    // The background check leaves out the booking being moved.
+    await waitFor(() =>
+      expect(mocks.fetch.mock.calls.some(([, init]) =>
+        String((init as RequestInit)?.body ?? "").includes(BOOKING_ID)
+      )).toBe(true)
+    );
     fireEvent.click(screen.getByRole("button", { name: /Save/i }));
 
     await waitFor(() => {

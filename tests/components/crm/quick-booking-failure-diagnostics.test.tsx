@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React from "react";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -302,101 +302,14 @@ describe("QuickBookingForm Failure Diagnostics & Form State Retention", () => {
     expect(card.textContent).toContain("Open a cash drawer session in Cash Flow");
   });
 
-  it("does not submit obsolete booking details when the draft changes during availability checking", async () => {
-    let resolveAvailability!: (value: unknown) => void;
-
-    mocks.createBooking.mockResolvedValue({
-      ok: true,
-      bookingId: "booking-1",
-    });
-
+  it("books straight away without waiting for an availability check", async () => {
+    mocks.createBooking.mockResolvedValue({ ok: true, bookingId: "booking-1" });
+    mocks.fetch.mockImplementation(() => new Promise(() => {}));
     render(<QuickBookingForm {...baseProps} />);
-
-    mocks.fetch.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          resolveAvailability = resolve;
-        })
-    );
-
     fireEvent.click(
       screen.getByRole("button", { name: /^(Confirm booking|Confirm \d+ guest\(s\)|Save Booking)$/i })
     );
-
-    expect(
-      await screen.findByRole("button", { name: "Checking…" })
-    ).toBeTruthy();
-
-    fireEvent.change(screen.getByRole("textbox", { name: "Phone" }), {
-      target: { value: "09179876543" },
-    });
-
-    await act(async () => {
-      resolveAvailability({
-        ok: true,
-        json: async () => ({
-          available: true,
-          providers: [],
-          slots: [],
-        }),
-      });
-    });
-
-    expect(mocks.createBooking).not.toHaveBeenCalled();
-
-    expect(
-      screen.getByTestId("crm-booking-failure-card").textContent
-    ).toContain("Booking details changed");
-
-    expect(screen.getByDisplayValue("09179876543")).toBeTruthy();
-
-    fireEvent.click(
-      screen.getByRole("button", { name: /^(Confirm booking|Confirm \d+ guest\(s\)|Save Booking)$/i })
-    );
-
-    await waitFor(() =>
-      expect(mocks.createBooking).toHaveBeenCalledOnce()
-    );
-
-    expect(mocks.createBooking.mock.calls[0]?.[0].phone).toBe(
-      "09179876543"
-    );
-  });
-
-  it("does not create a booking after the form closes during availability checking", async () => {
-    let resolveAvailability!: (value: unknown) => void;
-
-    const view = render(<QuickBookingForm {...baseProps} />);
-
-    mocks.fetch.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          resolveAvailability = resolve;
-        })
-    );
-
-    fireEvent.click(
-      screen.getByRole("button", { name: /^(Confirm booking|Confirm \d+ guest\(s\)|Save Booking)$/i })
-    );
-
-    expect(
-      await screen.findByRole("button", { name: "Checking…" })
-    ).toBeTruthy();
-
-    view.unmount();
-
-    await act(async () => {
-      resolveAvailability({
-        ok: true,
-        json: async () => ({
-          available: true,
-          providers: [],
-          slots: [],
-        }),
-      });
-    });
-
-    expect(mocks.createBooking).not.toHaveBeenCalled();
+    await waitFor(() => expect(mocks.createBooking).toHaveBeenCalledOnce());
   });
 
   it("displays persistent diagnostic card on client validation failure near Save button without clearing input", async () => {

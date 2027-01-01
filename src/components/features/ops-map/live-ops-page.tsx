@@ -4,6 +4,9 @@ import { useEffect, useState, useCallback, useRef } from "react";
 import dynamic from "next/dynamic";
 import { getActiveTripsForOpsMap } from "@/lib/actions/live-ops-actions";
 import type { ActiveTripData } from "@/lib/actions/live-ops-actions";
+import { createClient } from "@/lib/supabase/client";
+import { crmOpsChannel, DRIVER_MOVED_EVENT } from "@/lib/realtime/driver-movement";
+import { startLiveRefresh } from "@/lib/realtime/live-refresh";
 import { OpsTripList } from "./ops-trip-list";
 
 const OpsMap = dynamic(() => import("./ops-map").then((m) => m.OpsMap), {
@@ -27,9 +30,8 @@ const OpsMap = dynamic(() => import("./ops-map").then((m) => m.OpsMap), {
   ),
 });
 
-const POLL_INTERVAL_MS = 30_000;
-
 export type LiveOpsPageProps = {
+  branchId: string | null;
   branchName: string;
   todayLabel: string;
   initialTrips: ActiveTripData[];
@@ -37,6 +39,7 @@ export type LiveOpsPageProps = {
 };
 
 export function LiveOpsPage({
+  branchId,
   branchName,
   todayLabel,
   initialTrips,
@@ -62,11 +65,36 @@ export function LiveOpsPage({
   }, []);
 
   useEffect(() => {
-    const interval = setInterval(() => {
-      if (document.visibilityState === "visible") void refresh();
-    }, POLL_INTERVAL_MS);
-    return () => clearInterval(interval);
-  }, [refresh]);
+    // Trips and driver positions arrive as events; it checks by itself only while offline.
+    const live = startLiveRefresh({ refresh: () => void refresh() });
+    if (!branchId) return live.stop;
+    const supabase = createClient();
+    const joined = { changes: false, movement: false };
+    const report = (name: keyof typeof joined, status: string) => {
+      joined[name] = status === "SUBSCRIBED";
+      if (!joined[name]) live.setConnected(false);
+      else if (joined.changes && joined.movement) live.setConnected(true);
+    };
+    const filter = `branch_id=eq.${branchId}`;
+    const changes = supabase
+      .channel(`manager-live-ops:${branchId}`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "bookings", filter }, live.changed)
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "staff_location_snapshots", filter },
+        live.changed
+      )
+      .subscribe((status) => report("changes", status));
+    const movement = supabase
+      .channel(crmOpsChannel(branchId))
+      .on("broadcast", { event: DRIVER_MOVED_EVENT }, live.changed)
+      .subscribe((status) => report("movement", status));
+    return () => {
+      live.stop();
+      void supabase.removeChannel(changes);
+      void supabase.removeChannel(movement);
+    };
+  }, [branchId, refresh]);
 
   const withLocation = trips.filter((t) => t.location !== null).length;
   const noLocation = trips.length - withLocation;
@@ -183,7 +211,7 @@ export function LiveOpsPage({
           textAlign: "center",
         }}
       >
-        Auto-refreshes every 30 s · Branch-scoped · Internal use only
+        Updates live · Branch-scoped · Internal use only
       </p>
     </div>
   );

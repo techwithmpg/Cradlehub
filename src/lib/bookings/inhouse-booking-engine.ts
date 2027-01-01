@@ -52,6 +52,7 @@ import {
   ServiceLineQuoteError,
   toServiceLineCommercialSnapshot,
 } from "@/lib/services/service-line-quote";
+import { saveDespiteConflict } from "@/lib/bookings/despite-conflict";
 import { assignHomeServiceDriver } from "@/lib/home-service/dispatch-operations";
 import {
   evaluateDriverEligibilityForWindow,
@@ -636,7 +637,20 @@ export async function executeInhouseBookingCreation(
       startTime,
     });
 
-    if (!rulesCheck.ok && !(d.allowPastStartTime && rulesCheck.code === "OPERATING_HOURS_VIOLATION")) {
+    // CRM intake takes any booking. A contradicted rule is reported, not enforced;
+    // only a date that has already passed is refused, because it is almost always a typo.
+    const intakeWarnings: string[] = [];
+    if (!rulesCheck.ok && rulesCheck.code !== "PAST_DATE") {
+      if (!d.allowPastStartTime) {
+        intakeWarnings.push(
+          rulesCheck.code === "OPERATING_HOURS_VIOLATION"
+            ? "This time is outside the branch's booking hours."
+            : rulesCheck.code === "ADVANCE_LIMIT_EXCEEDED"
+              ? "This date is further ahead than the branch normally accepts."
+              : rulesCheck.message
+        );
+      }
+    } else if (!rulesCheck.ok) {
       console.error("[CRM_BOOKING] branch rules failed", { ...logContext, rulesCheck });
       const isPast = rulesCheck.code === "PAST_DATE" || rulesCheck.message.includes("passed");
       return {
@@ -754,7 +768,37 @@ export async function executeInhouseBookingCreation(
           return assignment.staffId;
         });
       } catch (groupAllocErr) {
-        if (!d.allowPastStartTime) throw groupAllocErr;
+        if (!d.allowPastStartTime) {
+          // Nobody fits every rule, so give each guest the best remaining therapist.
+          const used = new Set<string>();
+          attendeeStaffIds = [];
+          for (const [index, attendee] of attendees.entries()) {
+            const requested = d.attendees?.[index]?.staffId ?? (index === 0 ? d.staffId : undefined);
+            const { providers } = await resolveExactCrmBookingTime({
+              branchId: resolvedBranchId,
+              serviceIds: attendee.serviceIds,
+              selectedDurationMinutes: attendeeQuotes[index]!.map(
+                (quote) => quote.selectedDurationMinutes
+              ),
+              date: d.date,
+              startTime: attendeeStartTimes[index]!,
+              bookingMode: crmBookingMode,
+              deliveryType,
+              openIntake: true,
+            });
+            const chosen =
+              providers.find((provider) => provider.staffId === requested) ??
+              providers.find((provider) => !used.has(provider.staffId)) ??
+              providers[0];
+            if (!chosen) throw groupAllocErr;
+            if (used.has(chosen.staffId)) {
+              intakeWarnings.push(`${chosen.nickname || chosen.fullName} is assigned to more than one guest.`);
+            }
+            if (chosen.intakeIssue && chosen.warning) intakeWarnings.push(chosen.warning);
+            used.add(chosen.staffId);
+            attendeeStaffIds.push(chosen.staffId);
+          }
+        } else {
         const { data: branchStaffRows } = await admin
           .from("staff")
           .select("id")
@@ -768,6 +812,7 @@ export async function executeInhouseBookingCreation(
           return explicit ?? fallbackPool[index % Math.max(1, fallbackPool.length)] ?? "";
         });
         if (attendeeStaffIds.some((id) => !id)) throw groupAllocErr;
+        }
       }
       availabilityWarning = requiresManualArrangement
         ? "Manual arrangement required: confirm every participant, provider, room, and time before finalizing."
@@ -783,6 +828,7 @@ export async function executeInhouseBookingCreation(
         deliveryType,
         staffId: d.staffId,
         allowPastStartTime: Boolean(d.allowPastStartTime),
+        openIntake: !d.allowPastStartTime,
         travelBufferMins:
           deliveryType === "home_service"
             ? (d.travelBufferMins ?? rulesCheck.rules.travelBufferMins)
@@ -889,6 +935,9 @@ export async function executeInhouseBookingCreation(
           };
         }
         attendeeStaffIds = [selectedExactProvider.staffId];
+        if (selectedExactProvider.intakeIssue && selectedExactProvider.warning) {
+          intakeWarnings.push(selectedExactProvider.warning);
+        }
       }
       availabilityWarning =
         Array.from(
@@ -1092,17 +1141,11 @@ export async function executeInhouseBookingCreation(
       });
 
       if (!driverEligibility.eligible) {
-        return {
-          ok: false,
-          code: driverEligibility.code,
-          title: driverEligibility.statusLabel,
-          message:
-            driverEligibility.reason ??
-            "Selected driver is not eligible for this home-service booking window.",
-          field: "driverId",
-          correctiveAction: "Choose another eligible driver or choose 'Assign driver later'.",
-          retrySafety: "safe",
-        };
+        // Save without a driver and raise the usual "driver needed" alert in Dispatch.
+        d.driverId = null;
+        automaticDriverQueue = [];
+        automaticDriverWarning =
+          driverEligibility.reason ?? "The selected driver is not free for this booking.";
       }
     }
 
@@ -1128,21 +1171,11 @@ export async function executeInhouseBookingCreation(
         : attendee.serviceIds
             .map((id) => durationServiceById.get(id)?.name ?? "service")
             .join(" and ");
-      return {
-        ok: false,
-        code: unconfiguredServiceId ? "RESOURCE_NOT_CONFIGURED" : "RESOURCE_INCOMPATIBLE",
-        title: "No compatible treatment room",
-        message: unconfiguredServiceId
-          ? `No compatible treatment room is configured for ${serviceName} (${attendee.name}).`
-          : `No single treatment room supports every selected service for ${attendee.name}.`,
-        guestIndex: unconfiguredGuestIndex,
-        guestName: attendee.name,
-        serviceName,
-        field: "resourceId",
-        correctiveAction:
-          "Ask a manager to configure an eligible treatment room or change the service selection.",
-        retrySafety: "do_not_retry",
-      };
+      intakeWarnings.push(
+        unconfiguredServiceId
+          ? `No room is set up for ${serviceName} (${attendee.name}).`
+          : `No single room supports every service for ${attendee.name}.`
+      );
     }
 
     // The single-person room path remains unchanged; groups reserve capacity per attendee.
@@ -1171,12 +1204,17 @@ export async function executeInhouseBookingCreation(
         preferredResourceIdsByWindow: attendees.map((_, index) => d.attendees?.[index]?.resourceId),
       });
       if (!allocated) {
-        attendeeResourceIds = attendees.map(
-          (_, index) =>
-            d.attendees?.[index]?.resourceId ??
-            attendeeResourceEligibility[index]?.resourceIds[0] ??
-            null
+        // Not enough space for everyone: save the group and leave rooms to be arranged.
+        attendeeResourceIds = attendees.map((_, index) =>
+          d.allowPastStartTime
+            ? (d.attendees?.[index]?.resourceId ??
+              attendeeResourceEligibility[index]?.resourceIds[0] ??
+              null)
+            : null
         );
+        if (!d.allowPastStartTime) {
+          intakeWarnings.push("There are not enough free rooms for this group at this time.");
+        }
       } else {
         attendeeResourceIds = allocated;
       }
@@ -1207,6 +1245,9 @@ export async function executeInhouseBookingCreation(
         resolvedResourceId = d.allowPastStartTime
           ? (attendeeResourceEligibility[0]?.resourceIds[0] ?? null)
           : null;
+        if (!resolvedResourceId && unconfiguredGuestIndex === -1) {
+          intakeWarnings.push("No room is free at this time, so no room is assigned yet.");
+        }
       }
     }
 
@@ -1274,16 +1315,7 @@ export async function executeInhouseBookingCreation(
       }
       const eligibility = attendeeResourceEligibility[0];
       if (eligibility && !isEligibleTreatmentResource(selectedResource, eligibility)) {
-        return {
-          ok: false,
-          code: "RESOURCE_INCOMPATIBLE",
-          title: "Room does not support this service",
-          message: "The selected treatment room is not configured for this service.",
-          field: "resourceId",
-          correctiveAction:
-            "Choose an eligible room or ask a manager to update room configuration.",
-          retrySafety: "safe",
-        };
+        intakeWarnings.push(`${selectedResource.name} is not set up for this service.`);
       }
     }
 
@@ -1296,19 +1328,9 @@ export async function executeInhouseBookingCreation(
         endTime: combinedEndTime,
       });
       if (!isAvailable && !d.allowPastStartTime) {
-        console.error("[CRM_BOOKING] manual room unavailable", {
-          ...logContext,
-          resourceId: d.resourceId,
-        });
-        return {
-          ok: false,
-          code: "RESOURCE_UNAVAILABLE",
-          title: "Treatment room occupied",
-          message: "The selected room is unavailable.",
-          field: "resourceId",
-          correctiveAction: "Select Automatic room assignment or choose another room.",
-          retrySafety: "safe",
-        };
+        resolvedResourceId = null;
+        resolvedResourceBedId = null;
+        intakeWarnings.push("The selected room is taken at this time, so no room is assigned yet.");
       }
     }
     if (!groupBooking) attendeeResourceIds = [resolvedResourceId];
@@ -1522,24 +1544,15 @@ export async function executeInhouseBookingCreation(
         driverCapacity: branchRules.homeServiceDriverCapacity,
       });
 
-      if (dispatchResult.conflict === "hard") {
-        return {
-          ok: false,
-          code: "DISPATCH_CONFLICT",
-          title: "Home service dispatch conflict",
-          message: dispatchResult.message,
-          field: "time",
-          correctiveAction: "Select another start time to allow sufficient driver travel buffer.",
-          retrySafety: "safe",
-        };
-      }
+      const dispatchConflict = dispatchResult.conflict !== "none";
+      if (dispatchResult.conflict === "hard") intakeWarnings.push(dispatchResult.message);
 
       dispatchData = {
         needs_location_review:
           dispatchResult.conflict === "warning" ? dispatchResult.needs_location_review : false,
         travel_minutes_estimate: null,
         driver_capacity_checked: true,
-        dispatch_warning: dispatchResult.conflict === "warning" ? dispatchResult.message : null,
+        dispatch_warning: dispatchConflict ? dispatchResult.message : null,
       } satisfies { [key: string]: Json | undefined };
     }
 
@@ -1725,25 +1738,19 @@ export async function executeInhouseBookingCreation(
           })) ?? null,
       },
     };
-    const { data: atomicData, error: atomicError } = await (
-      admin as unknown as {
-        rpc: (
-          name: string,
-          args: Record<string, unknown>
-        ) => Promise<{
-          data: {
-            service_line_ids?: string[];
-            attendee_ids?: string[];
-            order_id?: string;
-            order_number?: string;
-            idempotency_status?: string;
-            remaining_attendee_ids?: string[];
-            request_revision?: number;
-          } | null;
-          error: { message: string; code?: string } | null;
-        }>;
-      }
-    ).rpc(
+    const {
+      data: atomicData,
+      error: atomicError,
+      overrodeConflict,
+    } = await saveDespiteConflict<{
+      service_line_ids?: string[];
+      attendee_ids?: string[];
+      order_id?: string;
+      order_number?: string;
+      idempotency_status?: string;
+      remaining_attendee_ids?: string[];
+      request_revision?: number;
+    }>(
       d.pendingRequestId
         ? "confirm_crm_booking_request_atomic"
         : "create_inhouse_order_with_payment_atomic",
@@ -1753,12 +1760,19 @@ export async function executeInhouseBookingCreation(
           ? {
               p_request_id: d.pendingRequestId,
               p_request_revision: d.pendingRequestRevision,
-            p_request_payload: pendingRequestPayload,
-            p_confirm_attendee_ids: d.confirmAttendeeIds ?? null,
+              p_request_payload: pendingRequestPayload,
+              p_confirm_attendee_ids: d.confirmAttendeeIds ?? null,
             }
           : {}),
       }
     );
+    if (overrodeConflict) {
+      logBusinessEvent("booking.crm.saved_despite_conflict", {
+        branchId: resolvedBranchId,
+        bookingIds: atomicData?.service_line_ids,
+        actorId: staff?.id ?? operator.authUserId,
+      });
+    }
     if (atomicError || !atomicData?.service_line_ids?.length) {
       const message = atomicError?.message ?? "Atomic booking creation returned no service lines";
       if (/REQUEST_(REVISION_CONFLICT|ALREADY_CONFIRMED|CANCELLED|FORBIDDEN)/.test(message)) {
@@ -1801,8 +1815,8 @@ export async function executeInhouseBookingCreation(
       let retrySafety: BookingFailureDiagnostics["retrySafety"] = "verify_first";
 
       if (code === "BOOKING_STAFF_TIME_CONFLICT") {
-        title = "Therapist booked concurrently";
-        displayMessage = "The selected therapist was just reserved by another booking during save.";
+        title = "Therapist already booked";
+        displayMessage = "This therapist already has a booking at that time.";
         field = "staffId";
         correctiveAction = "Choose another therapist or select a different start time.";
         retrySafety = "safe";
@@ -2044,6 +2058,31 @@ export async function executeInhouseBookingCreation(
       );
     }
 
+    const savedWarning =
+      [
+        availabilityWarning,
+        ...new Set(intakeWarnings.filter((text) => !availabilityWarning?.includes(text))),
+      ]
+        .filter(Boolean)
+        .join(" ") || undefined;
+    if (!isReplay && intakeWarnings.length > 0) {
+      notificationJobs.push(
+        createNotification({
+          branchId: resolvedBranchId,
+          targetWorkspace: "crm",
+          type: "staff_availability_conflict",
+          title: `Booking saved, needs checking — ${d.fullName}`,
+          body: `${d.date} at ${startTime.slice(0, 5)}: ${[...new Set(intakeWarnings)].join(" ")}`,
+          entityType: "booking",
+          entityId: insertedIds[0],
+          actionHref: `/crm/bookings?bookingId=${encodeURIComponent(insertedIds[0]!)}`,
+          priority: "high",
+          requiresAction: true,
+          dedupeKey: `booking:${insertedIds[0]}:intake_review`,
+        })
+      );
+    }
+
     // Notifications are best-effort and non-blocking; do not delay booking confirmation response
     if (notificationJobs.length > 0) {
       void Promise.all(notificationJobs).catch((notifyErr) => {
@@ -2232,7 +2271,7 @@ export async function executeInhouseBookingCreation(
       requestRevision: atomicData.request_revision,
       serviceCount: insertedIds.length,
       attendeeCount: attendees.length,
-      warning: [availabilityWarning,atomicData.remaining_attendee_ids?.length ? `${atomicData.remaining_attendee_ids.length} guest(s) remain on the pending request. This order and payment cover only the confirmed selection.` : null].filter(Boolean).join(" ")||undefined,
+      warning: [savedWarning,atomicData.remaining_attendee_ids?.length ? `${atomicData.remaining_attendee_ids.length} guest(s) remain on the pending request. This order and payment cover only the confirmed selection.` : null].filter(Boolean).join(" ")||undefined,
       driverId: assignedDriverId,
       driverAssignmentStatus,
       driverAssignmentError,

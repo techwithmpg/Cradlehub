@@ -61,6 +61,7 @@ vi.mock("@/lib/engine/availability", async (importOriginal) => {
   };
 });
 vi.mock("@/lib/home-service/distance-service", () => ({
+  buildHomeServicePricingBreakdown: vi.fn(() => ({})),
   calculateHomeServiceDistanceQuote: vi.fn(),
 }));
 vi.mock("@/lib/bookings/dispatch-conflict", () => ({
@@ -74,6 +75,7 @@ vi.mock("@/lib/bookings/revalidate-booking-surfaces", () => ({
 }));
 
 import { executeInhouseBookingCreation, type InhouseBookingOperator } from "@/lib/bookings/inhouse-booking-engine";
+import { createNotification } from "@/lib/notifications/create";
 import { assignTherapistsForOrder, GroupTherapistAllocationError } from "@/lib/engine/availability";
 import { resolveExactCrmBookingTime } from "@/lib/engine/exact-crm-booking-time";
 import { allocateResourcesForAttendees, autoAssignBookingResource, isResourceAvailable } from "@/lib/engine/resource-availability";
@@ -108,6 +110,7 @@ const operator: InhouseBookingOperator = {
 describe("CRM Booking Creation Diagnostics & Structured Feedback Contract", () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    vi.mocked(createNotification).mockResolvedValue(undefined as never);
 
     vi.mocked(getBranchBookingRulesOrDefault).mockResolvedValue({
       homeServiceDriverCapacity: 1,
@@ -156,7 +159,7 @@ describe("CRM Booking Creation Diagnostics & Structured Feedback Contract", () =
     } as unknown as Awaited<ReturnType<typeof validateBookingAgainstBranchRules>>);
     vi.mocked(resolveExactCrmBookingTime).mockResolvedValue({
       available: true,
-      providers: [{ staffId: staffId1, selectable: true }],
+      providers: [{ staffId: staffId1, fullName: "Ana", selectable: true }],
     } as unknown as Awaited<ReturnType<typeof resolveExactCrmBookingTime>>);
     vi.mocked(isResourceAvailable).mockResolvedValue(true);
     vi.mocked(allocateResourcesForAttendees).mockImplementation(async ({ windows }: { windows: unknown[] }) =>
@@ -216,14 +219,17 @@ describe("CRM Booking Creation Diagnostics & Structured Feedback Contract", () =
         };
         return { select: vi.fn().mockReturnValue(queryObj) };
       }),
-      rpc: rpc.mockImplementation(async (name: string) => {
+      rpc: rpc.mockImplementation(async (
+        name: string,
+        args: { p_service_lines?: unknown[]; p_attendees?: unknown[] } = {}
+      ) => {
         if (name === "upsert_customer") {
           return { data: customerId, error: null };
         }
         return {
           data: {
-            service_line_ids: ["line-1"],
-            attendee_ids: ["att-1"],
+            service_line_ids: args.p_service_lines?.map((_, index) => `line-${index + 1}`) ?? ["line-1"],
+            attendee_ids: args.p_attendees?.map((_, index) => `att-${index + 1}`) ?? ["att-1"],
             order_id: "order-1",
             order_number: "ORD-1",
             idempotency_status: "created",
@@ -235,7 +241,7 @@ describe("CRM Booking Creation Diagnostics & Structured Feedback Contract", () =
   });
 
   describe("A & B. Therapist Qualification, Availability & Group Contention", () => {
-    it("reports specific guest attribution when an individual attendee has no qualified therapist", async () => {
+    it("saves a group when no therapist fits one guest, and says so", async () => {
       vi.mocked(assignTherapistsForOrder).mockRejectedValueOnce(
         new GroupTherapistAllocationError(
           "INDIVIDUAL_THERAPIST_UNAVAILABLE",
@@ -264,19 +270,10 @@ describe("CRM Booking Creation Diagnostics & Structured Feedback Contract", () =
         operator
       );
 
-      expect(result.ok).toBe(false);
-      if (!result.ok) {
-        expect(result.code).toBe("INDIVIDUAL_THERAPIST_UNAVAILABLE");
-        expect(result.title).toBe("Therapist unavailable");
-        expect(result.guestIndex).toBe(1);
-        expect(result.guestName).toBe("Second Guest");
-        expect(result.message).toContain("Second Guest");
-        expect(result.field).toBe("staffId");
-        expect(result.retrySafety).toBe("safe");
-      }
+      expect(result).toMatchObject({ ok: true, warning: expect.stringContaining("is assigned to more than one guest") });
     });
 
-    it("reports group-level capacity explanation when distinct therapists cannot be assigned concurrently", async () => {
+    it("saves a group that has too few therapists, and says so", async () => {
       vi.mocked(assignTherapistsForOrder).mockRejectedValueOnce(
         new GroupTherapistAllocationError(
           "GROUP_THERAPIST_CAPACITY_EXCEEDED",
@@ -305,15 +302,7 @@ describe("CRM Booking Creation Diagnostics & Structured Feedback Contract", () =
         operator
       );
 
-      expect(result.ok).toBe(false);
-      if (!result.ok) {
-        expect(result.code).toBe("GROUP_THERAPIST_CAPACITY_EXCEEDED");
-        expect(result.title).toBe("Not enough therapists for this group");
-        expect(result.guestIndex).toBeUndefined();
-        expect(result.message).toContain("Not enough distinct qualified therapists");
-        expect(result.field).toBe("staffId");
-        expect(result.retrySafety).toBe("safe");
-      }
+      expect(result).toMatchObject({ ok: true, warning: expect.stringContaining("is assigned to more than one guest") });
     });
 
     it("reports specific operating hours violation when single-guest exact time is outside in-spa hours", async () => {
@@ -467,7 +456,7 @@ describe("CRM Booking Creation Diagnostics & Structured Feedback Contract", () =
       }
     });
 
-    it("reports ADVANCE_LIMIT_EXCEEDED when booking too far in advance", async () => {
+    it("saves a booking beyond the advance limit, and says so", async () => {
       vi.mocked(validateBookingAgainstBranchRules).mockResolvedValueOnce({
         ok: false,
         code: "ADVANCE_LIMIT_EXCEEDED",
@@ -491,18 +480,12 @@ describe("CRM Booking Creation Diagnostics & Structured Feedback Contract", () =
         operator
       );
 
-      expect(result.ok).toBe(false);
-      if (!result.ok) {
-        expect(result.code).toBe("ADVANCE_LIMIT_EXCEEDED");
-        expect(result.title).toBe("Branch booking rule limit");
-        expect(result.field).toBe("date");
-        expect(result.retrySafety).toBe("safe");
-      }
+      expect(result).toMatchObject({ ok: true, warning: expect.stringContaining("further ahead") });
     });
   });
 
   describe("D. Room Availability & Resource Capacity", () => {
-    it("reports treatment room shortage for group bookings", async () => {
+    it("saves a group without rooms when there are too few", async () => {
       vi.mocked(allocateResourcesForAttendees).mockResolvedValueOnce(null);
 
       const result = await executeInhouseBookingCreation(
@@ -524,16 +507,10 @@ describe("CRM Booking Creation Diagnostics & Structured Feedback Contract", () =
         operator
       );
 
-      expect(result.ok).toBe(false);
-      if (!result.ok) {
-        expect(result.code).toBe("RESOURCE_UNAVAILABLE");
-        expect(result.title).toBe("Treatment rooms unavailable");
-        expect(result.field).toBe("resourceId");
-        expect(result.retrySafety).toBe("safe");
-      }
+      expect(result).toMatchObject({ ok: true, warning: expect.stringContaining("not enough free rooms") });
     });
 
-    it("reports manual room occupied when selected resource is in use", async () => {
+    it("saves without a room when the selected room is taken", async () => {
       vi.mocked(isResourceAvailable).mockResolvedValueOnce(false);
 
       const result = await executeInhouseBookingCreation(
@@ -551,13 +528,7 @@ describe("CRM Booking Creation Diagnostics & Structured Feedback Contract", () =
         operator
       );
 
-      expect(result.ok).toBe(false);
-      if (!result.ok) {
-        expect(result.code).toBe("RESOURCE_UNAVAILABLE");
-        expect(result.title).toBe("Treatment room occupied");
-        expect(result.field).toBe("resourceId");
-        expect(result.retrySafety).toBe("safe");
-      }
+      expect(result).toMatchObject({ ok: true, warning: expect.stringContaining("selected room is taken") });
     });
   });
 
@@ -625,7 +596,7 @@ describe("CRM Booking Creation Diagnostics & Structured Feedback Contract", () =
       }
     });
 
-    it("reports DISPATCH_CONFLICT when driver travel buffers conflict", async () => {
+    it("saves a home service with a transport conflict, and says so", async () => {
       vi.mocked(checkHomeServiceDispatchConflict).mockResolvedValueOnce({
         conflict: "hard",
         message: "No driver is available to accommodate travel buffers for this booking.",
@@ -650,13 +621,7 @@ describe("CRM Booking Creation Diagnostics & Structured Feedback Contract", () =
         operator
       );
 
-      expect(result.ok).toBe(false);
-      if (!result.ok) {
-        expect(result.code).toBe("DISPATCH_CONFLICT");
-        expect(result.title).toBe("Home service dispatch conflict");
-        expect(result.field).toBe("time");
-        expect(result.retrySafety).toBe("safe");
-      }
+      expect(result).toMatchObject({ ok: true, warning: expect.stringContaining("No driver is available") });
     });
   });
 
@@ -693,7 +658,7 @@ describe("CRM Booking Creation Diagnostics & Structured Feedback Contract", () =
   });
 
   describe("I. Atomic Persistence Errors, Concurrency & Idempotency", () => {
-    it("translates BOOKING_STAFF_TIME_CONFLICT into actionable concurrent booking feedback", async () => {
+    it("saves anyway when the database reports a therapist conflict", async () => {
       rpc.mockResolvedValueOnce({
         data: null,
         error: { message: "BOOKING_STAFF_TIME_CONFLICT: Therapist was just reserved", code: "P0001" },
@@ -713,17 +678,13 @@ describe("CRM Booking Creation Diagnostics & Structured Feedback Contract", () =
         operator
       );
 
-      expect(result.ok).toBe(false);
-      if (!result.ok) {
-        expect(result.code).toBe("BOOKING_STAFF_TIME_CONFLICT");
-        expect(result.title).toBe("Therapist booked concurrently");
-        expect(result.field).toBe("staffId");
-        expect(result.message).toContain("just reserved");
-        expect(result.retrySafety).toBe("safe");
-      }
+      expect(result.ok).toBe(true);
+      const names = rpc.mock.calls.map(([name]) => name);
+      expect(names).toContain("create_inhouse_order_with_payment_atomic");
+      expect(names.at(-1)).toBe("create_inhouse_order_with_payment_despite_conflict");
     });
 
-    it("translates BOOKING_RESOURCE_TIME_CONFLICT into actionable room conflict feedback", async () => {
+    it("saves anyway when the database reports a room conflict", async () => {
       rpc.mockResolvedValueOnce({
         data: null,
         error: { message: "BOOKING_RESOURCE_TIME_CONFLICT: Room occupied", code: "P0001" },
@@ -743,13 +704,10 @@ describe("CRM Booking Creation Diagnostics & Structured Feedback Contract", () =
         operator
       );
 
-      expect(result.ok).toBe(false);
-      if (!result.ok) {
-        expect(result.code).toBe("BOOKING_RESOURCE_TIME_CONFLICT");
-        expect(result.title).toBe("Treatment room conflict");
-        expect(result.field).toBe("resourceId");
-        expect(result.retrySafety).toBe("safe");
-      }
+      expect(result.ok).toBe(true);
+      const names = rpc.mock.calls.map(([name]) => name);
+      expect(names).toContain("create_inhouse_order_with_payment_atomic");
+      expect(names.at(-1)).toBe("create_inhouse_order_with_payment_despite_conflict");
     });
 
     it("translates CASH_DRAWER_SESSION_REQUIRED into clear Cash Flow guidance", async () => {
@@ -1019,12 +977,13 @@ describe("CRM Booking Creation Diagnostics & Structured Feedback Contract", () =
       }
     });
 
-    it("reports HOME_SERVICE_DISABLED when branch does not support home service delivery", async () => {
+    it("saves a home service for a branch that has it switched off, and says so", async () => {
       vi.mocked(validateBookingAgainstBranchRules).mockResolvedValueOnce({
         ok: false,
         code: "HOME_SERVICE_DISABLED",
         message: "Home service is currently disabled for this branch.",
         field: "general",
+        rules: { travelBufferMins: 0, maxAdvanceBookingDays: 30 },
       } as unknown as Awaited<ReturnType<typeof validateBookingAgainstBranchRules>>);
 
       const result = await executeInhouseBookingCreation(
@@ -1047,11 +1006,7 @@ describe("CRM Booking Creation Diagnostics & Structured Feedback Contract", () =
         operator
       );
 
-      expect(result.ok).toBe(false);
-      if (!result.ok) {
-        expect(result.code).toBe("HOME_SERVICE_DISABLED");
-        expect(result.retrySafety).toBe("safe");
-      }
+      expect(result).toMatchObject({ ok: true, warning: expect.stringContaining("disabled") });
     });
 
     it("reports CUSTOMER_ERROR when customer upsert fails due to database error", async () => {

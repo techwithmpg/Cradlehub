@@ -272,7 +272,7 @@ function RescheduleBookingModalContent({
         return;
       }
 
-      toast.success("Booking updated successfully.");
+      toast.success("Booking updated successfully.", { description: result.warning });
       onRescheduled();
       onOpenChange(false);
     });

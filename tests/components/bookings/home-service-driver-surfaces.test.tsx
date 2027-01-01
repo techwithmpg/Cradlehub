@@ -263,7 +263,7 @@ describe("Home-service driver UI in QuickBookingForm & Cradle Intake", () => {
     vi.unstubAllGlobals();
   });
 
-  it("hides Driver field on walk-in/phone and displays prospective recommendations + conflict gating on home-service", async () => {
+  it("hides Driver field on walk-in/phone and displays prospective recommendations on home-service", async () => {
     render(
       <QuickBookingForm
         branchId={BRANCH_ID}
@@ -297,7 +297,7 @@ describe("Home-service driver UI in QuickBookingForm & Cradle Intake", () => {
     const conflictOption = screen.getByText(
       /Alternate Driver · Transport conflict/i
     ) as HTMLOptionElement;
-    expect(conflictOption.disabled).toBe(true);
+    expect(conflictOption.disabled).toBe(false);
 
     fireEvent.change(select, { target: { value: DRIVER_MV } });
     expect(select.value).toBe(DRIVER_MV);

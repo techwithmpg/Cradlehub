@@ -57,7 +57,8 @@ vi.mock("@/lib/supabase/admin", () => ({
       if (
         fn === "get_booking_bed_options" ||
         fn === "assign_booking_bed" ||
-        fn === "revise_crm_booking_atomic"
+        fn === "revise_crm_booking_atomic" ||
+        fn === "revise_crm_booking_despite_conflict"
       )
         return mocks.adminRpc(fn, args);
       const query = {
@@ -379,6 +380,31 @@ describe("OPS01-D01 resolveExactCrmBookingTime & room adapter self-exclusion", (
     expect(withoutExclusion.available).toBe(false);
     expect(withoutExclusion.providers[0]?.reasonCode).toBe("booking_conflict");
 
+    // CRM intake still offers the busy therapist, and says why to check.
+    const openIntake = await resolveExactCrmBookingTime({
+      branchId: BRANCH_ID,
+      serviceIds: [SERVICE_ID],
+      date: "2099-12-20",
+      startTime: "14:00",
+      bookingMode: "phone",
+      deliveryType: "in_spa",
+      openIntake: true,
+    });
+    expect(openIntake.available).toBe(true);
+    expect(openIntake.providers[0]).toMatchObject({ selectable: true, intakeIssue: "busy" });
+    expect(openIntake.providers[0]?.warning).toContain("already has a booking");
+
+    const offSchedule = await resolveExactCrmBookingTime({
+      branchId: BRANCH_ID,
+      serviceIds: [SERVICE_ID],
+      date: "2099-12-20",
+      startTime: "07:00",
+      bookingMode: "phone",
+      deliveryType: "in_spa",
+      openIntake: true,
+    });
+    expect(offSchedule.providers[0]).toMatchObject({ selectable: true, intakeIssue: "off_schedule" });
+
     const withExclusion = await resolveExactCrmBookingTime({
       branchId: BRANCH_ID,
       serviceIds: [SERVICE_ID],
@@ -453,6 +479,9 @@ describe("OPS01-D02, OPS01-D10, OPS01-D15 crm-booking-operations", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.adminRpc.mockImplementation(async (name: string, args: Record<string, unknown>) => {
+      // As on a database that has not had the open-intake update applied yet.
+      if (name === "revise_crm_booking_despite_conflict")
+        return { data: null, error: { code: "PGRST202", message: "not found" } };
       expect(name).toBe("revise_crm_booking_atomic");
       const result = await mocks
         .adminFrom("bookings")

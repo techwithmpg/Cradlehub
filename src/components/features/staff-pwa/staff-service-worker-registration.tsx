@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { placeManifestInHead } from "@/lib/pwa/manifest-link";
 
 /**
  * Registers only the Staff installability worker. It intentionally does not
@@ -22,6 +23,8 @@ export function StaffServiceWorkerRegistration() {
         // block the authenticated Staff workspace from rendering.
       });
   }, []);
+
+  useEffect(() => placeManifestInHead("/manifest-staff.webmanifest"), []);
 
   return null;
 }

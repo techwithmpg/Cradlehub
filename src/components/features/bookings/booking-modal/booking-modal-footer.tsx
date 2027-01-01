@@ -14,7 +14,6 @@ export function BookingModalFooter({ state }: BookingModalFooterProps) {
   const {
     isReschedule,
     isSaving,
-    slotChecking,
     loadingCustomerIdentity,
     pendingDriverRetry,
     driverId,
@@ -45,9 +44,7 @@ export function BookingModalFooter({ state }: BookingModalFooterProps) {
 
   const submitLabel = isSaving
     ? "Saving…"
-    : slotChecking
-      ? "Checking…"
-      : loadingCustomerIdentity
+    : loadingCustomerIdentity
         ? "Verifying…"
         : unresolvedSubmission && isDraftModifiedSinceSubmission
           ? "Pending Submission Unresolved"
@@ -186,7 +183,6 @@ export function BookingModalFooter({ state }: BookingModalFooterProps) {
               type="button"
               disabled={
                 isSaving ||
-                slotChecking ||
                 loadingCustomerIdentity ||
                 state.paymentReceived ||
                 Boolean(pendingDriverRetry) ||
@@ -211,7 +207,6 @@ export function BookingModalFooter({ state }: BookingModalFooterProps) {
             type="button"
             disabled={
               isSaving ||
-              slotChecking ||
               loadingCustomerIdentity ||
               isDraftModifiedSinceSubmission ||
               (state.groupBooking && state.confirmationGuests.length===0) ||
@@ -220,7 +215,7 @@ export function BookingModalFooter({ state }: BookingModalFooterProps) {
             onClick={() => void submit()}
             className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-[#1F4E33] px-4 text-xs font-semibold text-white shadow-xs transition hover:bg-[#173c27] disabled:cursor-not-allowed disabled:opacity-55"
           >
-            {isSaving || slotChecking || loadingCustomerIdentity ? (
+            {isSaving || loadingCustomerIdentity ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
             ) : (
               <Check className="h-3.5 w-3.5" aria-hidden="true" />

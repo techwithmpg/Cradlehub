@@ -1,5 +1,6 @@
 "use client";
 
+import { bookingDeltaNeedsRefetch } from "@/lib/workspace/booking-delta-refetch";
 import { useEffect, useMemo, useRef } from "react";
 import type { CrmTodaySnapshot } from "@/lib/queries/crm-today";
 import type { ReadinessIssue, ReadinessStatus } from "@/types/readiness";
@@ -356,16 +357,18 @@ export function CrmTodayShell({
       let needsRevalidate = false;
       patchData((current) => {
         const next = patchCrmTodayDataFromDelta(current, delta);
-        if (next === current && delta.booking.driverId && !delta.booking.driverName) {
-          const existing = current.queueData.find((row) => row.id === delta.booking.id);
-          if (existing && delta.booking.driverId !== existing.driver_id) {
-            needsRevalidate = true;
-          }
+        // A new booking is added by the booking.created handler above.
+        if (next === current && delta.kind === "booking.status_patched") {
+          needsRevalidate = bookingDeltaNeedsRefetch(
+            current.queueData.find((row) => row.id === delta.booking.id),
+            delta.booking,
+            current.snapshot?.date
+          );
         }
         return next;
       });
       if (needsRevalidate) {
-        void revalidate().catch(() => {});
+        generation.store?.invalidate("crm-work-queue");
       }
     }
   });

@@ -38,13 +38,16 @@ describe("live refresh", () => {
     expect(refresh.mock.calls.length).toBeGreaterThanOrEqual(1);
   });
 
-  it("refreshes rarely while connected and more often while not", async () => {
+  it("runs on events alone while connected and checks by itself only while not", async () => {
     await vi.advanceTimersByTimeAsync(120_000);
     expect(refresh).toHaveBeenCalledTimes(4);
     refresh.mockReset();
     live.setConnected(true);
-    await vi.advanceTimersByTimeAsync(240_000);
-    expect(refresh).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    expect(refresh).not.toHaveBeenCalled();
+    live.changed();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(refresh).toHaveBeenCalledTimes(1);
   });
 
   it("catches up after a dropped connection", async () => {

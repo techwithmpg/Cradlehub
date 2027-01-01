@@ -306,16 +306,25 @@ describe("therapist and dispatch shared business rules", () => {
       (await call("assign_therapist", { staffId: therapist, overrideReason: "invalid" })).status
     ).toBe(400);
   });
-  it("rejects unavailable recommendations", async () => {
+  it("assigns an unavailable therapist and flags the booking", async () => {
     mocks.score.mockReturnValue([
       { staffId: therapist, status: "unavailable", warnings: ["Schedule conflict"] },
     ]);
-    expect((await call("assign_therapist", { staffId: therapist })).status).toBe(409);
-    expect(db.writes).toHaveLength(0);
+    expect((await call("assign_therapist", { staffId: therapist })).status).toBe(200);
+    expect(mocks.notify).toHaveBeenCalledWith(
+      expect.objectContaining({
+        targetWorkspace: "crm",
+        type: "staff_availability_conflict",
+        body: expect.stringContaining("Schedule conflict"),
+      })
+    );
   });
-  it("rejects unqualified therapist", async () => {
+  it("assigns a therapist who is not listed for the service and flags the booking", async () => {
     mocks.score.mockReturnValue([]);
-    expect((await call("assign_therapist", { staffId: therapist })).status).toBe(409);
+    expect((await call("assign_therapist", { staffId: therapist })).status).toBe(200);
+    expect(mocks.notify).toHaveBeenCalledWith(
+      expect.objectContaining({ body: expect.stringContaining("not listed for this service") })
+    );
   });
   it("keeps assignment audit, notifications and invalidation", async () => {
     booking().staff_id = old;
@@ -343,7 +352,7 @@ describe("therapist and dispatch shared business rules", () => {
     expect(mocks.recommendations).toHaveBeenCalledWith(
       id,
       {},
-      expect.objectContaining({ supabase: db.client, branchId: branch, throwOnError: true })
+      expect.objectContaining({ supabase: db.client, branchId: branch })
     );
   });
   it.each(["pending", "unpaid"])(

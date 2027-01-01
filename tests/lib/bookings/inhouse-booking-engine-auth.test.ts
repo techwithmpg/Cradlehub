@@ -49,7 +49,8 @@ describe("Inhouse Booking Engine Authorization & Branch Boundary", () => {
     };
     vi.mocked(branchRules.validateBookingAgainstBranchRules).mockResolvedValueOnce({
       ok: false,
-      message: "The selected time is outside branch booking hours.",
+      code: "PAST_DATE",
+      message: "The selected booking date has already passed.",
       rules: { branchId: BRANCH_AAA, ...DEFAULT_BRANCH_BOOKING_RULES },
     });
     const result = await executeInhouseBookingCreation({
@@ -65,7 +66,7 @@ describe("Inhouse Booking Engine Authorization & Branch Boundary", () => {
       idempotencyKey: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
     }, operator);
 
-    expect(result).toMatchObject({ ok: false, code: "BOOKING_RULES_ERROR" });
+    expect(result).toMatchObject({ ok: false, code: "PAST_DATE" });
     expect(branchRules.validateBookingAgainstBranchRules).toHaveBeenCalledOnce();
     expect(adminSupabase.createAdminClient).not.toHaveBeenCalled();
   });
@@ -162,7 +163,8 @@ describe("Inhouse Booking Engine Authorization & Branch Boundary", () => {
 
     vi.mocked(branchRules.validateBookingAgainstBranchRules).mockResolvedValueOnce({
       ok: false,
-      message: "The selected time is outside branch booking hours.",
+      code: "PAST_DATE",
+      message: "The selected booking date has already passed.",
       rules: {
         branchId: BRANCH_AAA,
         ...DEFAULT_BRANCH_BOOKING_RULES,
@@ -184,7 +186,7 @@ describe("Inhouse Booking Engine Authorization & Branch Boundary", () => {
     // Confirms it proceeded past the branch check and reached branch rules validation
     expect(result.ok).toBe(false);
     if (!result.ok) {
-      expect(result.code).toBe("BOOKING_RULES_ERROR");
+      expect(result.code).toBe("PAST_DATE");
     }
     expect(branchRules.validateBookingAgainstBranchRules).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -207,7 +209,8 @@ describe("Inhouse Booking Engine Authorization & Branch Boundary", () => {
 
     vi.mocked(branchRules.validateBookingAgainstBranchRules).mockResolvedValueOnce({
       ok: false,
-      message: "The selected time is outside branch booking hours.",
+      code: "PAST_DATE",
+      message: "The selected booking date has already passed.",
       rules: {
         branchId: BRANCH_BBB,
         ...DEFAULT_BRANCH_BOOKING_RULES,
@@ -229,7 +232,7 @@ describe("Inhouse Booking Engine Authorization & Branch Boundary", () => {
     // Confirms owner is NOT blocked by CRM_BRANCH_FORBIDDEN
     expect(result.ok).toBe(false);
     if (!result.ok) {
-      expect(result.code).toBe("BOOKING_RULES_ERROR");
+      expect(result.code).toBe("PAST_DATE");
     }
     expect(branchRules.validateBookingAgainstBranchRules).toHaveBeenCalledWith(
       expect.objectContaining({

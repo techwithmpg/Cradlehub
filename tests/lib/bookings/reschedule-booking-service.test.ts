@@ -219,6 +219,8 @@ function setupDefaultStaffTable() {
 describe("rescheduleBooking — Service-Level Combined Authority", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockedBuildRec.mockReset();
+    mockedScore.mockReset();
     // Existing row fixtures model the result of the new atomic database boundary.
     mockAdminClient.rpc.mockImplementation(async (name: string, args: Record<string, unknown>) => {
       expect(name).toBe("revise_crm_booking_atomic");
@@ -554,7 +556,7 @@ describe("rescheduleBooking — Service-Level Combined Authority", () => {
     });
   });
 
-  it("1. schedule-only change keeps existing therapist validation", async () => {
+  it("1. schedule-only change saves and flags an unavailable therapist", async () => {
     const booking = makeBooking({ staff_id: THERAPIST_CURRENT });
     const updateMock = makeUpdateChain([{ id: BOOKING_ID }]);
 
@@ -590,8 +592,10 @@ describe("rescheduleBooking — Service-Level Combined Authority", () => {
       startTime: "14:00",
     });
 
-    expect(res.success).toBe(false);
-    expect(res.error).toBe("Therapist on break");
+    expect(res).toMatchObject({ success: true, warning: "Therapist on break" });
+    expect(mockedCreateNotification).toHaveBeenCalledWith(
+      expect.objectContaining({ targetWorkspace: "crm", type: "staff_availability_conflict" })
+    );
   });
 
   it("2. replacement therapist is validated against PROPOSED schedule, not old schedule", async () => {
@@ -753,13 +757,14 @@ describe("rescheduleBooking — Service-Level Combined Authority", () => {
     expect(res.error).toBe("Selected therapist is not available for this branch.");
   });
 
-  it("6. proposed therapist unqualified -> rejected", async () => {
+  it("6. proposed therapist not listed for the service -> saved and flagged", async () => {
     const booking = makeBooking({ branch_id: BRANCH_MAIN });
 
     mockAdminClient.from.mockImplementation((table: string) => {
       if (table === "bookings") {
         return {
           select: vi.fn().mockReturnValue(makeSelectChain(booking)),
+          update: makeUpdateChain([{ id: BOOKING_ID }]),
         };
       }
       if (table === "staff") {
@@ -784,17 +789,20 @@ describe("rescheduleBooking — Service-Level Combined Authority", () => {
       therapistId: THERAPIST_UNQUALIFIED,
     });
 
-    expect(res.success).toBe(false);
-    expect(res.error).toBe("Selected therapist is not qualified for this service.");
+    expect(res).toMatchObject({ success: true, warning: "The therapist is not listed for this service." });
+    expect(mockedCreateNotification).toHaveBeenCalledWith(
+      expect.objectContaining({ targetWorkspace: "crm", type: "staff_availability_conflict" })
+    );
   });
 
-  it("7. proposed therapist unavailable -> rejected", async () => {
+  it("7. proposed therapist unavailable -> saved and flagged", async () => {
     const booking = makeBooking({ branch_id: BRANCH_MAIN });
 
     mockAdminClient.from.mockImplementation((table: string) => {
       if (table === "bookings") {
         return {
           select: vi.fn().mockReturnValue(makeSelectChain(booking)),
+          update: makeUpdateChain([{ id: BOOKING_ID }]),
         };
       }
       if (table === "staff") {
@@ -820,8 +828,10 @@ describe("rescheduleBooking — Service-Level Combined Authority", () => {
       therapistId: THERAPIST_BUSY,
     });
 
-    expect(res.success).toBe(false);
-    expect(res.error).toBe("Therapist on leave");
+    expect(res).toMatchObject({ success: true, warning: "Therapist on leave" });
+    expect(mockedCreateNotification).toHaveBeenCalledWith(
+      expect.objectContaining({ targetWorkspace: "crm", type: "staff_availability_conflict" })
+    );
   });
 
   it("8-16. combined reschedule & reassignment side effects and audit verification", async () => {

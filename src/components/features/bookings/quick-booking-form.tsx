@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import {
@@ -181,6 +181,7 @@ type CrmProviderAvailability = {
   scheduledAtTime: boolean;
   availableAtTime: boolean;
   selectable: boolean;
+  intakeIssue?: string | null;
   recommended: boolean;
   scheduleStartTime: string | null;
   scheduleEndTime: string | null;
@@ -543,7 +544,6 @@ export function QuickBookingForm({
   } | null>(null);
   const [loadingNextSlot, setLoadingNextSlot] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
-  const [slotChecking, setSlotChecking] = useState(false);
   const [driverId, setDriverId] = useState(initialDriverId ?? "");
   const [driverRecommendations, setDriverRecommendations] = useState<ScoredStaff[]>([]);
   const [driverLoading, setDriverLoading] = useState(false);
@@ -1813,24 +1813,6 @@ export function QuickBookingForm({
 
   const currentDraftFingerprint = JSON.stringify(buildBookingInputDraft());
 
-  const availabilityDraftFingerprint = JSON.stringify([
-    currentDraftFingerprint,
-    guestSelectedStaffIds,
-    rescheduleBookingId,
-    rescheduleOrderId,
-    loadingCustomerIdentity,
-  ]);
-
-  const committedAvailabilityDraft = useRef<string | null>(null);
-
-  useLayoutEffect(() => {
-    committedAvailabilityDraft.current = availabilityDraftFingerprint;
-
-    return () => {
-      committedAvailabilityDraft.current = null;
-    };
-  }, [availabilityDraftFingerprint]);
-
   const isDraftModifiedSinceSubmission = Boolean(
     unresolvedSubmission && unresolvedSubmission.fingerprint !== currentDraftFingerprint
   );
@@ -1897,7 +1879,7 @@ export function QuickBookingForm({
   }
 
   async function submit() {
-    if (isSaving || slotChecking || loadingCustomerIdentity || isDraftModifiedSinceSubmission)
+    if (isSaving || loadingCustomerIdentity || isDraftModifiedSinceSubmission)
       return;
 
     const nextErrors = validate();
@@ -1928,125 +1910,6 @@ export function QuickBookingForm({
       return;
     }
     setFormDiagnostic(null);
-
-    if (!allowPastStartTime && !groupBooking) {
-      setSlotChecking(true);
-      let availability: CrmAvailabilityResponse;
-      try {
-        availability = await fetchCrmAvailability(date, time, staffId || null);
-      } catch {
-        setSlotChecking(false);
-        const message = "Unable to check CRM availability. Choose another time or try again.";
-        setFieldErrors((current) => ({ ...current, time: message }));
-        setFormError(message);
-        setFormDiagnostic({
-          title: "Availability check failed",
-          message,
-          field: "time",
-          correctiveAction: "Check your network connection and select another time or try again.",
-          retrySafety: "safe",
-        });
-        return;
-      }
-      setSlotChecking(false);
-      if (!availability.available) {
-        const message = availability.message ?? NO_SCHEDULED_THERAPIST_MESSAGE;
-        setFieldErrors((current) => ({ ...current, time: message }));
-        setFormError(message);
-        setFormDiagnostic({
-          title: "Time slot unavailable",
-          message,
-          field: "time",
-          correctiveAction: "Choose another available time or select a different therapist.",
-          retrySafety: "safe",
-        });
-        return;
-      }
-    } else if (!allowPastStartTime && groupBooking) {
-      setSlotChecking(true);
-      try {
-        const guestResults = await Promise.all(
-          attendeeDrafts.map(async (attendee, idx) => {
-            const attendeeStaffId =
-              idx === 0 ? staffId || undefined : guestSelectedStaffIds[attendee.id] || undefined;
-            const res = await requestCrmAvailability({
-              branchId,
-              serviceIds: attendee.serviceIds,
-              serviceLines: attendee.serviceIds.map((serviceId) => ({
-                serviceId,
-                requestedDurationMinutes:
-                  lineQuotes[`${attendee.id}:${serviceId}`]?.selectedDurationMinutes,
-                expectedQuoteVersion:
-                  lineQuotes[`${attendee.id}:${serviceId}`]?.quoteVersion ??
-                  services.find((service) => service.id === serviceId)?.quoteVersion,
-              })),
-              date,
-              time,
-              staffId: attendeeStaffId,
-              excludeBookingId: rescheduleBookingId || undefined,
-              bookingMode: mode,
-              deliveryType: isHomeService ? "home_service" : "in_spa",
-              allowPastStartTime: !rescheduleBookingId && allowPastStartTime,
-            });
-            return { attendee, idx, res };
-          })
-        );
-        const unavailableGuest = guestResults.find((item) => !item.res.available);
-        if (unavailableGuest) {
-          const guestLabel =
-            unavailableGuest.attendee.name?.trim() ||
-            (unavailableGuest.idx === 0 ? "Organizer" : `Guest ${unavailableGuest.idx + 1}`);
-          const message =
-            unavailableGuest.res.message ??
-            `${guestLabel}'s selected services are not available at this time.`;
-          setFieldErrors((current) => ({ ...current, time: message }));
-          setFormError(message);
-          setFormDiagnostic({
-            title: "Group slot unavailable",
-            message,
-            field: "time",
-            guestIndex: unavailableGuest.idx,
-            guestName: guestLabel,
-            correctiveAction: "Choose another time or adjust services for each guest.",
-            retrySafety: "safe",
-          });
-          setSlotChecking(false);
-          return;
-        }
-      } catch {
-        setSlotChecking(false);
-        const message = "Unable to check group CRM availability. Choose another time or try again.";
-        setFieldErrors((current) => ({ ...current, time: message }));
-        setFormError(message);
-        setFormDiagnostic({
-          title: "Availability check failed",
-          message,
-          field: "time",
-          correctiveAction: "Check your network connection and try again.",
-          retrySafety: "safe",
-        });
-        return;
-      }
-      setSlotChecking(false);
-    }
-
-    if (committedAvailabilityDraft.current === null) return;
-
-    if (committedAvailabilityDraft.current !== availabilityDraftFingerprint) {
-      const message =
-        "Booking details changed while checking availability. Review your changes and press Save again.";
-
-      setFormError(message);
-      setFormDiagnostic({
-        title: "Booking details changed",
-        message,
-        field: "general",
-        correctiveAction:
-          "Review the updated booking details and press Save to check availability again.",
-        retrySafety: "safe",
-      });
-      return;
-    }
 
     setIsSaving(true);
     try {
@@ -2150,15 +2013,6 @@ export function QuickBookingForm({
       }
 
       if (pendingDriverRetry) return;
-
-      if (isHomeService && driverId && selectedDriverUnavailable) {
-        const conflictMsg =
-          selectedDriverRec?.warnings[0] ??
-          "Selected driver has a schedule or transport conflict for this time. Choose another driver or Assign later.";
-        setFieldErrors((current) => ({ ...current, driverId: conflictMsg }));
-        setFormError(conflictMsg);
-        return;
-      }
 
       const bookingInput = buildBookingInputDraft();
       const fingerprint = currentDraftFingerprint;
@@ -2654,6 +2508,11 @@ export function QuickBookingForm({
                       Selected therapist is unavailable for this time.
                     </p>
                   ) : null}
+                  {selectedId && providerById.get(selectedId)?.intakeIssue ? (
+                    <p className="mt-1 text-[11px] text-amber-800">
+                      {providerById.get(selectedId)?.warning} You can still save.
+                    </p>
+                  ) : null}
                   {hasConsultationService ? (
                     <span className="mt-1 block text-[11px] text-stone-500">
                       Treatment staff assigned automatically.
@@ -2723,7 +2582,7 @@ export function QuickBookingForm({
                           : selectedServiceIds.length === 0
                             ? ""
                             : !compatible
-                              ? " (incompatible)"
+                              ? " (not set up for this service)"
                               : "";
                         if (compatible && supportsPerBedSelection(resource)) {
                           return (
@@ -2741,7 +2600,7 @@ export function QuickBookingForm({
                           );
                         }
                         return (
-                          <option key={resource.id} value={resource.id} disabled={!compatible}>
+                          <option key={resource.id} value={resource.id} disabled={!physical}>
                             {resource.name}
                             {disabledSuffix}
                           </option>
@@ -2816,7 +2675,6 @@ export function QuickBookingForm({
                       <option
                         key={candidate.staffId}
                         value={candidate.staffId}
-                        disabled={candidate.status === "unavailable"}
                       >
                         {candidate.displayName} · {statusText}
                       </option>
@@ -2829,7 +2687,8 @@ export function QuickBookingForm({
                   <p className="mt-1 text-[11px] text-amber-700">{driverFetchError}</p>
                 ) : selectedDriverUnavailable ? (
                   <p role="alert" className="mt-1 text-[11px] font-medium text-red-600">
-                    {selectedDriverRec?.warnings[0] ?? "Driver unavailable for this window."}
+                    {selectedDriverRec?.warnings[0] ?? "This driver is not free at this time."} The
+                    booking will save without a driver.
                   </p>
                 ) : selectedDriverRec ? (
                   <p className="mt-1 text-[11px] font-medium text-[#006044]">
@@ -4073,7 +3932,6 @@ export function QuickBookingForm({
                 onClick={submit}
                 disabled={
                   isSaving ||
-                  slotChecking ||
                   loadingCustomerIdentity ||
                   isDraftModifiedSinceSubmission ||
                   Boolean(pendingDriverRetry)
@@ -4084,9 +3942,7 @@ export function QuickBookingForm({
                   ? unresolvedSubmission
                     ? "Verifying…"
                     : "Saving…"
-                  : slotChecking
-                    ? "Checking…"
-                    : isDraftModifiedSinceSubmission
+                  : isDraftModifiedSinceSubmission
                       ? "Pending Submission Unresolved"
                       : unresolvedSubmission
                         ? rescheduleBookingId

@@ -13,6 +13,7 @@ import { resolveWorkspaceModule } from "@/components/features/dashboard/workspac
 import { useWorkspaceReactivationRefresh } from "@/components/features/dashboard/use-workspace-visibility";
 import { notifyWorkspaceNavigation } from "@/components/features/dashboard/workspace-navigation-events";
 import { notifyBookingsChanged } from "@/lib/bookings/bookings-client-events";
+import { emitWorkspaceEntityDelta } from "@/lib/workspace/entity-delta-bus";
 import { emitWorkspaceDomainEvent } from "@/components/features/dashboard/workspace-domain-events";
 import { useWorkspaceGeneration } from "@/components/features/dashboard/use-workspace-generation";
 import type { WorkspaceRuntimeModuleId } from "@/components/features/dashboard/workspace-domain-events";
@@ -255,6 +256,33 @@ describe("RetainedWorkspaceProvider", () => {
     expect(screen.getByTestId("crm-schedule").textContent).toBe("0/2");
     expect(screen.getByTestId("crm-customers").textContent).toBe("0/2");
     expect(screen.getByTestId("crm-dispatch").textContent).toBe("0/1");
+  });
+
+  it("marks hidden screens when a booking changes on another computer, and leaves the open one to patch", () => {
+    render(
+      <RetainedWorkspaceProvider workspace="crm" userId="user-1" role="crm" branchId="branch-1" enabled>
+        <IntakeActivationProbe />
+        <GenerationProbe moduleId="crm-work-queue" />
+        <GenerationProbe moduleId="crm-bookings" />
+        <GenerationProbe moduleId="crm-schedule" />
+      </RetainedWorkspaceProvider>
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Activate Intake" }));
+    const change = (branchId: string) =>
+      act(() =>
+        emitWorkspaceEntityDelta({
+          kind: "booking.status_patched",
+          branchId,
+          timestamp: 1,
+          booking: { id: "booking-1", branchId, staffId: "staff-2" },
+        })
+      );
+    change("branch-2");
+    expect(screen.getByTestId("crm-bookings").textContent).toBe("0/0");
+    change("branch-1");
+    expect(screen.getByTestId("crm-work-queue").textContent).toBe("0/0");
+    expect(screen.getByTestId("crm-bookings").textContent).toBe("0/1");
+    expect(screen.getByTestId("crm-schedule").textContent).toBe("0/1");
   });
 
   it.each([

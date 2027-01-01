@@ -24,18 +24,19 @@ async function getManagerContext() {
 
   if (!me && isDevAuthBypassEnabled()) {
     const mock = getDevBypassLayoutStaff();
-    return { branchName: mock.branches.name };
+    return { branchId: mock.branch_id, branchName: mock.branches.name };
   }
 
   if (!me?.branch_id || !allowedRoles.includes(me.system_role)) redirect("/login");
 
   return {
+    branchId: me.branch_id as string,
     branchName: (me.branches as { name: string } | null)?.name ?? "Your Branch",
   };
 }
 
 export default async function ManagerLiveOperationsPage() {
-  const { branchName } = await getManagerContext();
+  const { branchId, branchName } = await getManagerContext();
   const initialTrips = await getActiveTripsForOpsMap();
 
   const todayLabel = new Date().toLocaleDateString("en-PH", {
@@ -46,6 +47,7 @@ export default async function ManagerLiveOperationsPage() {
 
   return (
     <LiveOpsPage
+      branchId={branchId}
       branchName={branchName}
       todayLabel={todayLabel}
       initialTrips={initialTrips}

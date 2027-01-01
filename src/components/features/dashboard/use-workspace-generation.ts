@@ -68,6 +68,8 @@ export function useGenerationAwareWorkspaceSWR<T>(
   const persistCrmSnapshot = useCallback(
     (payload: T) => {
       if (!scope || !moduleId.startsWith("crm-") || payload === undefined) return;
+      // The saved copy's time says what it includes, so never save one that is behind.
+      if (store?.getSnapshot(moduleId).isDirty) return;
       const parsedScope = parseWorkspaceScopeKey(scope);
       if (!parsedScope) return;
       void writeTemporalSnapshot({
@@ -79,7 +81,7 @@ export function useGenerationAwareWorkspaceSWR<T>(
         payload,
       });
     },
-    [moduleId, requestKey, scope]
+    [moduleId, requestKey, scope, store]
   );
 
   // Hydrate missing SWR entry from the local IndexedDB temporal store immediately,
@@ -138,8 +140,9 @@ export function useGenerationAwareWorkspaceSWR<T>(
   }, [store, moduleId, requestKey, isActive]);
 
   /**
-   * Surgically patches the module's in-memory SWR cache in <1ms without a server round-trip
-   * and marks the module generation clean so switching tabs does not trigger a full refetch.
+   * Surgically patches the module's in-memory SWR cache in <1ms without a server round-trip.
+   * It never cancels a refresh that another change still needs. One already running may
+   * have been read before this patch, so it is asked to run again.
    */
   const patchData = useCallback(
     (updater: (current: T) => T) => {
@@ -161,8 +164,7 @@ export function useGenerationAwareWorkspaceSWR<T>(
         if (nextValue !== undefined) {
           persistCrmSnapshot(nextValue);
         }
-        store?.markClean?.(moduleId);
-        attempt.current = store?.getSnapshot(moduleId).invalidationGeneration ?? 0;
+        if (store?.getSnapshot(moduleId).isRefreshing) store.invalidate(moduleId);
       }
     },
     [fallbackData, moduleId, mutate, persistCrmSnapshot, store]

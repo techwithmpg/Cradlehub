@@ -1800,7 +1800,7 @@ function BookingRecommendationSection({
             toast.error(result.error ?? "Could not assign therapist.");
             return;
           }
-          toast.success("Therapist assigned.");
+          toast.success("Therapist assigned.", { description: result.warning });
           onBookingsChanged?.();
         }}
         onAssignDriver={async (driverId) => {

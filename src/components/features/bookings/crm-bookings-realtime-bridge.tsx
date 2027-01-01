@@ -87,7 +87,9 @@ export function CrmBookingsRealtimeBridge({ branchId }: { branchId: string }) {
       triggerOptimizationSync("booking_created_realtime");
     };
 
+    // While the live connection holds, nothing was missed and nothing is reloaded.
     const reconcileWithCooldown = () => {
+      if (!hadDisconnect) return;
       if (Date.now() - lastRecoveryAt < FOCUS_RECOVERY_COOLDOWN_MS) return;
       reconcile();
     };
