@@ -105,6 +105,21 @@ export type CrmAvailabilitySnapshot = {
   summary: CrmAvailabilitySummary;
 };
 
+/** The day's attendance, asked for in one way so several parts can share it. */
+export function selectDayCheckins(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  branchId: string,
+  date: string
+) {
+  return supabase
+    .from("staff_shift_checkins")
+    .select("id, staff_id, shift_type, checked_in_at, checked_out_at, status")
+    .eq("branch_id", branchId)
+    .eq("shift_date", date)
+    .eq("is_test", false)
+    .neq("status", "voided");
+}
+
 export async function getCrmAvailabilitySnapshot(params: {
   branchId: string;
   date: string;
@@ -118,13 +133,7 @@ export async function getCrmAvailabilitySnapshot(params: {
   const [allStaff, scheduleRows, checkinsResult, pendingBookingsResult] = await Promise.all([
     getStaffByBranch(params.branchId),
     getDailySchedule({ branchId: params.branchId, date: params.date }),
-    supabase
-      .from("staff_shift_checkins")
-      .select("id, staff_id, shift_type, checked_in_at, checked_out_at, status")
-      .eq("branch_id", params.branchId)
-      .eq("shift_date", params.date)
-      .eq("is_test", false)
-      .neq("status", "voided"),
+    selectDayCheckins(supabase, params.branchId, params.date),
     supabase
       .from("bookings")
       .select("id", { count: "exact", head: true })

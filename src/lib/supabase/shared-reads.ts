@@ -1,13 +1,14 @@
-import "server-only";
 import { AsyncLocalStorage } from "node:async_hooks";
 
 /**
  * Shares identical database reads inside one calculation.
  *
- * A group booking works out availability once per guest, and most of those reads
- * (staff, schedules, rooms, the day's bookings) are the same for every guest.
+ * A group booking works out availability once per guest, and a front desk screen
+ * is put together from loaders that each read the day's staff and schedule.
  * Inside withSharedReads() an identical read is sent once and its answer reused,
- * which also means every guest is judged against the same picture of the day.
+ * which also means every part is judged against the same picture of the day.
+ * The caller's authorization is part of the match, so a signed-in user's read is
+ * never answered with a service-role result, or the reverse.
  *
  * Use it only around read-only work. Anything that writes and then reads back
  * must stay outside, and the final booking write still re-checks conflicts.
@@ -21,7 +22,7 @@ type StoredResponse = {
 const scope = new AsyncLocalStorage<Map<string, Promise<StoredResponse>>>();
 
 /** Database functions that only read, called with POST by PostgREST. */
-const READ_ONLY_FUNCTIONS = new Set(["get_available_slots"]);
+const READ_ONLY_FUNCTIONS = new Set(["get_available_slots", "driver_unified_dispatch"]);
 /** Body re-encoding makes these wrong on the copy. */
 const DROPPED_HEADERS = new Set(["content-encoding", "content-length", "transfer-encoding"]);
 

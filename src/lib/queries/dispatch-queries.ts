@@ -339,6 +339,8 @@ export interface GetDispatchDataArgs {
   scope?: "dated" | "active_map";
   upcoming?: boolean;
   bookingIds?: string[];
+  /** Only the trip counts are wanted, so names, routes and locations are not loaded. */
+  statsOnly?: boolean;
 }
 
 export async function getDispatchData(args: GetDispatchDataArgs): Promise<DispatchData> {
@@ -360,7 +362,8 @@ export async function getDispatchData(args: GetDispatchDataArgs): Promise<Dispat
       process.env.CRADLEHUB_DRIVER_JOURNEYS_ENABLED === "true" &&
       args.role !== "driver" &&
       args.role !== "therapist" &&
-      !args.upcoming
+      !args.upcoming &&
+      !args.statsOnly
         ? readDispatchJourneys(supabase, args.branchId).then(
             (transportJourneys) => ({ transportJourneys, transportError: undefined }),
             () => ({
@@ -370,10 +373,14 @@ export async function getDispatchData(args: GetDispatchDataArgs): Promise<Dispat
             })
           )
         : Promise.resolve({ transportJourneys: undefined, transportError: undefined });
-    const branchOriginPromise = getHomeServiceBranchRouteOrigin(args.branchId, {
-      client: supabase,
-      throwOnError: args.throwOnError,
-    }).then(
+    const branchOriginPromise = (
+      args.statsOnly
+        ? Promise.resolve(null)
+        : getHomeServiceBranchRouteOrigin(args.branchId, {
+            client: supabase,
+            throwOnError: args.throwOnError,
+          })
+    ).then(
       (value) => ({ value, error: null }),
       (error: unknown) => ({ value: null, error })
     );
@@ -483,8 +490,8 @@ export async function getDispatchData(args: GetDispatchDataArgs): Promise<Dispat
       return empty;
     }
 
-    const bookingIds = rawBookings.map((booking) => booking.id);
-    const driverIds = Array.from(
+    const bookingIds = args.statsOnly ? [] : rawBookings.map((booking) => booking.id);
+    const driverIds = args.statsOnly ? [] : Array.from(
       new Set(
         rawBookings
           .map((booking) => booking.driver_id)

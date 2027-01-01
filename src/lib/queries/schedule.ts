@@ -1,3 +1,4 @@
+import { selectActiveBranchStaff } from "@/lib/queries/active-branch-staff";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import type { Database } from "@/types/supabase";
@@ -150,15 +151,7 @@ async function loadOperationalStaff(
   supabase: SupabaseClient<Database>,
   branchId: string
 ): Promise<ScheduleStaffMetaRow[]> {
-  const { data, error } = await supabase
-    .from("staff")
-    .select(
-      "id, full_name, nickname, tier, staff_type, system_role, branch_id, is_active, archived_at, merged_into_staff_id, metadata"
-    )
-    .eq("branch_id", branchId)
-    .eq("is_active", true)
-    .order("tier")
-    .order("full_name");
+  const { data, error } = await selectActiveBranchStaff(supabase, branchId);
 
   if (error) {
     throw new Error(`Staff roster query failed: ${error.message}`);
@@ -315,6 +308,8 @@ export async function getDailySchedule(params: {
   branchId: string;
   date: string;
   supabase?: SupabaseClient<Database>;
+  /** Only shifts and blocked times are wanted; bookings and attendance stay empty. */
+  shiftsOnly?: boolean;
 }): Promise<DailyScheduleStaffRow[]> {
   const supabase = params.supabase ?? (await createClient());
   const [homeStaffRows, borrowedEntries] = await Promise.all([
@@ -363,7 +358,7 @@ export async function getDailySchedule(params: {
     });
 
   const [bookingsResult, blocksResult, overrides, checkinsResult, resolvedSchedules] = await Promise.all([
-    supabase
+    params.shiftsOnly ? { data: [], error: null } : supabase
       .from("bookings")
       .select(
         "id, order_id, staff_id, start_time, end_time, status, type, delivery_type, resource_id, service_id, payment_method, payment_status, amount_paid, services(name, metadata), customers(full_name), resource:branch_resources!bookings_resource_id_fkey(name, type, capacity)"
@@ -377,7 +372,7 @@ export async function getDailySchedule(params: {
       .eq("block_date", params.date)
       .in("staff_id", staffIds),
     overridesPromise,
-    supabase
+    params.shiftsOnly ? { data: [], error: null } : supabase
       .from("staff_shift_checkins")
       .select(
         "id, staff_id, status, checked_in_at, checked_out_at, attendance_business_date, shift_date, shift_instance_key"

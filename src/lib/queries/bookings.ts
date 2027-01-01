@@ -732,14 +732,29 @@ export async function getCrmUpcomingBookings(
   });
 }
 
+/**
+ * Every daily total reads the same rows with the same query, so that screens
+ * showing several totals ask the database once (see withSharedReads).
+ */
+function selectDayTotals(supabase: SupabaseJsClient<Database>, branchId: string, date: string) {
+  return supabase
+    .from("bookings")
+    .select("status, staff_id, metadata, order_id, payment_method, payment_status, amount_paid")
+    .eq("branch_id", branchId)
+    .eq("booking_date", date);
+}
+
+/** Confirmed bookings on a day that have no therapist yet. */
+export async function countUnassignedConfirmedBookings(branchId: string, date: string) {
+  const { data, error } = await selectDayTotals(await createClient(), branchId, date);
+  if (error) throw new Error(error.message);
+  return (data ?? []).filter((row) => row.status === "confirmed" && !row.staff_id).length;
+}
+
 // ── Daily payment summary for a branch ───────────────────────────────────
 export async function getDailyPaymentSummary(branchId: string, date: string) {
   const supabase = await createClient();
-  const result = await supabase
-    .from("bookings")
-    .select("status, metadata, order_id, payment_method, payment_status, amount_paid")
-    .eq("branch_id", branchId)
-    .eq("booking_date", date);
+  const result = await selectDayTotals(supabase, branchId, date);
 
   if (result.error && !isMissingPaymentColumns(result.error)) {
     throw new Error(result.error.message);
@@ -894,11 +909,7 @@ export async function getManagerDashboardStats(
   supabase?: SupabaseJsClient<Database>
 ) {
   const client = supabase ?? (await createClient());
-  const { data, error } = await client
-    .from("bookings")
-    .select("status")
-    .eq("branch_id", branchId)
-    .eq("booking_date", date);
+  const { data, error } = await selectDayTotals(client, branchId, date);
   if (error) throw new Error(error.message);
   const rows = data ?? [];
   return {

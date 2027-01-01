@@ -12,6 +12,7 @@ import { getActionRequiredNotificationsAction } from "@/lib/notifications/querie
 import { getCrmTodaySnapshot, type CrmTodaySnapshot } from "@/lib/queries/crm-today";
 import { getCrmReadiness } from "@/lib/queries/crm-readiness";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { withSharedReads } from "@/lib/supabase/shared-reads";
 import { buildReadinessResult, type ReadinessIssue, type ReadinessStatus } from "@/types/readiness";
 import { getDriverNamesByIds } from "@/lib/actions/driver-actions";
 import { getLatestLocationsForActiveHomeServiceTrips } from "@/lib/actions/location-actions";
@@ -150,7 +151,8 @@ async function buildCrmTodayQueueData({
     }
   }
 
-  const hsBookingIds = bookings
+  // Only used for tracking links and journey locks, which the live board does not show.
+  const hsBookingIds = (includeOpenTreatments ? [] : bookings)
     .filter((b) => b.type === "home_service" || b.delivery_type === "home_service")
     .map((b) => b.id);
   const missingDriverIds = [
@@ -321,11 +323,22 @@ async function buildCrmTodayQueueData({
   return queueData;
 }
 
-export async function getCrmTodayOperationalData(params: {
+type CrmTodayOperationalParams = {
   branchId: string;
   date?: string;
+  /** Set by the live board, which also shows no notifications or tracking links. */
   includeOpenTreatments?: boolean;
-}): Promise<CrmTodayOperationalData> {
+};
+
+export function getCrmTodayOperationalData(
+  params: CrmTodayOperationalParams
+): Promise<CrmTodayOperationalData> {
+  return withSharedReads(() => loadCrmTodayOperationalData(params));
+}
+
+async function loadCrmTodayOperationalData(
+  params: CrmTodayOperationalParams
+): Promise<CrmTodayOperationalData> {
   const { branchId } = params;
   const date = params.date ?? getBranchBusinessDate();
   const snapshotPromise = getCrmTodaySnapshot({ branchId, date });
@@ -342,12 +355,15 @@ export async function getCrmTodayOperationalData(params: {
     params.includeOpenTreatments
       ? getTodaysSchedule(branchId, date, undefined, true)
       : getTodaysSchedule(branchId, date),
-    getCrmPendingBookingQueue(branchId, date, undefined, upcomingBookingEndDate(date)),
+    // The live board gets the same bookings from today's schedule and the upcoming list.
+    params.includeOpenTreatments
+      ? []
+      : getCrmPendingBookingQueue(branchId, date, undefined, upcomingBookingEndDate(date)),
     getCrmUpcomingBookings(branchId, date),
     snapshotPromise,
-    getActionRequiredNotificationsAction(3),
+    params.includeOpenTreatments ? [] : getActionRequiredNotificationsAction(3),
     getCrmReadiness(branchId, { todaySnapshot: snapshotPromise }).catch(() => null),
-    getLatestLocationsForActiveHomeServiceTrips(branchId, date),
+    params.includeOpenTreatments ? {} : getLatestLocationsForActiveHomeServiceTrips(branchId, date),
   ]);
 
   const futureOrderIds = [
@@ -358,7 +374,9 @@ export async function getCrmTodayOperationalData(params: {
     ),
   ];
   const futureOrderLines =
-    futureOrderIds.length > 0 ? await getCrmOrderServiceLines(branchId, futureOrderIds) : [];
+    futureOrderIds.length > 0 && !params.includeOpenTreatments
+      ? await getCrmOrderServiceLines(branchId, futureOrderIds)
+      : [];
 
   const bookingsById = new Map<string, BookingRow>();
   for (const booking of rawBookings as BookingRow[]) {

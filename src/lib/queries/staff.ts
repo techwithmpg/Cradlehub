@@ -1,3 +1,4 @@
+import { selectActiveBranchStaff } from "@/lib/queries/active-branch-staff";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -70,20 +71,25 @@ async function getSubmittedOnboardingStaffIds(
 
 export async function getStaffByBranch(branchId: string) {
   const supabase = await createClient();
-  const primary = await supabase
-    .from("staff")
-    .select(
-      "id, full_name, nickname, tier, system_role, staff_type, is_head, phone, is_active, branch_id"
-    )
-    .eq("branch_id", branchId)
-    .eq("is_active", true)
-    .is("archived_at", null)
-    .is("merged_into_staff_id", null)
-    .order("tier")
-    .order("full_name");
+  const primary = await selectActiveBranchStaff(supabase, branchId);
 
   if (!primary.error) {
-    return (primary.data ?? []).map((row) => normalizeBranchStaff(row));
+    return (primary.data ?? [])
+      .filter((row) => !row.archived_at && !row.merged_into_staff_id)
+      .map((row) =>
+        normalizeBranchStaff({
+          id: row.id,
+          full_name: row.full_name,
+          nickname: row.nickname,
+          tier: row.tier,
+          system_role: row.system_role,
+          staff_type: row.staff_type,
+          is_head: row.is_head,
+          phone: row.phone,
+          is_active: row.is_active,
+          branch_id: row.branch_id,
+        })
+      );
   }
 
   // Backward compatibility: if DB migrations adding staff_type/is_head

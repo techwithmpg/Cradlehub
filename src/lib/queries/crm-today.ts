@@ -1,5 +1,9 @@
-import { createClient } from "@/lib/supabase/server";
-import { getDailyPaymentSummary, getManagerDashboardStats } from "./bookings";
+import { withSharedReads } from "@/lib/supabase/shared-reads";
+import {
+  countUnassignedConfirmedBookings,
+  getDailyPaymentSummary,
+  getManagerDashboardStats,
+} from "./bookings";
 import { getCrmAvailabilitySnapshot, type CrmAvailabilitySummary } from "./crm-availability";
 import { getDispatchData, type DispatchStats } from "./dispatch-queries";
 
@@ -64,25 +68,25 @@ const DEFAULT_DISPATCH_STATS: DispatchStats = {
 
 // ── Main aggregator ────────────────────────────────────────────────────────────
 
-export async function getCrmTodaySnapshot(params: {
+export function getCrmTodaySnapshot(params: {
+  branchId: string;
+  date: string;
+}): Promise<CrmTodaySnapshot> {
+  return withSharedReads(() => loadCrmTodaySnapshot(params));
+}
+
+async function loadCrmTodaySnapshot(params: {
   branchId: string;
   date: string;
 }): Promise<CrmTodaySnapshot> {
   const { branchId, date } = params;
-  const supabase = await createClient();
 
-  const [dashStats, availSnapshot, dispatchData, payment, unassignedRes] = await Promise.all([
+  const [dashStats, availSnapshot, dispatchData, payment, unassigned] = await Promise.all([
     getManagerDashboardStats(branchId, date),
     getCrmAvailabilitySnapshot({ branchId, date }).catch(() => null),
-    getDispatchData({ branchId, date }).catch(() => null),
+    getDispatchData({ branchId, date, statsOnly: true }).catch(() => null),
     getDailyPaymentSummary(branchId, date).catch(() => null),
-    supabase
-      .from("bookings")
-      .select("id", { count: "exact", head: true })
-      .eq("branch_id", branchId)
-      .eq("booking_date", date)
-      .eq("status", "confirmed")
-      .is("staff_id", null),
+    countUnassignedConfirmedBookings(branchId, date).catch(() => 0),
   ]);
 
   return {
@@ -90,7 +94,7 @@ export async function getCrmTodaySnapshot(params: {
     branchId,
     bookingSummary: {
       ...dashStats,
-      unassigned: unassignedRes.count ?? 0,
+      unassigned,
     },
     staffReadiness: availSnapshot?.summary ?? DEFAULT_STAFF_READINESS,
     dispatchStats: dispatchData?.stats ?? DEFAULT_DISPATCH_STATS,

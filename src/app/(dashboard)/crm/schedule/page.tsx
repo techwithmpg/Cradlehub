@@ -4,6 +4,7 @@ import { getManagerDashboardStats } from "@/lib/queries/bookings";
 import { getCrmReadiness } from "@/lib/queries/crm-readiness";
 import { getStaffWithAvailability } from "@/lib/queries/staff";
 import { createClient } from "@/lib/supabase/server";
+import { withSharedReads } from "@/lib/supabase/shared-reads";
 import { getFrontDeskContext } from "@/lib/queries/crm-context";
 import { getBranchBusinessDate } from "@/lib/engine/slot-time";
 import { getSchedulingRules } from "@/lib/scheduling/rules/get-scheduling-rules";
@@ -34,6 +35,14 @@ export default async function CrmSchedulePage({
   const today = getBranchBusinessDate();
   const selectedDate = params.date ?? today;
   const supabase = await createClient();
+  const [
+    dailyScheduleResult,
+    availabilityItems,
+    stats,
+    resourcesResult,
+    readiness,
+    schedulingRules,
+  ] = await withSharedReads(() => {
   const dailySchedulePromise = getDailySchedule({ branchId, date: selectedDate });
   const dailyScheduleResultPromise = dailySchedulePromise
     .then((data) => ({ data, error: null }))
@@ -51,14 +60,7 @@ export default async function CrmSchedulePage({
       };
     });
 
-  const [
-    dailyScheduleResult,
-    availabilityItems,
-    stats,
-    resourcesResult,
-    readiness,
-    schedulingRules,
-  ] = await Promise.all([
+  return Promise.all([
     dailyScheduleResultPromise,
     getStaffWithAvailability(branchId).catch(() => []),
     getManagerDashboardStats(branchId, selectedDate),
@@ -73,6 +75,7 @@ export default async function CrmSchedulePage({
     }).catch(() => null),
     getSchedulingRules(branchId).catch(() => null),
   ]);
+  });
   const staffRows = dailyScheduleResult.data;
 
   return (

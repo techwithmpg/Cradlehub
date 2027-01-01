@@ -38,18 +38,18 @@ describe('C-01 setup staff source truth', () => {
     mocks.getBranchBookingRulesOrDefault.mockResolvedValue({ id: 'rules-1', homeServiceEnabled: false });
     mocks.createClient.mockResolvedValue({
       from: (table: string) => {
-        const filters: Record<string, unknown> = {};
         const q = {
           select: () => q,
-          eq: (column: string, value: unknown) => { filters[column] = value; return q; },
+          eq: () => q,
+          order: () => q,
           is: () => q,
           in: (column: string, values: string[]) => {
             inCalls.push({ table, column, values });
             return q;
           },
           then: (resolve: (value: unknown) => unknown) => {
-            const result = table === 'staff' && filters.staff_type !== 'driver'
-              ? { data: staffIds.map((id) => ({ id })), error: staffError ? { message: 'unavailable' } : null }
+            const result = table === 'staff'
+              ? { data: staffIds.map((id) => ({ id, staff_type: 'therapist' })), error: staffError ? { message: 'unavailable' } : null }
               : table === 'staff_schedules'
                 ? { data: [], error: scheduleError ? { message: 'unavailable' } : null }
                 : { data: [], count: table === 'branch_resources' ? 1 : 0, error: null };
@@ -67,10 +67,10 @@ describe('C-01 setup staff source truth', () => {
     expect(health.serviceStaffTotal).toBe(0);
     expect(health.serviceStaffWithSchedule).toBe(0);
     expect(inCalls.some((call) => call.column === 'staff_id')).toBe(false);
-    expect(inCalls.find((call) => call.column === 'staff_type')?.table).toBe('staff');
     expect(mocks.getBranchAssignableServices).toHaveBeenCalledTimes(1);
     expect(mocks.getBranchProviderReadiness).toHaveBeenCalledWith(branchId, undefined, {
       assignableServices: expect.any(Promise),
+      activeStaff: [],
     });
   });
 

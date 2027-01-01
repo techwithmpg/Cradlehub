@@ -10,6 +10,7 @@ import {
   getRecentAttendanceScanFeed,
 } from "@/lib/attendance/recent-scans";
 import { RetainedWorkspaceModule } from "@/components/features/dashboard/retained-workspace-provider";
+import { withSharedReads } from "@/lib/supabase/shared-reads";
 import { getCrmTodayOperationalData } from "@/lib/queries/crm-today-operational";
 
 export default async function CrmTodayPage({
@@ -22,7 +23,7 @@ export default async function CrmTodayPage({
   const today = getBranchBusinessDate();
   const params = await searchParams;
 
-  const [duty, operationalData, attendanceScanFeed] = await Promise.all([
+  const [duty, operationalData, attendanceScanFeed] = await withSharedReads(() => Promise.all([
     getFrontDeskDutyContext(
       context,
       today,
@@ -44,7 +45,7 @@ export default async function CrmTodayPage({
         error: "Attendance activity could not be refreshed.",
       })
     ),
-  ]);
+  ]));
 
   const canonicalRole = canonicalizeSystemRole(role);
   const roleLabel = SYSTEM_ROLE_LABELS[canonicalRole as keyof typeof SYSTEM_ROLE_LABELS] ?? "CRM";

@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
+import { sharedReadFetch } from "@/lib/supabase/shared-reads";
 import type { Database } from "@/types/supabase";
 import {
   DESKTOP_PWA_SESSION_COOKIE,
@@ -16,6 +17,7 @@ export async function createClient(clientOptions?: { sessionOnly?: boolean }) {
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
     {
+      global: { fetch: sharedReadFetch },
       cookies: {
         getAll() {
           return cookieStore.getAll();

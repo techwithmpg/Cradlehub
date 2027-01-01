@@ -19,7 +19,9 @@ import {
   getCradleFlowAttention,
   isHomeServiceVisit,
 } from "@/components/features/crm/today/cradle-flow-display";
+import { selectBranchRooms } from "@/lib/queries/branch-rooms";
 import { createClient } from "@/lib/supabase/server";
+import { withSharedReads } from "@/lib/supabase/shared-reads";
 import type {
   LiveBoardData,
   LiveBooking,
@@ -96,7 +98,11 @@ type LiveIdentityRow = {
 
 // Read-only composition of established, branch-authorized CRM sources.
 // IMPORTANT: Do not duplicate mutations or use desktop-local state as authority.
-export async function getCradleLiveData(): Promise<LiveBoardData> {
+export function getCradleLiveData(): Promise<LiveBoardData> {
+  return withSharedReads(loadCradleLiveData);
+}
+
+async function loadCradleLiveData(): Promise<LiveBoardData> {
   const { branchId, branchName } = await getFrontDeskContext();
   const date = getBranchBusinessDate();
   const previousDate = addDaysToYmd(date, -1);
@@ -128,7 +134,7 @@ export async function getCradleLiveData(): Promise<LiveBoardData> {
   ] = await Promise.allSettled([
     getCrmTodayOperationalData({ branchId, date, includeOpenTreatments: true }),
     getCrmAvailabilitySnapshot({ branchId, date }),
-    getDailySchedule({ branchId, date: previousDate }),
+    getDailySchedule({ branchId, date: previousDate, shiftsOnly: true }),
     getDispatchData({ branchId, date, scope: "active_map", throwOnError: true }),
     (async () => {
       const db = await createClient();
@@ -647,10 +653,7 @@ export async function getCradleLiveData(): Promise<LiveBoardData> {
   try {
     const db = await createClient();
     const [resourceResult, turnoverResult, bookingResult] = await Promise.all([
-      db
-        .from("branch_resources")
-        .select("id,name,capacity,is_active", { count: "exact" })
-        .eq("branch_id", branchId),
+      selectBranchRooms(db, branchId),
       db
         .from("workflow_tasks")
         .select("entity_id,status,created_at", { count: "exact" })

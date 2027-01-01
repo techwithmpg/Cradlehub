@@ -28,9 +28,10 @@
 
 import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
+import { withSharedReads } from "@/lib/supabase/shared-reads";
 import { getCrmSetupHealth, type SetupIssue } from "./crm-setup";
 import { getCrmTodaySnapshot, type CrmTodaySnapshot } from "./crm-today";
-import type { CrmAvailabilitySummary } from "./crm-availability";
+import { selectDayCheckins, type CrmAvailabilitySummary } from "./crm-availability";
 import type { DispatchStats } from "./dispatch-queries";
 import { isAttendanceEnforcementEnabled } from "@/lib/config/mvp-flags";
 import { getBranchBusinessDate } from "@/lib/engine/slot-time";
@@ -345,18 +346,13 @@ async function getCheckedInNotScheduledIssue(
   const supabase = await createClient();
 
   // Get today's active check-ins at this branch.
-  const checkinRes = await supabase
-    .from("staff_shift_checkins")
-    .select("staff_id")
-    .eq("branch_id", branchId)
-    .eq("shift_date", today)
-    .eq("is_test", false)
-    .eq("status", "checked_in");
+  const checkinRes = await selectDayCheckins(supabase, branchId, today);
+  const checkedIn = (checkinRes.data ?? []).filter((row) => row.status === "checked_in");
 
-  if (checkinRes.error || !checkinRes.data?.length) return null;
+  if (checkinRes.error || !checkedIn.length) return null;
 
   // Deduplicate staff IDs (a staff may have multiple check-in rows e.g. opening + closing).
-  const checkedInIds = [...new Set(checkinRes.data.map((r) => r.staff_id))];
+  const checkedInIds = [...new Set(checkedIn.map((r) => r.staff_id))];
   if (!checkedInIds.length) return null;
 
   const scheduledIds = new Set(
@@ -790,9 +786,16 @@ async function getDispatchMissingReadinessIssues(
  *
  * @param branchId  The branch to check readiness for.
  */
-export async function getCrmReadinessIssues(
+export function getCrmReadinessIssues(
   branchId: string,
   sources: CrmReadinessSourcePromises = {}
+): Promise<ReadinessIssue[]> {
+  return withSharedReads(() => loadCrmReadinessIssues(branchId, sources));
+}
+
+async function loadCrmReadinessIssues(
+  branchId: string,
+  sources: CrmReadinessSourcePromises
 ): Promise<ReadinessIssue[]> {
   const today = getBranchBusinessDate();
   const allIssues: ReadinessIssue[] = [];

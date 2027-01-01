@@ -433,10 +433,25 @@ export async function validateBranchServiceEligibility(input: {
   return { ok: invalidServiceIds.length === 0, invalidServiceIds, results };
 }
 
+type ProviderStaffRow = Pick<
+  Database["public"]["Tables"]["staff"]["Row"],
+  | "id"
+  | "staff_type"
+  | "system_role"
+  | "is_active"
+  | "branch_id"
+  | "archived_at"
+  | "merged_into_staff_id"
+>;
+
 export async function getBranchProviderReadiness(
   branchId: string,
   serviceIds?: string[],
-  sources?: { assignableServices?: Promise<BranchServiceCatalogRow[]> }
+  sources?: {
+    assignableServices?: Promise<BranchServiceCatalogRow[]>;
+    /** The branch's active staff, when the caller has already loaded them. */
+    activeStaff?: ProviderStaffRow[];
+  }
 ): Promise<BranchServiceProviderReadiness[]> {
   const admin = createAdminClient();
   const branchServices = await (sources?.assignableServices ?? getBranchAssignableServices(branchId, {
@@ -449,16 +464,20 @@ export async function getBranchProviderReadiness(
 
   if (targetServiceIds.length === 0) return [];
 
-  const { data: staffRows, error: staffError } = await admin
-    .from("staff")
-    .select("id, staff_type, system_role, is_active, branch_id, archived_at, merged_into_staff_id")
-    .eq("branch_id", branchId)
-    .eq("is_active", true)
-    .is("archived_at", null)
-    .is("merged_into_staff_id", null);
-  if (staffError) throw new Error(staffError.message);
+  let staffRows = sources?.activeStaff?.filter((s) => !s.archived_at && !s.merged_into_staff_id);
+  if (!staffRows) {
+    const { data, error: staffError } = await admin
+      .from("staff")
+      .select("id, staff_type, system_role, is_active, branch_id, archived_at, merged_into_staff_id")
+      .eq("branch_id", branchId)
+      .eq("is_active", true)
+      .is("archived_at", null)
+      .is("merged_into_staff_id", null);
+    if (staffError) throw new Error(staffError.message);
+    staffRows = data ?? [];
+  }
 
-  const eligibleStaff = (staffRows ?? []).filter((s) => isEligibleServiceProvider(s, branchId));
+  const eligibleStaff = staffRows.filter((s) => isEligibleServiceProvider(s, branchId));
   const staffIds = eligibleStaff.map((staff) => staff.id);
   if (staffIds.length === 0) {
     return targetServiceIds.map((serviceId) => ({

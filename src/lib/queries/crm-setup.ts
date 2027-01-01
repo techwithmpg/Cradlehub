@@ -1,4 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
+import { selectActiveBranchStaff } from "./active-branch-staff";
+import { countUnassignedConfirmedBookings } from "./bookings";
+import { selectBranchRooms } from "./branch-rooms";
 import { getBranchBookingRulesOrDefault } from "./branch-booking-rules";
 import { SERVICE_STAFF_TYPES } from "@/constants/staff-roles";
 import { getBranchBusinessDate } from "@/lib/engine/slot-time";
@@ -143,19 +146,20 @@ export async function getCrmSetupHealth(branchId: string): Promise<CrmSetupHealt
 
   const serviceStaffTypes = SERVICE_STAFF_TYPES as readonly string[];
 
-  // Fetch service staff IDs once to avoid redundant query and prevent PostgREST .in("staff_id", []) error
-  const { data: serviceStaffData, error: serviceStaffError } = await supabase
-    .from("staff")
-    .select("id")
-    .eq("branch_id", branchId)
-    .eq("is_active", true)
-    .in("staff_type", serviceStaffTypes);
+  // Load staff once: avoids repeated queries and a PostgREST .in("staff_id", []) error
+  const { data: activeStaff, error: serviceStaffError } = await selectActiveBranchStaff(
+    supabase,
+    branchId
+  );
 
   if (serviceStaffError) {
     throw new Error("Could not load active service staff for setup readiness.");
   }
 
-  const serviceStaffIds = serviceStaffData?.map((s) => s.id) ?? [];
+  const serviceStaffIds = (activeStaff ?? [])
+    .filter((s) => s.staff_type !== null && serviceStaffTypes.includes(s.staff_type))
+    .map((s) => s.id);
+  const driversTotal = (activeStaff ?? []).filter((s) => s.staff_type === "driver").length;
   const serviceStaffTotal = serviceStaffIds.length;
   const assignableServicesPromise = getBranchAssignableServices(branchId, { useAdminClient: true });
 
@@ -165,8 +169,7 @@ export async function getCrmSetupHealth(branchId: string): Promise<CrmSetupHealt
     providerReadiness,
     resourcesResult,
     rulesRaw,
-    driversResult,
-    unassignedResult,
+    unassignedTodayCount,
   ] = await Promise.all([
     // Service staff with at least one individual schedule row (guarded against empty staff array)
     serviceStaffIds.length > 0
@@ -181,47 +184,33 @@ export async function getCrmSetupHealth(branchId: string): Promise<CrmSetupHealt
     assignableServicesPromise,
     getBranchProviderReadiness(branchId, undefined, {
       assignableServices: assignableServicesPromise,
+      activeStaff: activeStaff ?? [],
     }),
 
     // Active rooms/resources
-    supabase
-      .from("branch_resources")
-      .select("id", { count: "exact", head: true })
-      .eq("branch_id", branchId)
-      .eq("is_active", true),
+    selectBranchRooms(supabase, branchId),
 
     // Booking rules
     getBranchBookingRulesOrDefault(branchId),
 
-    // Active drivers
-    supabase
-      .from("staff")
-      .select("id", { count: "exact", head: true })
-      .eq("branch_id", branchId)
-      .eq("is_active", true)
-      .eq("staff_type", "driver"),
-
     // Unassigned confirmed bookings today
-    supabase
-      .from("bookings")
-      .select("id", { count: "exact", head: true })
-      .eq("branch_id", branchId)
-      .eq("booking_date", today)
-      .eq("status", "confirmed")
-      .is("staff_id", null),
+    countUnassignedConfirmedBookings(branchId, today).catch((error: Error) => {
+      throw new Error(
+        "Could not check unassigned confirmed bookings for setup readiness: " + error.message
+      );
+    }),
   ]);
 
   if (scheduledStaffResult.error) {
-    throw new Error("Could not load service staff schedules for setup readiness: " + scheduledStaffResult.error.message);
+    throw new Error(
+      "Could not load service staff schedules for setup readiness: " +
+        scheduledStaffResult.error.message
+    );
   }
   if (resourcesResult.error) {
-    throw new Error("Could not load active branch resources for setup readiness: " + resourcesResult.error.message);
-  }
-  if (driversResult.error) {
-    throw new Error("Could not load active drivers for setup readiness: " + driversResult.error.message);
-  }
-  if (unassignedResult.error) {
-    throw new Error("Could not check unassigned confirmed bookings for setup readiness: " + unassignedResult.error.message);
+    throw new Error(
+      "Could not load active branch resources for setup readiness: " + resourcesResult.error.message
+    );
   }
 
   // De-duplicate staff IDs from the schedule results
@@ -233,16 +222,12 @@ export async function getCrmSetupHealth(branchId: string): Promise<CrmSetupHealt
     (readiness) => readiness.providerCount > 0
   ).length;
 
-  const activeResourcesTotal = resourcesResult.count ?? 0;
+  const activeResourcesTotal = (resourcesResult.data ?? []).filter((room) => room.is_active).length;
 
   const rules = rulesRaw;
   // Rules are "custom" if they have a database id (not just computed defaults)
   const hasCustomRules = !!rules?.id;
   const homeServiceEnabled = rules?.homeServiceEnabled ?? false;
-
-  const driversTotal = driversResult.count ?? 0;
-
-  const unassignedTodayCount = unassignedResult.count ?? 0;
 
   const unstaffedServices = providerReadiness
     .filter((readiness) => readiness.needsStaffAssignment)
