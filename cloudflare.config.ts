@@ -15,6 +15,8 @@ export default defineConfig({
     env: {
       ASSETS: bindings.assets(),
       IMAGES: bindings.images(),
+      // Shared data cache; created automatically on first deploy.
+      VINEXT_KV_CACHE: bindings.kv(),
     },
     // Same jobs as vercel.json; src/cloudflare/worker.ts maps schedules to routes.
     // They do nothing until the CRON_SECRET secret is set on the Worker.

@@ -4,7 +4,7 @@ import { WorkspaceOnlyPresentation } from "@/components/features/cradle-live/wor
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { getCrmServiceStartSnapshotAction } from "@/app/(dashboard)/crm/service-start-actions";
+import { requestCrmSnapshot, subscribeToCrmPoll } from "@/lib/workspace/crm-snapshot-batcher";
 import { crmStartServiceAction, recordBookingFollowupAction } from "@/app/(dashboard)/crm/bookings/actions";
 import { BOOKINGS_CHANGED_EVENT } from "@/lib/bookings/bookings-client-events";
 import { emitWorkspaceEntityDelta } from "@/lib/workspace/entity-delta-bus";
@@ -12,7 +12,6 @@ import { serviceTransitionEventId } from "@/lib/bookings/service-transition-even
 import type { ServiceStartReminder } from "@/lib/bookings/service-start-reminders";
 import { ServiceStartActionDialog } from "./service-start-action-dialog";
 
-const POLL_MS = 30_000;
 type GlobalServiceStartContextValue = {
   queue: ServiceStartReminder[];
   openAction: (bookingId: string) => void;
@@ -58,7 +57,7 @@ export function GlobalServiceStartProvider({ children, branchId }: { children: R
     if (inFlight.current || document.hidden) return;
     inFlight.current = true;
     try {
-      const snapshot = await getCrmServiceStartSnapshotAction();
+      const snapshot = await requestCrmSnapshot("serviceStart");
       if (!snapshot.ok) return;
       const offset = Date.parse(snapshot.serverNow) - Date.now();
       setClock({ now: Date.now(), offset });
@@ -79,14 +78,14 @@ export function GlobalServiceStartProvider({ children, branchId }: { children: R
 
   useEffect(() => {
     const initial = window.setTimeout(() => void refresh(), 0);
-    const timer = window.setInterval(() => void refresh(), POLL_MS);
+    const stopPolling = subscribeToCrmPoll(() => void refresh());
     const onVisible = () => { if (!document.hidden) void refresh(); };
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("focus", onVisible);
     window.addEventListener(BOOKINGS_CHANGED_EVENT, onVisible);
     return () => {
       window.clearTimeout(initial);
-      window.clearInterval(timer);
+      stopPolling();
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("focus", onVisible);
       window.removeEventListener(BOOKINGS_CHANGED_EVENT, onVisible);

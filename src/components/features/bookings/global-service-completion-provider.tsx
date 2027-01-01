@@ -16,12 +16,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  getCrmPaymentReadySnapshotAction,
-  type CrmPaymentReadyItem,
-} from "@/app/(dashboard)/crm/service-completion-actions";
+import type { CrmPaymentReadyItem } from "@/app/(dashboard)/crm/service-completion-actions";
+import { requestCrmSnapshot, subscribeToCrmPoll } from "@/lib/workspace/crm-snapshot-batcher";
 
-const POLL_MS = 60_000;
+/** Every second shared 30-second tick: once a minute. */
+const POLL_EVERY_TICKS = 2;
 const MIN_FOCUS_INTERVAL_MS = 45_000;
 const INITIAL_DELAY_MS = 8_000;
 const seenKey = (branchId: string, id: string) => `crm-payment-ready-dismissed:${branchId}:${id}`;
@@ -50,7 +49,7 @@ export function GlobalServiceCompletionProvider({
       inFlight.current = true;
       lastFetchedAtRef.current = now;
       try {
-        const snapshot = await getCrmPaymentReadySnapshotAction();
+        const snapshot = await requestCrmSnapshot("paymentReady");
         if (!mounted || !snapshot.ok) return;
 
         const completedPatches = new Map<string, string>();
@@ -104,7 +103,7 @@ export function GlobalServiceCompletionProvider({
     }
 
     const initial = window.setTimeout(() => void refresh(true), INITIAL_DELAY_MS);
-    const timer = window.setInterval(() => void refresh(true), POLL_MS);
+    const stopPolling = subscribeToCrmPoll(() => void refresh(true), POLL_EVERY_TICKS);
     const onVisible = () => {
       if (!document.hidden) void refresh(false);
     };
@@ -116,7 +115,7 @@ export function GlobalServiceCompletionProvider({
     return () => {
       mounted = false;
       window.clearTimeout(initial);
-      window.clearInterval(timer);
+      stopPolling();
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener(SERVICE_COUNTDOWN_DUE_EVENT, onCountdownDue);
     };
