@@ -114,3 +114,6 @@ docs/service-images/generated-batches/
 *.apk
 
 
+/dist/
+.vinext/
+.cloudflare/
