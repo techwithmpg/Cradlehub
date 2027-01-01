@@ -10,8 +10,8 @@ import { AsyncLocalStorage } from "node:async_hooks";
  * The caller's authorization is part of the match, so a signed-in user's read is
  * never answered with a service-role result, or the reverse.
  *
- * Use it only around read-only work. Anything that writes and then reads back
- * must stay outside, and the final booking write still re-checks conflicts.
+ * A write forgets every earlier read, so what follows it is always read again. Two
+ * requests never share, and the final booking write still re-checks conflicts.
  */
 type StoredResponse = {
   status: number;
@@ -30,6 +30,11 @@ export function withSharedReads<T>(calculate: () => Promise<T>): Promise<T> {
   return scope.getStore() ? calculate() : scope.run(new Map(), calculate);
 }
 
+/** For work that outlives the calculation, such as the optimizer's own later runs. */
+export function withoutSharedReads<T>(work: () => T): T {
+  return scope.exit(work);
+}
+
 function isSharedRead(method: string, url: string, body: unknown): boolean {
   if (method === "GET" || method === "HEAD") return true;
   if (method !== "POST" || typeof body !== "string") return false;
@@ -43,7 +48,11 @@ export const sharedReadFetch: typeof fetch = async (input, init) => {
 
   const method = (init?.method ?? "GET").toUpperCase();
   const url = String(input);
-  if (!isSharedRead(method, url, init?.body)) return fetch(input, init);
+  if (!isSharedRead(method, url, init?.body)) {
+    // Cleared on both sides, because a read may also start while the write is running.
+    reads.clear();
+    return fetch(input, init).finally(() => reads.clear());
+  }
 
   const headers = new Headers(init?.headers);
   const key = JSON.stringify([

@@ -97,6 +97,22 @@ export async function createOrUpdateNotification(input: CreateNotificationInput)
   return false;
 }
 
+/** Adds alerts known to be new in one call, with the same fallback as createWorkflowTasks. */
+export async function createNotifications(inputs: CreateNotificationInput[]): Promise<void> {
+  if (inputs.length === 0) return;
+  const { data, error } = await createAdminClient()
+    .from("workspace_notifications")
+    .insert(inputs.map((input) => notificationPayload(input, notificationDedupeKey(input))))
+    .select("*");
+  if (error || !Array.isArray(data)) {
+    for (const input of inputs) await createOrUpdateNotification(input);
+    return;
+  }
+  for (const row of data) {
+    void Promise.resolve(deliverWorkspaceNotificationPush(row)).catch(() => undefined);
+  }
+}
+
 /** A transition event is immutable: a dismissed notification must not reappear on retry. */
 export async function createNotificationOnce(input: CreateNotificationInput): Promise<boolean> {
   const admin = createAdminClient();

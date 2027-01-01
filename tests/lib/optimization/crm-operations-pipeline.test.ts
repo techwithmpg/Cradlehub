@@ -101,9 +101,9 @@ const state = vi.hoisted(() => {
         async function exec() {
           const tableRows = (tables[table] ??= []);
           if (mode === "insert" && payload) {
-            const row = { id: makeId(table), ...payload };
-            tableRows.push(row);
-            return { data: [row], error: null as null };
+            const rows = [payload].flat().map((values) => ({ id: makeId(table), ...values }));
+            tableRows.push(...rows);
+            return { data: rows, error: null as null };
           }
           if (mode === "update" && payload) {
             const matched = filterRows(table, filters);

@@ -1,3 +1,4 @@
+import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 vi.mock("next/headers", () => ({
@@ -97,6 +98,8 @@ const todays = [
 const future = Array.from({ length: 10 }, (_, i) => booking(i, plus(2)));
 /** Cloudflare's free plan stops a request at 50 calls. Sign-in checks use up to two more. */
 const MAX_CALLS = 46;
+const BRANCH = "11111111-1111-4111-8111-111111111111";
+const SERVICE = "22222222-2222-4222-8222-222222222222";
 const calls: string[] = [];
 function setup() {
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://database.test");
@@ -162,22 +165,62 @@ function setup() {
           {
             id: "bs1",
             branch_id: "b1",
-            service_id: "v1",
+            service_id: q.includes(BRANCH) ? SERVICE : "v1",
             is_active: true,
             available_in_spa: true,
             available_home_service: true,
             visibility: "public",
             booking_visibility: "public",
             services: {
-              id: "v1",
+              id: q.includes(BRANCH) ? SERVICE : "v1",
               name: "Massage",
               is_active: true,
+              price: 600,
               duration_minutes: 60,
               service_categories: { name: "Massage" },
             },
           },
         ];
-      if (t === "staff_services") rows = staff.map((s) => ({ staff_id: s.id, service_id: "v1" }));
+      if (t === "services")
+        rows = [
+          {
+            id: SERVICE,
+            name: "Massage",
+            is_active: true,
+            price: 600,
+            duration_policy: "fixed",
+            duration_minutes: 60,
+            buffer_before: 0,
+            buffer_after: 0,
+            metadata: {},
+            service_categories: { name: "Massage" },
+          },
+        ];
+      if (t === "rpc/upsert_customer") return Response.json("33333333-3333-4333-8333-333333333333");
+      if (t === "rpc/create_inhouse_order_with_payment_atomic") {
+        const args = JSON.parse(String(init?.body));
+        return Response.json({
+          order_id: "44444444-4444-4444-8444-444444444444",
+          order_number: "ORD-1",
+          idempotency_status: "created",
+          service_line_ids: args.p_service_lines.map((_: unknown, i: number) => `line-${i}`),
+          attendee_ids: args.p_attendees.map((_: unknown, i: number) => `guest-${i}`),
+        });
+      }
+      if (t === "rpc/get_available_slots")
+        rows = staff.slice(1, 42).flatMap((s) =>
+          Array.from({ length: 24 }, (_, i) => ({
+            staff_id: s.id,
+            staff_name: s.full_name,
+            staff_tier: "mid",
+            slot_time: `${10 + (i >> 1)}:${i % 2 ? "30" : "00"}:00`,
+            available: true,
+          }))
+        );
+      if (t === "staff_services") rows = staff.map((s) => ({
+          staff_id: s.id,
+          service_id: u.searchParams.get("service_id")?.includes(SERVICE) ? SERVICE : "v1",
+        }));
       if (t === "v_booking_order_financial_summaries")
         rows = [
           {
@@ -239,6 +282,84 @@ describe("database calls made by front desk screens on a busy day", () => {
     const { default: Page } = await import("@/app/(dashboard)/crm/today/page");
     await Page({ searchParams: Promise.resolve({}) });
     expectWithinLimit();
+  });
+
+  it.each(["walkin", "phone"])("checks a %s booking time", async (bookingMode) => {
+    const { POST } = await import("@/app/api/booking/crm-availability/route");
+    const branchId = BRANCH;
+    for (const row of staff) Object.assign(row, { branch_id: branchId });
+    try {
+      const response = await POST(
+        new NextRequest("https://app.test/api/booking/crm-availability", {
+          method: "POST",
+          body: JSON.stringify({
+            branchId,
+            serviceIds: [SERVICE],
+            date: plus(2),
+            time: "14:00",
+            bookingMode,
+            deliveryType: "in_spa",
+          }),
+        })
+      );
+      const body = await response.json();
+      expect(response.status).toBe(200);
+      expect(body.providers.length).toBeGreaterThan(0);
+      expectWithinLimit();
+    } finally {
+      for (const row of staff) Object.assign(row, { branch_id: "b1" });
+    }
+  });
+
+  // A group alerts each therapist, so on a busy day the last optimizer message may need the paid plan.
+  it.each([
+    [1, MAX_CALLS],
+    [4, 50],
+  ])("saves a CRM booking for %i guest(s) and re-checks the day", async (guests, limit) => {
+    for (const row of staff) Object.assign(row, { branch_id: BRANCH });
+    try {
+      const { executeInhouseBookingCreation } = await import("@/lib/bookings/inhouse-booking-engine");
+      const result = await executeInhouseBookingCreation(
+        {
+          branchId: BRANCH,
+          fullName: "Mia Cruz",
+          phone: "09171234567",
+          date: plus(2),
+          startTime: "14:00",
+          serviceIds: [SERVICE],
+          type: "walkin",
+          crmBookingMode: "phone",
+          ...(guests > 1
+            ? {
+                bookingFor: "me_and_others" as const,
+                attendees: Array.from({ length: guests }, (_, i) => ({
+                  id: `5555555${i}-5555-4555-8555-555555555555`,
+                  name: i === 0 ? "Mia Cruz" : `Guest ${i}`,
+                  isOrganizer: i === 0,
+                  serviceIds: [SERVICE],
+                })),
+              }
+            : {}),
+        },
+        {
+          authUserId: "u0",
+          staff: { id: "s0", branch_id: BRANCH, system_role: "crm" },
+          staffRole: "crm",
+          isDevBypass: false,
+        }
+      );
+      expect(result.ok).toBe(true);
+      // The optimizer runs after the save, in the same request.
+      const { drainPendingOptimizationReevaluations } = await import("@/lib/optimization/auto-reevaluate");
+      await drainPendingOptimizationReevaluations();
+      // The save comes first and stays well inside the limit whatever follows it.
+      const save = calls.findIndex((call) => call.includes("create_inhouse_order"));
+      expect(save).toBeGreaterThan(0);
+      expect(save).toBeLessThan(25);
+      expect(calls.length).toBeLessThanOrEqual(limit);
+    } finally {
+      for (const row of staff) Object.assign(row, { branch_id: "b1" });
+    }
   });
 
   it("loads Schedule", async () => {

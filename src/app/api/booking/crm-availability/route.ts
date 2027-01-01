@@ -9,6 +9,7 @@ import { resolveExactCrmBookingTime } from "@/lib/engine/exact-crm-booking-time"
 import { getCrmRoomSummaryAndAlternatives } from "@/lib/optimization/onsite-availability-adapter";
 import { validateBranchServiceEligibility } from "@/lib/services/service-catalog";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { withSharedReads } from "@/lib/supabase/shared-reads";
 import { createClient } from "@/lib/supabase/server";
 import { serviceLineRequestSchema } from "@/lib/validations/booking";
 import { resolveBookingLineQuotes } from "@/lib/services/resolve-booking-line-quotes";
@@ -68,7 +69,12 @@ async function assertCrmAccess(branchId: string) {
   return { ok: true as const, role };
 }
 
-export async function POST(request: NextRequest) {
+/** Only reads, so the therapist, time and room checks share identical database reads. */
+export function POST(request: NextRequest) {
+  return withSharedReads(() => checkAvailability(request));
+}
+
+async function checkAvailability(request: NextRequest) {
   let body: unknown;
   try {
     body = await request.json();

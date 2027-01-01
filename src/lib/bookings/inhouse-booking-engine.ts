@@ -7,6 +7,7 @@ import {
 } from "@/lib/bookings/pending-request-contract";
 
 import { createAdminClient } from "@/lib/supabase/admin";
+import { withSharedReads } from "@/lib/supabase/shared-reads";
 import type { Json } from "@/types/supabase";
 import {
   CRM_PRECISE_HOME_SERVICE_LOCATION_MESSAGE,
@@ -195,7 +196,15 @@ export function normalizeCrmBookingInput(rawInput: unknown): unknown {
   return rawInput;
 }
 
-export async function executeInhouseBookingCreation(
+/** The checks before a save read the same rows many times; each is read once. */
+export function executeInhouseBookingCreation(
+  rawInput: unknown,
+  operator: InhouseBookingOperator
+): Promise<CreateInhouseBookingResult> {
+  return withSharedReads(() => createInhouseBooking(rawInput, operator));
+}
+
+async function createInhouseBooking(
   rawInput: unknown,
   operator: InhouseBookingOperator
 ): Promise<CreateInhouseBookingResult> {

@@ -78,6 +78,21 @@ export async function createOrUpdateWorkflowTask(input: CreateWorkflowTaskInput)
   return false;
 }
 
+/**
+ * Adds tasks known to be new in one call. If another server added one of them
+ * first, each is saved on its own so that none is lost. Returns how many were saved.
+ */
+export async function createWorkflowTasks(inputs: CreateWorkflowTaskInput[]): Promise<number> {
+  if (inputs.length === 0) return 0;
+  const { error } = await createAdminClient()
+    .from("workflow_tasks")
+    .insert(inputs.map((input) => taskPayload(input, taskDedupeKey(input))));
+  if (!error) return inputs.length;
+  let saved = 0;
+  for (const input of inputs) if (await createOrUpdateWorkflowTask(input)) saved += 1;
+  return saved;
+}
+
 export async function resolveWorkflowTask(input: ResolveWorkflowTaskInput): Promise<void> {
   const admin = createAdminClient();
   const { error } = await admin

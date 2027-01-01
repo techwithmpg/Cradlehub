@@ -3,6 +3,7 @@ import "server-only";
 import { after } from "next/server";
 import { getBranchBusinessDate } from "@/lib/engine/slot-time";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { withoutSharedReads } from "@/lib/supabase/shared-reads";
 import {
   evaluateBranchOperationsCached,
   invalidateBranchOptimizationCache,
@@ -187,7 +188,7 @@ export function scheduleBranchOptimizationReevaluation(params: {
 
   if (!state.inFlight) {
     const runPromise = Promise.resolve()
-      .then(() => runCoordinatorLoop(key, branchId, date))
+      .then(() => withoutSharedReads(() => runCoordinatorLoop(key, branchId, date)))
       .finally(() => {
         activeDrainSet.delete(runPromise);
       });

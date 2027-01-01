@@ -2,8 +2,16 @@ import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createNotification } from "@/lib/notifications/create";
-import type { NotificationType } from "@/lib/notifications/types";
-import { createOrUpdateWorkflowTask } from "@/lib/notifications/workflow-task-store";
+import type {
+  CreateNotificationInput,
+  CreateWorkflowTaskInput,
+  NotificationType,
+} from "@/lib/notifications/types";
+import { createNotifications } from "@/lib/notifications/workflow-notifications-store";
+import {
+  createOrUpdateWorkflowTask,
+  createWorkflowTasks,
+} from "@/lib/notifications/workflow-task-store";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { Database } from "@/types/supabase";
 import {
@@ -124,7 +132,7 @@ export async function syncCrmOptimizationAlerts(params: {
   // evaluation has already committed to the database.
   const { data: existingBranchTasks } = await db
     .from("workflow_tasks")
-    .select("id, status, dedupe_key, metadata")
+    .select("id, status, dedupe_key, body, priority, metadata")
     .eq("branch_id", evaluation.branch_id)
     .eq("workspace_scope", "crm")
     .eq("task_type", "optimization_conflict")
@@ -151,7 +159,23 @@ export async function syncCrmOptimizationAlerts(params: {
   }
 
   const activeKeys = new Set(persistentActions.map((c) => c.dedupe_key));
+  const openTasks = (existingBranchTasks ?? []).filter((t) => t.status !== "completed");
+  const openTaskByKey = new Map(openTasks.map((t) => [t.dedupe_key, t]));
+  const { data: openNotifs } = await db
+    .from("workspace_notifications")
+    .select("id, dedupe_key, body, priority, metadata")
+    .eq("branch_id", evaluation.branch_id)
+    .eq("target_workspace", "crm")
+    .in("status", ["unread", "read"])
+    .like("dedupe_key", `uoe:${evaluation.branch_id}:%`);
+  const openNotifByKey = new Map((openNotifs ?? []).map((n) => [n.dedupe_key, n]));
+
+  // New alerts are added together and unchanged ones are left alone, so the number
+  // of database calls does not grow with the number of conflicts.
+  const newTasks: CreateWorkflowTaskInput[] = [];
+  const newNotifications: CreateNotificationInput[] = [];
   let syncedTaskCount = 0;
+  let savedRunTime = false;
 
   for (const conflict of persistentActions.slice(0, 12)) {
     const actionHref = validCrmActionHrefForConflict(conflict);
@@ -161,7 +185,7 @@ export async function syncCrmOptimizationAlerts(params: {
       : conflict.predicted_impact;
     const priority = conflict.severity === "critical" ? "critical" : "high";
 
-    const ok = await createOrUpdateWorkflowTask({
+    const task: CreateWorkflowTaskInput = {
       branchId: conflict.branch_id,
       workspaceScope: "crm",
       taskType: "optimization_conflict",
@@ -182,13 +206,23 @@ export async function syncCrmOptimizationAlerts(params: {
         recommended_actions: conflict.recommended_actions,
         predicted_impact: conflict.predicted_impact,
       },
-    });
-    if (ok) syncedTaskCount += 1;
+    };
+    const same = (row: { body: string | null; priority: string } | undefined) =>
+      row?.body === detail && row.priority === priority;
+    const openTask = openTaskByKey.get(conflict.dedupe_key);
+    if (!openTask) newTasks.push(task);
+    else if (same(openTask) && savedRunTime) syncedTaskCount += 1;
+    else if (await createOrUpdateWorkflowTask(task)) {
+      // At least one task carries this run's time, which stops an older, slower run
+      // from replacing these results.
+      savedRunTime = true;
+      syncedTaskCount += 1;
+    }
 
     // Use createOrUpdateNotification (via createNotification) rather than createNotificationOnce
     // so issues that were previously resolved cleanly notify again only if the conflict genuinely returns,
     // while already-open notifications refresh metadata in-place without reviving read status or flooding.
-    await createNotification({
+    const notification: CreateNotificationInput = {
       branchId: conflict.branch_id,
       targetWorkspace: "crm",
       actorStaffId: params.actorStaffId ?? null,
@@ -210,21 +244,18 @@ export async function syncCrmOptimizationAlerts(params: {
         affected_booking_ids: conflict.affected_booking_ids,
         recommended_action_label: topAction?.label ?? null,
       },
-    });
+    };
+    const openNotif = openNotifByKey.get(conflict.dedupe_key);
+    if (!openNotif) newNotifications.push(notification);
+    else if (!same(openNotif)) await createNotification(notification);
   }
+  syncedTaskCount += await createWorkflowTasks(newTasks);
+  await createNotifications(newNotifications);
 
   // Auto-resolve any open optimization_conflict workflow tasks for this branch AND date
   // whose dedupe_key disappeared.
   let resolvedTaskCount = 0;
-  const { data: openTasks } = await db
-    .from("workflow_tasks")
-    .select("id, dedupe_key, metadata")
-    .eq("branch_id", evaluation.branch_id)
-    .eq("workspace_scope", "crm")
-    .eq("task_type", "optimization_conflict")
-    .in("status", ["open", "in_progress"]);
-
-  const toResolveTasks = (openTasks ?? []).filter(
+  const toResolveTasks = openTasks.filter(
     (t) =>
       metadataMatchesEvaluationDate(t.metadata, evaluation.date) &&
       (!t.dedupe_key || !activeKeys.has(t.dedupe_key))
@@ -253,14 +284,6 @@ export async function syncCrmOptimizationAlerts(params: {
   }
 
   // Also resolve cleared workspace_notifications scoped to uoe:<branchId>:% for this evaluation date.
-  const { data: openNotifs } = await db
-    .from("workspace_notifications")
-    .select("id, dedupe_key, metadata")
-    .eq("branch_id", evaluation.branch_id)
-    .eq("target_workspace", "crm")
-    .in("status", ["unread", "read"])
-    .like("dedupe_key", `uoe:${evaluation.branch_id}:%`);
-
   const clearedNotifIds = (openNotifs ?? [])
     .filter(
       (n) =>
